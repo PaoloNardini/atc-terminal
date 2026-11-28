@@ -7,10 +7,7 @@ export class Scheduler {
   private pending?: Promise<unknown>
   constructor(
     private readonly coordinator: Coordinator,
-    private readonly tick: (
-      seconds: number,
-      advanceRoutes: boolean
-    ) => Promise<unknown>,
+    private readonly tick: (seconds: number) => Promise<unknown>,
     private readonly now: () => number = () => performance.now(),
     private readonly generation: () => number = () => 0
   ) {
@@ -22,7 +19,7 @@ export class Scheduler {
     this.pending = this.coordinator
       .run(async () => {
         if (generation !== this.generation()) return
-        return this.settle(true)
+        return this.settle()
       })
       .finally(() => {
         this.pending = undefined
@@ -30,14 +27,14 @@ export class Scheduler {
     return this.pending
   }
   /** Called inside the coordinator before a command, to charge elapsed time at the old rate. */
-  settle(advanceRoutes = false): Promise<unknown> {
+  settle(): Promise<unknown> {
     const sample = this.now()
     if (!Number.isFinite(sample))
       throw new Error('Monotonic clock returned a non-finite value')
     const now = Math.max(sample, this.previous)
     const elapsed = Math.max(0, (now - this.previous) / 1000)
     this.previous = now
-    return this.tick(elapsed, advanceRoutes)
+    return this.tick(elapsed)
   }
   rebase() {
     this.previous = this.now()

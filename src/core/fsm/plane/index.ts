@@ -1,13 +1,13 @@
 import { setup, assign } from 'xstate'
 
 export interface AirplaneContext {
-  FL: number // 0...420
-  HDG: number // 0...359
-  ROC: number // feet/minute
-  ROT: number // degrees/minute
-  KTS: number // 0...999
-  GROUND: boolean
-  PHASE:
+  readonly FL: number // altitude in feet
+  readonly HDG: number // 0...359
+  readonly ROC: number // feet/minute
+  readonly ROT: number // degrees/second
+  readonly KTS: number // 0...999
+  readonly GROUND: boolean
+  readonly PHASE:
     | 'Rest'
     | 'Taxi'
     | 'Hold'
@@ -20,18 +20,29 @@ export interface AirplaneContext {
     | 'Final'
     | 'Landing'
     | 'Landed'
-  V2: number
-  MAS: number
-  isDeparting: boolean
-  latitude: number
-  longitude: number
-  TARGET_ROC: number
-  TARGET_HDG: number
-  TARGET_FL: number
-  TARGET_KTS: number
+  readonly V2: number
+  readonly MAS: number
+  readonly isDeparting: boolean
+  readonly latitude: number
+  readonly longitude: number
+  readonly TARGET_HDG: number
+  readonly TARGET_FL: number
+  readonly TARGET_KTS: number
+  readonly legacyStatus?: string
+  readonly INITIAL_FL?: number
+  readonly FINAL_FL?: number
 }
 
 export type AirplaneEvents =
+  | {
+      type: 'Update Motion'
+      HDG: number
+      KTS: number
+      FL: number
+      latitude: number
+      longitude: number
+    }
+  | { type: 'Update Status'; status: string }
   | { type: 'Climb'; ROC: number; TARGET_FL: number }
   | { type: 'Descent'; ROC: number; TARGET_FL: number }
   | { type: 'Turn Right'; ROT: number; TARGET_HDG: number }
@@ -68,12 +79,30 @@ export const machine = setup({
     events: {} as AirplaneEvents,
   },
   actions: {
+    updateMotion: assign(({ event }) =>
+      event.type === 'Update Motion'
+        ? {
+            HDG: event.HDG,
+            KTS: event.KTS,
+            FL: event.FL,
+            latitude: event.latitude,
+            longitude: event.longitude,
+            GROUND: event.FL === 0,
+          }
+        : {}
+    ),
+    updateStatus: assign({
+      legacyStatus: ({ context, event }) =>
+        event.type === 'Update Status' ? event.status : context.legacyStatus,
+    }),
+    captureAltitude: assign({
+      FL: ({ context }) => context.TARGET_FL,
+      GROUND: ({ context }) => context.TARGET_FL === 0,
+      ROC: 0,
+    }),
+    captureSpeed: assign({ KTS: ({ context }) => context.TARGET_KTS }),
     startClimb: assign({
       ROC: ({ event }) => {
-        if (event.type === 'Climb') return event.ROC
-        return 0
-      },
-      TARGET_ROC: ({ event }) => {
         if (event.type === 'Climb') return event.ROC
         return 0
       },
@@ -87,18 +116,14 @@ export const machine = setup({
         if (event.type === 'Descent') return event.ROC
         return 0
       },
-      TARGET_ROC: ({ event }) => {
-        if (event.type === 'Descent') return event.ROC
-        return 0
-      },
       TARGET_FL: ({ event }) => {
         if (event.type === 'Descent') return event.TARGET_FL
         return 0
       },
     }),
     levelOff: assign({
+      TARGET_FL: ({ context }) => context.FL,
       ROC: 0,
-      TARGET_ROC: 0,
     }),
     startTurnRight: assign({
       ROT: ({ event }) => {
@@ -122,6 +147,8 @@ export const machine = setup({
     }),
     stopTurn: assign({
       ROT: 0,
+      TARGET_HDG: ({ context, event }) =>
+        event.type === 'Stop Turn' ? event.HDG : context.TARGET_HDG,
       HDG: ({ context, event }) => {
         if (event.type === 'Stop Turn') {
           return event.HDG
@@ -165,12 +192,22 @@ export const machine = setup({
         event.type === 'Update Position' ? event.longitude : 0,
     }),
     updateHeading: assign({
+      TARGET_HDG: ({ context, event }) =>
+        event.type === 'Update Heading' && context.ROT === 0
+          ? event.HDG
+          : context.TARGET_HDG,
       HDG: ({ event }) => (event.type === 'Update Heading' ? event.HDG : 0),
     }),
     updateSpeed: assign({
       KTS: ({ event }) => (event.type === 'Update Speed' ? event.KTS : 0),
     }),
     updateAltitude: assign({
+      TARGET_FL: ({ context, event }) =>
+        event.type === 'Update Altitude' && context.ROC === 0
+          ? event.FL
+          : context.TARGET_FL,
+      GROUND: ({ context, event }) =>
+        event.type === 'Update Altitude' ? event.FL === 0 : context.GROUND,
       FL: ({ event }) => (event.type === 'Update Altitude' ? event.FL : 0),
     }),
   },
@@ -264,12 +301,13 @@ export const machine = setup({
     isDeparting: true,
     latitude: 0,
     longitude: 0,
-    TARGET_ROC: 0,
     TARGET_HDG: 0,
     TARGET_FL: 0,
     TARGET_KTS: 0,
   },
   on: {
+    'Update Motion': { actions: 'updateMotion' },
+    'Update Status': { actions: 'updateStatus' },
     'Update Position': {
       actions: 'updatePosition',
     },
@@ -286,123 +324,104 @@ export const machine = setup({
   states: {
     Vertical: {
       initial: 'Rest',
-      states: {
-        Rest: {
-          on: {
-            Climb: {
-              target: 'Climbing',
-              guard: 'isValidClimb',
-              actions: 'startClimb',
-            },
-            Descent: {
-              target: 'Descending',
-              guard: 'isValidDescent',
-              actions: 'startDescent',
-            },
-          },
+      on: {
+        Climb: {
+          target: '.Climbing',
+          guard: 'isValidClimb',
+          actions: 'startClimb',
         },
+        Descent: {
+          target: '.Descending',
+          guard: 'isValidDescent',
+          actions: 'startDescent',
+        },
+        Level: { target: '.Rest', actions: 'levelOff' },
+        'Reached target FL': { target: '.Rest', actions: 'captureAltitude' },
+      },
+      states: {
+        Rest: {},
         Climbing: {
-          on: {
-            Level: {
-              target: 'Rest',
-              actions: 'levelOff',
-            },
-            'Reached target FL': {
-              target: 'Rest',
-              actions: 'levelOff',
-            },
+          always: {
+            guard: ({ context }) => context.FL >= context.TARGET_FL,
+            target: 'Rest',
+            actions: 'captureAltitude',
           },
         },
         Descending: {
-          on: {
-            Level: {
-              target: 'Rest',
-              actions: 'levelOff',
-            },
-            'Reached target FL': {
-              target: 'Rest',
-              actions: 'levelOff',
-            },
+          always: {
+            guard: ({ context }) => context.FL <= context.TARGET_FL,
+            target: 'Rest',
+            actions: 'captureAltitude',
           },
         },
       },
     },
     Horizontal: {
       initial: 'Rest',
-      states: {
-        Rest: {
-          on: {
-            'Turn Right': {
-              target: 'Turning Right',
-              guard: 'isValidTurnRight',
-              actions: 'startTurnRight',
-            },
-            'Turn Left': {
-              target: 'Turning Left',
-              guard: 'isValidTurnLeft',
-              actions: 'startTurnLeft',
-            },
-          },
+      on: {
+        'Turn Right': {
+          target: '.Turning Right',
+          guard: 'isValidTurnRight',
+          actions: 'startTurnRight',
         },
+        'Turn Left': {
+          target: '.Turning Left',
+          guard: 'isValidTurnLeft',
+          actions: 'startTurnLeft',
+        },
+        'Stop Turn': { target: '.Rest', actions: 'stopTurn' },
+        'Reached target HDG': { target: '.Rest', actions: 'stopTurn' },
+      },
+      states: {
+        Rest: {},
         'Turning Right': {
-          on: {
-            'Stop Turn': {
-              target: 'Rest',
-              actions: 'stopTurn',
-            },
-            'Reached target HDG': {
-              target: 'Rest',
-              actions: 'stopTurn',
-            },
+          always: {
+            guard: ({ context }) =>
+              Math.abs(context.HDG - context.TARGET_HDG) < 1e-9,
+            target: 'Rest',
+            actions: 'stopTurn',
           },
         },
         'Turning Left': {
-          on: {
-            'Stop Turn': {
-              target: 'Rest',
-              actions: 'stopTurn',
-            },
-            'Reached target HDG': {
-              target: 'Rest',
-              actions: 'stopTurn',
-            },
+          always: {
+            guard: ({ context }) =>
+              Math.abs(context.HDG - context.TARGET_HDG) < 1e-9,
+            target: 'Rest',
+            actions: 'stopTurn',
           },
         },
       },
     },
     Speed: {
       initial: 'Rest',
-      states: {
-        Rest: {
-          on: {
-            'Increase Speed': {
-              target: 'Accelerating',
-              guard: 'isValidIncreaseSpeed',
-              actions: 'setSpeedTarget',
-            },
-            'Decrease Speed': {
-              target: 'Decelerating',
-              guard: 'isValidDecreaseSpeed',
-              actions: 'setSpeedTarget',
-            },
-            'Maintain Speed': {
-              target: 'Rest',
-              actions: 'setSpeedTarget',
-            },
-          },
+      on: {
+        'Increase Speed': {
+          target: '.Accelerating',
+          guard: 'isValidIncreaseSpeed',
+          actions: 'setSpeedTarget',
         },
+        'Decrease Speed': {
+          target: '.Decelerating',
+          guard: 'isValidDecreaseSpeed',
+          actions: 'setSpeedTarget',
+        },
+        'Maintain Speed': { target: '.Rest', actions: 'setSpeedTarget' },
+        'Reached target KTS': { target: '.Rest', actions: 'captureSpeed' },
+      },
+      states: {
+        Rest: {},
         Accelerating: {
-          on: {
-            'Reached target KTS': {
-              target: 'Rest',
-            },
+          always: {
+            guard: ({ context }) => context.KTS >= context.TARGET_KTS,
+            target: 'Rest',
+            actions: 'captureSpeed',
           },
         },
         Decelerating: {
-          on: {
-            'Reached target KTS': {
-              target: 'Rest',
-            },
+          always: {
+            guard: ({ context }) => context.KTS <= context.TARGET_KTS,
+            target: 'Rest',
+            actions: 'captureSpeed',
           },
         },
       },

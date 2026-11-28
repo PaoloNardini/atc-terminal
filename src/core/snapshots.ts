@@ -32,6 +32,14 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   turn: p.turn,
   status: p.status,
   squack: p.squack,
+  phase: p.motion.PHASE,
+  ground: p.motion.GROUND,
+  navigation: {
+    mode: p.navigation.mode,
+    legIndex: p.navigation.index,
+    completed: p.navigation.completed,
+    issue: p.navigation.issue,
+  },
 })
 const optionalNumber = (value?: number) =>
   Number.isFinite(value) ? value : undefined

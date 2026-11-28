@@ -84,5 +84,5 @@ it('continues after failure and does not run a pulse from an old reset generatio
   expect(tick).not.toHaveBeenCalled()
   now = 2000
   await scheduler.pulse()
-  expect(tick).toHaveBeenCalledWith(2, true)
+  expect(tick).toHaveBeenCalledWith(2)
 })

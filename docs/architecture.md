@@ -81,13 +81,13 @@ The core follows a ports-and-adapters structure: use cases consume interfaces fr
 
 [`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, and the active `Plane[]`. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
 
-`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser creates its own `Parameters` instance; it is not the same object as server parameters. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable UUID independent of its callsign.
+`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser creates its own `Parameters` instance; it is not the same object as server parameters. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable ID independent of its callsign (generational IDs for simulation traffic and UUIDs for standalone instances).
 
 `AtsRoute` represents ATS routes and airport procedures, including SID, STAR, approach transition, and final routes. Its ordered `Step` legs carry identifiers, coordinates, headings, distances, turn information, and speed/altitude constraints. Procedures loaded by the active adapter are appended to `scenario.atsRoutes`, so that collection also supports procedure lookup.
 
 ### Aircraft simulation and state machine
 
-[`Plane.ts`](../src/core/entities/Plane.ts) combines aircraft data with navigation behavior: heading and speed commands, altitude changes, route following, radial interception, holding patterns, and position integration. Each plane starts an XState actor using [`fsm/plane/index.ts`](../src/core/fsm/plane/index.ts).
+[`Plane.ts`](../src/core/entities/Plane.ts) is an identity/metadata and command facade. Numeric state is owned by its actor; pure motion and navigation guidance live in separate modules. Each plane starts an XState actor using [`fsm/plane/index.ts`](../src/core/fsm/plane/index.ts).
 
 The machine has four parallel regions:
 
@@ -98,7 +98,21 @@ The machine has four parallel regions:
 | Speed | Rest, acceleration, and deceleration with speed targets |
 | FlightPhase | Ground, taxi, hold, takeoff, SID, cruise, STAR, approach, landing, and parking progression |
 
-The actor context stores current and target values. `Plane` also stores overlapping mutable fields for movement and display. Methods synchronize selected values by sending actor events; the two representations must be considered together when changing behavior. The FSM expresses transitions and guards; continuous motion is calculated by `planeMove()`.
+The actor context is the sole owner of current/target altitude, heading, speed, turn/climb rates, position, ground flag, flight phase, and legacy status tags. `Plane` exposes read-only projections for existing wire names and explicit setters with unit-bearing names; numeric property writes and the ambiguous `setNewFL` heuristic are removed. Commands are handled at numeric region parents, so they can retarget/reverse ongoing maneuvers. Exact target capture returns each numeric region to Rest and zeroes turn/climb rates.
+
+| State | Authoritative owner |
+| --- | --- |
+| Position, current/target heading, speed, altitude, rates | Aircraft actor context |
+| Flight phase and taxi direction | Actor FlightPhase region/context |
+| Legacy radio/status tags | Actor `legacyStatus`; not an alternate physical phase |
+| Route metadata, cloned active legs/index, target, radial and hold state | One `Plane.navigation` record |
+| Arrival/departure/transit classification | Derived from active procedure metadata, distinct from physical flight phase |
+| Aircraft identity, model, airport and runway references | Plane metadata |
+| Browser symbols/labels and local viewport | Browser display store and graphics |
+
+[`motion.ts`](../src/core/motion.ts) integrates motion without mutating domain state: fractional values are preserved, circular turns honor direction, and speed/altitude/heading clamp at targets. It retains the previous endpoint-heading/speed geographic projection and rates (3 degrees/second, 2,000 feet/minute, 1.5 knots/second). The original ten-second fixture stays equivalent within one foot in altitude; fractional split-sample speed/altitude no longer disappear through rounding. Geographic paths still depend on integration step size during turns/acceleration; this is not a high-fidelity dynamics model.
+
+[`navigation/guidance.ts`](../src/core/navigation/guidance.ts) chooses targets against the single navigation record. Direct-to handles zero coordinates and target crossings without teleportation. Procedures replace active legs instead of appending; IF/TF/DF use waypoint capture, CF uses basic course interception/alignment, CA/VA use altitude capture, and VM/HM await further instructions. Unknown legs or missing required geometry are rejected before replacing the active route. Basic geometric radial tracking and the four-point holding path are supported and can be superseded. Completed routes/direct-to/inbound radials maintain current heading, without inventing a new hold or approach. Full RNAV leg/constraint support, operational holding entries, pilot requests, and safety/clearance policies remain later work.
 
 [`Simulation`](../src/core/Simulation.ts) owns active state and exposes `createPlane`, structured `applyCommand`, `tick(elapsedSeconds)`, `snapshot`, pause/rate control, `reset`, and `dispose`. It depends on neither environment configuration, HTTP/Socket.IO, nor navigation-file access. Test aircraft creation and the legacy random delays use an injected random source. A fixed initial simulation ID and `seededRandom` allow repeatable snapshots, including aircraft IDs; reset changes their generation and cancels pending timers.
 
@@ -113,16 +127,16 @@ Timing policy:
 - Pause stops motion, virtual timers, and simulation elapsed time. Paused wall time is not replayed on resume.
 - Rate 1/2 scales elapsed durations rather than absolute timestamps; toggling rate cannot cause epoch-sized jumps.
 - Each sample accepts at most ten real seconds of catch-up; excess real seconds accumulate as observable discarded time. At rate 2 this budget permits twenty simulation seconds.
-- Movement steps are at most two simulation seconds and split at the next timer deadline. Route advancement retains one evaluation per outer scheduled tick, avoiding extra leg advancement from substeps or command-time settlement.
-- Legacy speed/altitude rounding means split intervals can differ slightly numerically from one large step. Route guidance, retargeting, and duplicated aircraft state remain known limitations for Phase 4 and later.
+- Movement steps are at most two simulation seconds and split at the next timer deadline. Guidance evaluates each movement segment; leg completion gates advancement, so additional samples or command-time settlements cannot skip unreached fixes.
+- Fractional numeric motion is retained across split intervals. The FlightPhase transition policy and existing delayed transitions are unchanged; complete operational phase/clearance behavior remains Phase 9 work.
 
-**Units require care:** `Level` explicitly converts flight levels to feet using a factor of 100. `Plane.setNewFL()` similarly multiplies values below 500 by 100; the command parser now explicitly converts flight-level input to feet before invoking it, while `Plane.fl` and actor `FL` are used as feet in movement calculations. Climb uses feet/minute divided by 60; turns use `ROT * elapsedSeconds`, effectively degrees/second. Some comments and [`plane.md`](../src/core/fsm/plane/plane.md) describe different units; implementation and tests should be checked before relying on those notes.
+**Canonical units:** current/target altitude is feet; heading is degrees in [0,360); speed is knots; climb rate is feet/minute; turn rate is degrees/second; elapsed time is seconds. Navigation distances are nautical miles (1 NM = 1,852 meters). Only the radio parser converts flight-level input by a factor of 100. Internal altitude setters use feet explicitly, with no magnitude inference. [`plane.md`](../src/core/fsm/plane/plane.md) documents the active model and remaining limitations.
 
 ## Commands and real-time protocol
 
 The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates a canvas and socket wrapper and binds the bottom command form. The socket wrapper subscribes on every connection and applies complete initial/reconnect snapshots without resetting the simulation.
 
-The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../src/shared/protocol.ts), using the existing io-ts dependency. [`snapshots.ts`](../src/core/snapshots.ts) explicitly projects domain state into serializable aircraft, scenario, runway, waypoint, and route data. Actors, methods, configuration, and navigation implementation internals are excluded. Optional non-finite legacy procedure numbers are omitted instead of becoming JSON nulls.
+The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../src/shared/protocol.ts), using the existing io-ts dependency. [`snapshots.ts`](../src/core/snapshots.ts) explicitly projects domain state into serializable aircraft, scenario, runway, waypoint, and route data. Actors, methods, configuration, and navigation implementation internals are excluded. Plane snapshots add plain phase/ground and guidance mode/index/completion/issue metadata; legacy numeric wire names remain unchanged. Optional non-finite legacy procedure numbers are omitted instead of becoming JSON nulls.
 
 | Event | Input or output behavior |
 | --- | --- |
@@ -209,7 +223,7 @@ The server uses its existing CommonJS compiler configuration. `tsconfig-browser.
 
 The stylesheet is imported by the frontend entry, although its current source contains no rules; visible console CSS remains inline in the HTML. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
-Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transitions, legacy callbacks, catch-up bounds, reset/disposal, and timer ordering without HTTP, navigation files, or real sleeps. Scheduler tests cover queue failures, pulse coalescing, and reset generations. Other tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
+Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transitions, legacy callbacks, catch-up bounds, reset/disposal, and timer ordering without HTTP, navigation files, or real sleeps. Scheduler tests cover queue failures, pulse coalescing, and reset generations. Aircraft regressions additionally cover retargeting, exact capture and modes, forced/circular turns, short-sample fractions, direct-to crossings, basic procedure/radial/holding guidance, route replacement, and rejection without losing the current clearance. Other tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
 
 ## Architectural constraints
 
@@ -217,7 +231,7 @@ The current architecture is suitable for understanding a single shared simulatio
 
 - The protocol intentionally replaces old entity payloads. The bundled browser and backend must be updated together. `INIT` now synchronizes; only explicit reset clears shared state.
 - State is lost on restart, and file loading blocks simulation ticks.
-- Aircraft state is duplicated between mutable entity fields and actor context, with inconsistent unit documentation.
+- The supported guidance subset does not cover all bundled RNAV leg types or a complete altitude/speed-constraint engine. Unsupported procedures are rejected, and operational phase/safety behavior remains future work.
 - Acknowledgment timeout means the outcome is unknown; automatic replay/deduplication of aircraft commands is not implemented. Review the synchronized state before retrying.
 - Placeholder APIs, adapters, UI elements, and use cases coexist with implemented paths. In particular, `initializeUseCases()` imports `LoadProcedures` for the `loadAtsRoutes` registration; the separate `LoadAtsRoutes.ts` is not what that registration constructs.
 - Build output and lifecycle checks now cover the Phase 1 migration. Deployment image scripts still reference an absent `docker/Prod.dockerfile`; no deployment pipeline has been created or activated.

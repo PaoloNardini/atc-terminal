@@ -74,7 +74,15 @@ export const PlaneSnapshot = t.intersection([
     turn: finite,
     status: t.string,
   }),
-  t.partial({ squack: t.string }),
+  t.partial({
+    squack: t.string,
+    phase: t.string,
+    ground: t.boolean,
+    navigation: t.intersection([
+      t.type({ mode: t.string, legIndex: finite, completed: t.boolean }),
+      t.partial({ issue: t.string }),
+    ]),
+  }),
 ])
 export type PlaneSnapshot = t.TypeOf<typeof PlaneSnapshot>
 export const RunwaySnapshot = t.intersection([

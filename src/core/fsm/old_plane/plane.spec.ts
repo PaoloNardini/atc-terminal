@@ -28,8 +28,8 @@ describe('Plane test ', () => {
     console.log(`turn right:`)
     console.log(actor.getSnapshot().value)
 
-    p.heading = 240
-    p.heading_target = 250
+    p.setCurrentHeadingDegrees(240)
+    p.turnToHeading(250, undefined)
 
     // Restarting actor to simulate fresh state with updated plane props if needed
     // though the machine context might be a reference to the plane object.

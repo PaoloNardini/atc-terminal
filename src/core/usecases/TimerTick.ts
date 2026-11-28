@@ -8,13 +8,10 @@ export type Input = {
   context: Context
   useCases: UseCases
   elapsedSeconds: number
-  advanceRoutes?: boolean
 }
 export const createUseCase =
   (simulation: Simulation) => async (input: Input) => {
-    const result = simulation.tick(input.elapsedSeconds, {
-      advanceRoutes: input.advanceRoutes,
-    })
+    const result = simulation.tick(input.elapsedSeconds)
     for (const plane of result.planes)
       await input.useCases.dispatch({
         context: simulation.context,

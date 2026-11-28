@@ -47,7 +47,7 @@ it.each([
     })
     expect(result.status).toBe('error')
     expect(result.appliedActions).toEqual([])
-    expect(plane.heading_target).toBe(-1)
+    expect(plane.heading_target).toBe(0)
   } finally {
     await app.close()
   }
@@ -68,7 +68,7 @@ it('reports applied actions when a later instruction fails', async () => {
     expect(result.status).toBe('partial')
     expect(result.appliedActions).toEqual(['H90'])
     expect(plane.heading_target).toBe(90)
-    expect(plane.speed_target).toBe(-1)
+    expect(plane.speed_target).toBe(0)
   } finally {
     await app.close()
   }
@@ -129,8 +129,8 @@ it('rejects ambiguous callsign prefixes and converts high flight levels to feet'
       msgPayload: 'PLANE H90',
     })
     expect(ambiguous.result.status).toBe('error')
-    expect(a.heading_target).toBe(-1)
-    expect(b.heading_target).toBe(-1)
+    expect(a.heading_target).toBe(0)
+    expect(b.heading_target).toBe(0)
     const valid = await app.useCases.handleCommand({
       context: app.context,
       useCases: app.useCases,

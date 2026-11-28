@@ -79,6 +79,11 @@ clock/status line shows elapsed simulation seconds, rate, pause state, and disca
 catch-up seconds. Delayed aircraft transitions pause and accelerate with this clock.
 Long server stalls catch up at most ten real seconds per sample; extra time is
 reported as discarded instead of causing an unbounded movement jump.
+Heading/speed/altitude instructions can retarget ongoing maneuvers. Vectors replace
+previous lateral guidance; speed/altitude changes preserve it. Procedure guidance
+currently supports IF/TF/DF/CF/CA/VA/VM/HM; unsupported legs or missing required
+geometry return an error without replacing the active route. Full RNAV constraints
+and pilot requests remain planned work.
 
 # Legacy browser application
 

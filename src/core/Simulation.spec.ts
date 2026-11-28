@@ -1,3 +1,4 @@
+import { Coordinate } from './valueObjects/Coordinate'
 import { Simulation } from './Simulation'
 import { seededRandom, SimulationClock } from './SimulationClock'
 import { parseRadio } from './commands'
@@ -20,7 +21,6 @@ it('replays the same initial identity, seed, commands and elapsed times without 
     })
     try {
       const plane = simulation.createPlane()
-      plane.actor.send({ type: 'Level' })
       simulation.applyCommand({
         planeId: plane.id,
         action: { type: 'altitude', feet: 18000 },
@@ -42,6 +42,7 @@ it('replays the same initial identity, seed, commands and elapsed times without 
   expect(a.time.elapsedSeconds).toBe(8)
   expect(a.planes).toHaveLength(1)
   expect(a.planes[0].id).toBe('replay:0:0')
+  expect(a.planes[0].fl_target).toBe(18000)
 })
 
 it('scales elapsed time without timestamp jumps and ignores paused wall time', () => {
@@ -73,6 +74,7 @@ it('caps catch-up, reports discarded wall seconds, and does not advance route le
       const step = new Step()
       step.type = StepType.IF
       step.identifier = `FIX${i}`
+      step.coordinate = new Coordinate(45 + i, 12)
       route.addLeg(step)
     }
     plane.followProcedure(route)
@@ -94,7 +96,7 @@ it('caps catch-up, reports discarded wall seconds, and does not advance route le
 it('runs XState delayed transitions only on simulation time and stops them on disposal', () => {
   const simulation = new Simulation({ random: seededRandom(3) })
   const plane = simulation.createPlane()
-  plane.setCurrentFL(0)
+  plane.setCurrentAltitudeFeet(0)
   plane.actor.send({ type: 'Level' })
   plane.setCurrentSpeedKts(0)
   plane.actor.send({ type: 'Clear to Taxi' })
@@ -173,7 +175,6 @@ it('applies low altitudes in feet and avoids extra route advancement during comm
   const simulation = new Simulation({ random: seededRandom(1) })
   try {
     const plane = simulation.createPlane()
-    plane.actor.send({ type: 'Level' })
     simulation.applyCommand({
       planeId: plane.id,
       action: { type: 'altitude', feet: 100 },
@@ -181,9 +182,10 @@ it('applies low altitudes in feet and avoids extra route advancement during comm
     expect(plane.actor.getSnapshot().context.TARGET_FL).toBe(100)
     const step = new Step()
     step.type = StepType.IF
+    step.coordinate = new Coordinate(45, 15)
     plane.assignRouteBySteps([step])
-    simulation.tick(0.1, { advanceRoutes: false })
-    expect(plane.step_current).toBe(-1)
+    simulation.tick(0.1)
+    expect(plane.step_current).toBe(0)
     simulation.tick(2)
     expect(plane.step_current).toBe(0)
   } finally {

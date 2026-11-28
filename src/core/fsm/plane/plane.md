@@ -1,76 +1,76 @@
-The XSTATE machine must simulate an airplane.
+# Aircraft state machine
 
-The airplane context contains the following attributes:
+The active XState actor owns the aircraft's current numeric state and targets. `Plane`
+is an identity/metadata facade with read-only numeric getters and explicit command
+methods. The defaults are the machine's defaults: zero altitude, heading, speed and
+rates; ground true; all parallel regions in Rest. Test traffic is initialized through
+explicit current-value methods, then assigned targets.
 
-- FL: the current flight level (altitude in thousands feet) (0...420).
-- ROC: The current Rate of Climb (+- 0...9999) feet/minute.
-- TARGET_FL: The target flight level (altitude in thousands feet) (0...420).
-- HDG: the current heading (0...359).
-- ROT: The rate of turn (+- 0...400) degrees/minute.
-- TARGET_HDG: The target heading (0...359).
-- KTS: The current speed in Knots (0...999).
-- TARGET_KTS: The target speed in Knots (0...999).
-- GROUND: True if the airplane is on the ground, False if airplane is flying.
-- PHASE: one of "Rest", "Taxi", "Hold", "Take-Off-Run", "Take-Off", "SID", "Cruise", "STAR", "App", "Final", "Landing", "Landed".
-- V2: The take-off speed in Knots, a constant value initialized when the airplane is created.
-- MAS: The minimum approach speed in Knots, a constant value initialized when the airplane is created.
+| Actor value | Meaning and unit |
+| --- | --- |
+| `FL`, `TARGET_FL` | Current and cleared target altitude in feet |
+| `HDG`, `TARGET_HDG` | Current and target heading in degrees, normalized to [0, 360) |
+| `KTS`, `TARGET_KTS` | Current and target speed in knots |
+| `ROC` | Signed vertical rate in feet/minute; positive climb, negative descent |
+| `ROT` | Signed turn rate in degrees/second; positive right, negative left |
+| `latitude`, `longitude` | Position in decimal degrees |
+| `GROUND` | Ground flag under the current zero-altitude ground model |
+| `PHASE` | Canonical flight-phase label, assigned by FlightPhase state entry |
+| `V2`, `MAS` | Existing takeoff/approach guard speeds in knots |
+| `isDeparting` | Flight-phase routing direction for the existing taxi transitions |
+| `legacyStatus` | Compatibility radio/status tags; not an alternative physical flight phase |
 
-## There are 4 parallel flows:
+`fl_cleared` and `fl_target` in wire snapshots both read `TARGET_FL`. No magnitude-based
+altitude inference remains in command APIs. Radio `F`/`FL` values are converted by a
+factor of 100 in the parser; domain commands and procedure altitude targets use feet.
+Legacy `fl_initial`/`fl_final` snapshot fields remain unavailable (-1) unless actor metadata is populated; they do not control the active altitude target.
+No separate target climb-rate copy is stored: rates are applied immediately in this model.
 
-- Vertical: controlling the vertical axis
-- Horizontal: controlling the horizontal axis
-- Speed: controlling the speed
-- Flight Phase: controlling the flight phase
+## Four parallel regions
 
-The initial state of Airplane is "Rest" meaning ROC = 0, ROT = 0, KTS = 0
+- Vertical: Rest, Climbing, Descending. Climb/Descent commands validate rate sign and
+  target relative to current altitude. A new command can retarget or reverse an ongoing
+  climb/descent. Level cancels the maneuver at the current altitude.
+- Horizontal: Rest, Turning Right, Turning Left. New turn commands can retarget or
+  reverse an ongoing turn. Stop Turn sets current/target heading and zero turn rate.
+- Speed: Rest, Accelerating, Decelerating. Speed changes can retarget or reverse an
+  ongoing change. The facade interprets a target equal to current speed as Maintain Speed.
+- FlightPhase: Rest → Taxi → Hold → Take-Off-Run → Take-Off → SID → Cruise → STAR →
+  App → Final → Landing → Landed, with the existing parking/taxi branches.
 
-## The allowed Transitions are
+Commands are handled at each numeric region's parent so they work in every child
+state. `Update Motion` commits one numeric movement result. Completion guards then
+capture the exact target and put the relevant region in Rest; climb/turn rates become
+zero. Physical movement and actor modes therefore agree after each operation.
 
-### Vertical Flow:
+## Motion, guidance, and timing
 
-- "Climb": "Rest" -> "Climbing" - requested parameters are ROC and TARGET_FL. ROC must be positive and TARGET_FL must be higher than current FL.
-- "Descent": "Rest" -> "Descending" - requested parameters are ROC and TARGET_FL. ROC must be negative and TARGET_FL must be lower than current FL.
-- "Level": "Climbing" -> "Rest" - set ROT = 0
-- "Level": "Descending" -> "Rest" - set ROT = 0
+`core/motion.ts` computes motion without side effects. Rates retain the prototype's
+3 degrees/second turn, 2,000 feet/minute climb/descent, and 1.5 knots/second speed
+change. It clamps at targets, handles circular headings, and retains fractional values.
+The geographic projection uses endpoint heading/speed, preserving the previous
+integration convention; it is not a detailed aircraft dynamics model. Short samples
+no longer lose fractional altitude/speed changes through flooring.
 
-### Horizontal Flow:
+`core/navigation/guidance.ts` owns guidance against a single `Plane.navigation`
+record: active mode, route metadata, cloned legs, current index, target, interception,
+and hold geometry. Direct-to uses initial bearing, supports zero latitude/longitude,
+and captures crossed targets using the movement segment. Supported procedure legs
+are IF, TF, DF, CF, CA, VA, VM and HM. Legs advance on completion, not on timer ticks;
+manual vectors and explicit holds wait for a new instruction. Unsupported or malformed
+procedures are rejected before replacing active guidance. An ATC vector cancels prior
+route/direct/radial/hold guidance; speed/altitude amendments keep lateral guidance.
 
-- "Turn Right": "Rest" -> "Turning Right" - requested parameters are ROT and TARGET_HDG. ROT must be positive, TARGET_HDG must be any HDG.
-- "Turn Left": "Rest" -> "Turning Left" - requested parameters are ROT and TARGET_HDG. ROT must be negative, TARGET_HDG must be any HDG.
-- "Stop Turn": "Turning Right" -> "Rest" - set ROT = 0
-- "Stop Turn": "Turning Left" -> "Rest" - set ROT = 0
+Radials use a basic geometric intercept and track controller; CF requires course
+alignment at capture. Holding uses the existing four-point geometry, now actively
+followed and replaceable. Neither implements the complete published RNAV leg/constraint
+set, procedure-turn entries, terrain protection, or operational flight-envelope checks.
+These limitations are explicit; unsupported legs are never silently skipped and route
+completion never invents an approach or hold. Pilot requests and clearance policies
+remain Phase 9 work.
 
-### Speed Flow:
-
-- "Increase Speed": "Rest" -> "Accelerating" - requested parameter is TARGET_KTS (must be higher than current KTS).
-- "Decrease Speed": "Rest" -> "Decelerating" - requested parameter is TARGET_KTS (must be lower than current KTS).
-
-### Flight Phase Flow:
-
-- "Clear to Taxi": "Rest" -> "Taxi" - GROUND must be True, FL must be = 0, ROC = 0,KTS must be < 20.
-- "Hold position": "Taxi" -> "Hold" - GROUND must be True, FL must be = 0, ROC = 0, KTS must be = 0.
-- "Clear to Take-Off": "Hold" -> "Take-Off-Run" - GROUND must be True, FL must be = 0, TARGET_KTS must be = V2.
-- "Taking-Off": "Take-Off-Run" -> "Take-Off" - GROUND must be False, ROC > 0, KTS = V2, TARGET_FL must be > 10.
-- "Follow SID": "Take-Off" -> "SID" - GROUND must be False, FL must be > 0, KTS must be > V2.
-- "Enroute": "SID" -> "Cruise" - GROUND must be False, FL must be > 0, KTS must be > V2.
-- "Start descent": "Cruise" -> "STAR" - GROUND must be False, FL must be > 0, KTS must be > 0 and > MAS.
-- "Start approach": "STAR" -> "App" - GROUND must be False, FL must be > 0, KTS must be > MAS.
-- "Estabilish on Final": "App" -> "Final" - GROUND must be False, FL must be > 0, KTS must be > MAS.
-- "Landing": "Final" -> "Landing" - GROUND must be False, FL must be > 0, KTS must be > MAS.
-- "Landed": "Landing" -> "Landed" - GROUND must be True, FL must be = 0, KTS must be < 20.
-- "Taxi to Park": "Landed" -> "Taxi" - GROUND must be True, FL must be = 0, KTS must be < 20.
-- "Park": "Taxi" -> "Rest" - GROUND must be True, FL must be = 0, KTS must be 0
-
-### The emitted event should be:
-
-- "Reached target FL": FL = TARGET_FL
-- "Reached target HDG": HDG = TARGET_HDG
-- "Reached target KTS": KTS = TARGET_KTS
-
-### Some Transition must be timer controlled:
-
-- "Taxi" -> "Hold": after 3 minutes.
-- "Hold" -> "Take-Off-Run": after 1 minute.
-- "Take-Off-Run" -> "Take-Off": after 30 seconds.
-- "Landed" -> "Taxi": after 1 minutes.
-- "Taxi" -> "Rest": after 3 minutes.
+Flight-phase policy is unchanged by the numeric/guidance refactor. In particular, the
+existing Taxi (180 s), Hold (60 s), Take-Off-Run (30 s), and Landed (60 s) delayed
+transitions still exist; this phase does not add or authorize operational clearances.
+They run on the injected simulation clock, including pause/rate scaling. Legacy delayed
+radio/status callbacks share that clock and are canceled when the aircraft is disposed.

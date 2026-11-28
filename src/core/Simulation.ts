@@ -4,7 +4,6 @@ import { Scenario } from './entities/Scenario'
 import {
   Plane,
   planeMove,
-  planeAdvance2NextStep,
   planeHoldingPattern,
   planeInterceptRadial,
 } from './entities/Plane'
@@ -69,17 +68,14 @@ export class Simulation {
       )
       plane.callsign = `PLANE${context.planes.length}`
       plane.completeCallsign = plane.callsign
-      plane.heading = this.random() * 360
-      plane.speed = this.random() * 300 + 150
-      plane.fl = this.random() * 42000 + 1000
-      plane.actor.send({ type: 'Update Altitude', FL: plane.fl })
-      plane.actor.send({ type: 'Update Speed', KTS: plane.speed })
-      plane.actor.send({ type: 'Update Heading', HDG: plane.heading })
-      plane.climb = this.random() * 2000 - 100
-      plane.setHeading(90, undefined)
-      plane.setHeading(270, 3)
+      plane.setCurrentHeadingDegrees(this.random() * 360)
+      plane.setCurrentSpeedKts(this.random() * 300 + 150)
+      plane.setCurrentAltitudeFeet(this.random() * 42000 + 1000)
+      this.random() // retain the legacy seeded profile draw order; its climb draw was immediately overwritten
+      plane.setCurrentHeadingDegrees(90)
+      plane.turnToHeading(270, 'R')
       plane.setSpeedKts(plane.speed + 50)
-      plane.setNewFL(plane.fl + 5500)
+      plane.setTargetAltitudeFeet(plane.fl + 5500)
       context.planes.push(plane)
       return plane
     } catch (error) {
@@ -103,13 +99,16 @@ export class Simulation {
     }
     switch (action.type) {
       case 'heading':
-        plane.turnToHeading(number(action.heading, 360) % 360, action.direction)
+        plane.vectorToHeading(
+          number(action.heading, 360) % 360,
+          action.direction
+        )
         break
       case 'speed':
-        plane.setNewSpeed(number(action.knots, 999))
+        plane.setSpeedKts(number(action.knots, 999))
         break
       case 'altitude':
-        plane.setNewFL(number(action.feet, 99900), 'feet')
+        plane.setTargetAltitudeFeet(number(action.feet, 99900))
         break
       case 'direct':
         plane.goToFix(waypoint(action.waypoint))
@@ -124,13 +123,12 @@ export class Simulation {
               ? `Procedure ${action.name} is ambiguous`
               : `Procedure ${action.name} not found`
           )
-        plane.followProcedure(routes[0])
+        plane.followProcedure(routes[0], this.context.scenario.waypoints)
         break
       }
       case 'radial': {
         const radial = number(action.radial, 360) % 360
         const fix = waypoint(action.waypoint)
-        plane.intercept.intercepting = false
         planeInterceptRadial(plane, fix, radial, action.inbound)
         break
       }
@@ -144,10 +142,7 @@ export class Simulation {
     }
     return plane
   }
-  tick(
-    elapsedSeconds: number,
-    { advanceRoutes = true }: { advanceRoutes?: boolean } = {}
-  ): TickResult {
+  tick(elapsedSeconds: number): TickResult {
     this.assertActive()
     if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0)
       throw new Error('Elapsed time must be finite and nonnegative')
@@ -157,10 +152,6 @@ export class Simulation {
     let remainingMs =
       Math.min(elapsedSeconds, MAX_CATCH_UP_SECONDS) * this.context.rate * 1000
     const advancedSeconds = remainingMs / 1000
-    // Preserve one legacy route-advance evaluation per outer tick, not per substep.
-    if (advanceRoutes)
-      for (const plane of this.context.planes)
-        planeAdvance2NextStep(plane, this.context)
     while (remainingMs > 0) {
       this.clock.advance(0)
       const milliseconds = Math.min(

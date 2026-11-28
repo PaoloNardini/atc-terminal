@@ -63,8 +63,8 @@ export const createApplication = (
   const coordinator = new Coordinator()
   const scheduler = new Scheduler(
     coordinator,
-    (elapsedSeconds, advanceRoutes) =>
-      useCases.timerTick({ context, useCases, elapsedSeconds, advanceRoutes }),
+    (elapsedSeconds) =>
+      useCases.timerTick({ context, useCases, elapsedSeconds }),
     options.now,
     () => context.generation
   )

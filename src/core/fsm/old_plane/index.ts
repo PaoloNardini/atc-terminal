@@ -8,7 +8,6 @@ export function createPlaneFsm(plane: Plane) {
       id: 'plane',
       type: 'parallel',
       context: plane,
-      initial: plane.state,
       states: {
         turn: {
           initial: 'idle',
