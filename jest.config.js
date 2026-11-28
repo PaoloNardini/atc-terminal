@@ -1,3 +1,5 @@
+process.env.APP_ENV = process.env.APP_ENV || 'qa'
+
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',

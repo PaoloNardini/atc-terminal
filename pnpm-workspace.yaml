@@ -1,0 +1,7 @@
+onlyBuiltDependencies:
+  - esbuild
+  - sqlite3
+ignoredBuiltDependencies:
+  - highlight.js
+  - nodemon
+  - unrs-resolver

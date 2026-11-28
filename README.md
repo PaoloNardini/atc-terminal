@@ -28,25 +28,58 @@ The current RNAV database is based on real planes database and is updated at Dec
 
 A full-featured demo web site is now available at: **https://atc-terminal.com**
 
-# Installation
+# Development and build (TypeScript application)
 
-At the moment, due to Cross Origin limitations of browsers that doesn't allow loading files from the local disk, it's required to install the software on a basic http server and open the index.html page.
+Use Node.js 22.22.0 (`nvm use`) and pnpm 10.11.0, pinned in `package.json`.
 
-No dependencies installation procedure is present at the moment, all the required libraries are included in the project (TODO)
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+cp .env.example .env
+# Set APP_ENV=dev and the desired backend PORT (default 8080) in .env.
+pnpm dev
+```
 
-The airports to be loaded in the simulation (up to 3), are passed in the URL by the "airport" parameter by their 4 letters ICAO code. 
+Open http://127.0.0.1:5173. Vite serves the browser client and proxies Socket.IO
+and `/healthcheck` to Express. Browser changes do not restart the backend.
+`pnpm dev:server` and `pnpm dev:client` can also run in separate terminals.
+The browser always connects through its own origin; use the Vite URL during development.
 
-The first release includes only the following TMA scenarios:
-- index.html?airport=LIMC,LIML,LIME       (Milan TMA, Malpensa / Linate / Orio al serio)
-- index.html?airport=LIRF,LIRA,LIRE       (Rome TMA, Fiumicino / Ciampino / Pratica di mare)
-- index.html?airport=EGLL,EGKK,EGLC       (London TMA, Heatrow / Gatwick / London City)
-- index.html?airport=KJFK,KLGA,KEWR       (New York TMA, Kennedy / La Guardia / Newark)
-- index.html?airport=LFPO,LFPG,LFPB       (Paris TMA, Charles De Gaulle / Orly / Le Bourget)
+```sh
+pnpm build
+pnpm start
+```
 
-If no airports are specified, the default scenery based on ROME/ITALY TMA will be loaded. The scenery file includes also a more realistic configuration of runways status (to be implemented in a configuration panel).
-By loading other airports, the runways status (open/close, used for takeoff / landing / both) will be selected randomly.
+The production server serves the built frontend on the configured backend port.
+The build checks frontend types, compiles the server into `dist/`, builds browser
+HTML/assets into `dist-client/`, and runs Jest. Keep `data/`, both output directories,
+and production runtime dependencies in the application package. Run from the project
+root so dotenv can locate `.env`, or supply environment variables directly.
 
-The config.js file contains all the customizable parameters, you can experiment with.
+```sh
+pnpm typecheck:client
+pnpm build:server
+pnpm build:assets
+pnpm test --runInBand
+```
+
+The temporary CreateJS compatibility asset in `resources/static/` remains until the
+planned PixiJS migration. Socket.IO's browser client is imported through Vite.
+The bundled stylesheet currently contains no rules; the existing console styles live
+in the HTML entry. Do not use generated `public/` output from the former Webpack build.
+
+Enter `!LS` to load the ROME scenario and `!P+` to add a test aircraft in the bottom
+command form. The TypeScript client currently resets aircraft on page initialization;
+nondestructive reconnect/snapshot behavior is planned in Phase 2. Aircraft commands
+include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
+
+# Legacy browser application
+
+The root `index.html`, JavaScript files, `assets/`, and root `config.js` belong to the
+older browser simulator. They are retained independently of the Vite application.
+The feature and command descriptions below primarily describe that implementation;
+see [docs/architecture.md](docs/architecture.md) for active runtime boundaries and
+[docs/plan.md](docs/plan.md) for modernization progress.
 
 # Current features
 

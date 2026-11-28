@@ -1,5 +1,5 @@
 import * as constants from '../../../src/core/constants'
-import { Parameters } from '../../../src/core/entities'
+import type { Parameters } from '../../../src/core/entities/Parameters'
 import * as geomath from '../../../src/helpers/geomath'
 
 export class GridGraphic extends createjs.Container {

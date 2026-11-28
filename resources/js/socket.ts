@@ -1,12 +1,11 @@
-declare const io: any
-import { Plane, Scenario, SocketMsgType } from '../../src/core/entities'
-import util from 'util'
+import { io } from 'socket.io-client'
+import type { Plane } from '../../src/core/entities/Plane'
+import type { Scenario } from '../../src/core/entities/Scenario'
+import { SocketMsgType } from '../../src/core/entities/SocketMsgType'
 import { loadScenario } from './scenario'
 import { loadWaypoints } from './waypoints'
-import { Canvas } from './graphic/canvas'
+import type { Canvas } from './graphic/canvas'
 import { addPlane, updatePlane } from './planes'
-
-var socket = io()
 
 export type SocketClientCallback = (
   msgType: SocketMsgType,
@@ -16,91 +15,56 @@ export type SocketClientCallback = (
 
 export interface SocketFactoryInterface {
   sendMessage: (msgType: string, payload: any) => void
-  handleMessages: (msgType: string, payload: any) => void
   attachHandler: (msgType: SocketMsgType, handler: SocketClientCallback) => void
+  dispose: () => void
 }
 
 export const SocketFactory = (canvas: Canvas): SocketFactoryInterface => {
-  void canvas
+  const socket = io()
   return {
-    sendMessage: (msgType: string, payload: any) => {
-      if (typeof payload == 'string') {
-        // Convert uppercase any command typed
-        payload = payload.toUpperCase()
-      }
-      console.log(
-        `Send message of type ${msgType} with payload ${util.inspect(payload)}`
+    sendMessage: (msgType, payload) => {
+      socket.emit(
+        msgType,
+        typeof payload === 'string' ? payload.toUpperCase() : payload
       )
-      socket.emit(msgType, payload)
     },
-    handleMessages: (msgType: string, payload: any) => {
-      console.log(
-        `received message of type ${msgType} with payload ${util.inspect(
-          payload
-        )}`
-      )
-      // TODO dispatch message
-      /*
-            if (msgType == SocketMsgType.MSG_SCENARIO && payload.type == 'SCENARIO') {
-                // 
-                loadScenario(payload.scenario as Scenario)
-            }
-            */
-    },
-    attachHandler: (msgType: SocketMsgType, handler: SocketClientCallback) => {
-      socket.on(msgType, (payload: any) => {
-        handler(msgType, payload, canvas)
+    attachHandler: (msgType, handler) => {
+      socket.on(msgType, (payload) => {
+        handler(msgType, payload, canvas).catch(console.error)
       })
+    },
+    dispose: () => {
+      socket.removeAllListeners()
+      socket.disconnect()
     },
   }
 }
 
-export const handleGeneralMessage = async (
-  msgType: string,
-  payload: any,
-  canvas: Canvas
-): Promise<void> => {
-  void canvas
-  console.log(
-    `received message of type ${msgType} with payload ${util.inspect(payload)}`
-  )
+export const handleGeneralMessage: SocketClientCallback = async (
+  _msgType,
+  payload
+) => {
+  console.log('Received general message', payload)
 }
 
-export const handleScenarioMessage = async (
-  msgType: SocketMsgType,
-  payload: any,
-  canvas: Canvas
-): Promise<void> => {
-  console.log(
-    `received scenario message of type ${msgType} with payload ${util.inspect(
-      payload
-    )}`
-  )
-  if (msgType == SocketMsgType.MSG_SCENARIO && payload.type == 'SCENARIO') {
-    //
+export const handleScenarioMessage: SocketClientCallback = async (
+  msgType,
+  payload,
+  canvas
+) => {
+  if (msgType === SocketMsgType.MSG_SCENARIO && payload.type === 'SCENARIO') {
     loadScenario(payload.scenario as Scenario, canvas)
     loadWaypoints(payload.scenario.waypoints, canvas)
   }
 }
 
-export const handlePlanesMessage = async (
-  msgType: SocketMsgType,
-  payload: any,
-  canvas: Canvas
-): Promise<void> => {
-  console.log(
-    `received planes message of type ${msgType} with payload ${util.inspect(
-      payload,
-      true,
-      3
-    )}`
-  )
-  if (msgType == SocketMsgType.MSG_PLANES && payload.type == 'ADD_PLANE') {
-    //
-    addPlane(payload.plane as Plane, canvas)
-  }
-  if (msgType == SocketMsgType.MSG_PLANES && payload.type == 'UPDATE_PLANE') {
-    //
+export const handlePlanesMessage: SocketClientCallback = async (
+  msgType,
+  payload,
+  canvas
+) => {
+  if (msgType !== SocketMsgType.MSG_PLANES) return
+  if (payload.type === 'ADD_PLANE') addPlane(payload.plane as Plane, canvas)
+  if (payload.type === 'UPDATE_PLANE')
     updatePlane(payload.plane as Plane, canvas)
-  }
 }

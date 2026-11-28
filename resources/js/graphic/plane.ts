@@ -1,5 +1,6 @@
 import * as constants from '../../../src/core/constants'
-import { Parameters, Plane } from '../../../src/core/entities'
+import type { Parameters } from '../../../src/core/entities/Parameters'
+import type { Plane } from '../../../src/core/entities/Plane'
 import * as geomath from '../../../src/helpers/geomath'
 // import { LatLon } from '../../../src/helpers/latlon'
 // import { planeMove } from '../../../src/core/entities'

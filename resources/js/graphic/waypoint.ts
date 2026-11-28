@@ -1,5 +1,7 @@
 import * as constants from '../../../src/core/constants'
-import { NavaidType, Parameters, Waypoint } from '../../../src/core/entities'
+import { NavaidType } from '../../../src/core/entities/Waypoint'
+import type { Waypoint } from '../../../src/core/entities/Waypoint'
+import type { Parameters } from '../../../src/core/entities/Parameters'
 // import { Coordinate, Level, Speed } from '../../../src/core/valueObjects'
 import * as geomath from '../../../src/helpers/geomath'
 

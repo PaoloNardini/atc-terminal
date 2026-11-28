@@ -74,6 +74,14 @@ Keep the existing repository and ports-and-adapters approach. Introduce boundari
 
 Complete each phase with its acceptance checks before proceeding to dependent work. Keep behavior corrections distinct from structural refactoring, and record intentional differences from the baseline.
 
+### Implementation progress
+
+Phase 1 tooling and lifecycle changes are implemented and verified: final fresh frozen offline install and `pnpm build` passed, with 12 suites / 53 tests. Baseline: 9 suites / 46 tests and both former npm/Webpack builds passed (Webpack warned about an unset mode). The npm lockfile was chosen as the authoritative source because the existing scripts and installed graph used npm; it was imported before removing obsolete tooling. Node 22 types and Sass were updated only to meet Vite requirements, with missing direct type/PostCSS dependencies declared explicitly.
+
+Delivered: pinned pnpm and lockfile, fresh frozen installation, Vite development proxy and production HTML/assets, separate browser type check, imported Socket.IO client, reload cleanup, importable application construction, actor/socket/server shutdown, corrected compiled-only geometry import, and updated startup instructions. Browser smoke checks covered production and development scenario/aircraft rendering and socket upgrade. Regression tests now include packaged assets, both socket transports, shutdown health, command decoding, ROME loading, and heading/initial-leg behavior.
+
+Remaining simulation defects are outside Phase 1: `INIT` still clears shared aircraft on reload; the talk parser is not awaited; heading/speed radio methods update legacy fields without consistently synchronizing actor targets; route advancement runs each tick and some leg guidance is commented out. Full procedure navigation and target capture need the Phase 3/4/9 work. Existing image/push scripts reference an absent Dockerfile and were not activated. Phase 2 is next; no PixiJS, panel, speech, pilot, scoring, or scheduling feature is claimed implemented yet.
+
 ### Phase 1 — Establish the baseline, adopt pnpm/Vite, and fix packaging
 
 **Purpose:** make subsequent changes measurable and ensure the compiled application is usable.

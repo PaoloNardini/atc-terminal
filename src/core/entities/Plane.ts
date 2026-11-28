@@ -1,7 +1,7 @@
 import { Airline, Runway, Slot, Route, Context } from '.'
 import { Bearing, Coordinate } from '../valueObjects'
 import * as constants from '../constants'
-import * as geomath from '../../../src/helpers/geomath'
+import * as geomath from '../../helpers/geomath'
 import { Waypoint } from './Waypoint'
 import { LatLon } from '../../helpers/latlon'
 import { AtsRoute, Step, StepType } from './AtsRoute'

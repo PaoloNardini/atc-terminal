@@ -1,6 +1,6 @@
 {
-  "watch": ["src", "resources"],
-  "ignore": [".git", "node_modules/*"],
+  "watch": ["src"],
+  "ignore": [".git", "node_modules/*", "**/*.spec.ts"],
   "verbose": true,
-  "ext": "json,js,ts,html"
+  "ext": "json,ts"
 }

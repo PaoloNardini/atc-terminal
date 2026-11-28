@@ -1,8 +1,10 @@
-/// <reference path="../../../node_modules/@types/easeljs/index.d.ts" />
 import * as socket from '../socket'
 import * as constants from '../../../src/core/constants'
-import { MouseMsg, Runway, SocketMsgType, Plane } from '../../../src/core/entities'
-import { Parameters, Waypoint } from '../../../src/core/entities'
+import { MouseMsg, SocketMsgType } from '../../../src/core/entities/SocketMsgType'
+import type { Runway } from '../../../src/core/entities/Runway'
+import type { Plane } from '../../../src/core/entities/Plane'
+import { Parameters } from '../../../src/core/entities/Parameters'
+import type { Waypoint } from '../../../src/core/entities/Waypoint'
 import { RunwayGraphic } from './runway'
 import { WaypointGraphic } from './waypoint'
 import { GridGraphic } from './grid'
@@ -20,6 +22,7 @@ export class Canvas {
     parameters: Parameters
 
     planesRef: PlaneGraphic[] = []
+    private wheelHandler?: (event: WheelEvent) => void
 
     constructor() {
         void constants
@@ -70,8 +73,8 @@ export class Canvas {
             })
         })
 
-        window.addEventListener('mousewheel', ( event: any ) => {
-            console.log('mousewheel',event, event.deltaX, event.deltaY, event.delta);
+        this.wheelHandler = (event: WheelEvent) => {
+            console.log('wheel', event.deltaX, event.deltaY);
             var oldScale: number = this.mainContainer.scaleX;
             const delta = (event.deltaY > 0) ? -0.1 : 0.1
             this.mainContainer.scaleX = this.mainContainer.scaleX + delta
@@ -80,7 +83,8 @@ export class Canvas {
             console.log('NEW SCALE = ' + oldScale);
             event.preventDefault();
             event.stopImmediatePropagation();
-        })
+        }
+        window.addEventListener('wheel', this.wheelHandler, { passive: false })
 
         this.mainContainer.addEventListener('pressmove', ( e: any ) => {
             // console.log(`pressmove (${e.stageX}, ${e.stageY})`);
@@ -175,8 +179,18 @@ export class Canvas {
         */
 
 
-        createjs.Ticker.on("tick", this.tickFunction);
+        createjs.Ticker.addEventListener("tick", this.tickFunction);
         createjs.Ticker.framerate = 1;
+    }
+
+    dispose = () => {
+        if (this.wheelHandler) window.removeEventListener('wheel', this.wheelHandler)
+        createjs.Ticker.off('tick', this.tickFunction)
+        this.mainContainer.removeAllEventListeners()
+        this.mainContainer.removeAllChildren()
+        this.mainStage.removeAllChildren()
+        this.mainStage.enableDOMEvents(false)
+        this.planesRef = []
     }
 
     updateScale = (oldScale: number) => {

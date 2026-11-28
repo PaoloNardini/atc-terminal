@@ -1,5 +1,5 @@
 /* Some mathematical formulas to compute everything needed */
-import { Parameters } from '../core/entities';
+import type { Parameters } from '../core/entities/Parameters';
 import * as constants from '../core/constants';
 import { LatLon } from './latlon'
 

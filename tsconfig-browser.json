@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["vite/client", "createjs"],
+    "noUnusedLocals": true
+  },
+  "include": ["resources/**/*.ts"],
+  "exclude": ["node_modules", "dist", "dist-client", "**/*.spec.ts"]
+}

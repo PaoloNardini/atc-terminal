@@ -83,6 +83,7 @@ export const createUseCase = ({}: Deps) => async (
         case 'INIT':
           // Client has been reloaded....
           // ... clear everything
+          for (const plane of context.planes) plane.actor?.stop()
           context.planes = []
           context.scenario.waypoints = {}
           break

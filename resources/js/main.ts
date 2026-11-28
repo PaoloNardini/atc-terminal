@@ -1,41 +1,45 @@
+import '../scss/main.scss'
 import * as socket from './socket'
-import { SocketMsgType } from '../../src/core/entities'
+import { SocketMsgType } from '../../src/core/entities/SocketMsgType'
 import { Canvas } from './graphic/canvas'
-// import { loadScenario } from './scenario'
-// import util from 'util'
 
 const canvas = new Canvas()
-
 const socketInstance = socket.SocketFactory(canvas)
-
-// This is main.ts
-socketInstance.sendMessage(SocketMsgType.MSG_GENERAL,"INIT")
-
-var form = document.getElementById('form');
-var input: any = document.getElementById('input');
-
-if (form && input) {
-    form.addEventListener('submit', function(e) {
-    // console.log(`form send`)
-    e.preventDefault();
-    if (input.value) {
-        // console.log(`socket emit`)
-        socketInstance.sendMessage(SocketMsgType.MSG_TALK, input.value)
-        // socket.emit('chat message', input.value);
-        input.value = '';
-    }
-    })
+const form = document.getElementById('form')
+const input = document.getElementById('input') as HTMLInputElement | null
+const submit = (event: Event) => {
+  event.preventDefault()
+  if (input?.value) {
+    socketInstance.sendMessage(SocketMsgType.MSG_TALK, input.value)
+    input.value = ''
+  }
 }
-
+form?.addEventListener('submit', submit)
 canvas.init(socketInstance)
+socketInstance.attachHandler(
+  SocketMsgType.MSG_GENERAL,
+  socket.handleGeneralMessage
+)
+socketInstance.attachHandler(
+  SocketMsgType.MSG_SCENARIO,
+  socket.handleScenarioMessage
+)
+socketInstance.attachHandler(
+  SocketMsgType.MSG_PLANES,
+  socket.handlePlanesMessage
+)
+// Existing initialization semantics are changed by the Phase 2 snapshot protocol.
+socketInstance.sendMessage(SocketMsgType.MSG_GENERAL, 'INIT')
 
-socketInstance.attachHandler(SocketMsgType.MSG_GENERAL, socket.handleGeneralMessage)
-
-socketInstance.attachHandler(SocketMsgType.MSG_SCENARIO, socket.handleScenarioMessage)
-
-socketInstance.attachHandler(SocketMsgType.MSG_PLANES, socket.handlePlanesMessage)
-
-
-
-
-
+const dispose = () => {
+  form?.removeEventListener('submit', submit)
+  socketInstance.dispose()
+  canvas.dispose()
+}
+window.addEventListener('pagehide', dispose, { once: true })
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    window.removeEventListener('pagehide', dispose)
+    dispose()
+  })
+}

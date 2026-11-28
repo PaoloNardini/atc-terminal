@@ -7,7 +7,7 @@ ATC Terminal simulates air traffic control in a terminal area: aircraft movement
 The repository contains two implementations:
 
 - **Legacy browser simulator:** root-level `index.html` and JavaScript files such as `plane.js`, `director.js`, `graphics.js`, and `communications.js`. This uses global objects, CreateJS, and jQuery. Most of the existing README describes this implementation.
-- **TypeScript client/server implementation:** `src/` contains the Node.js server and simulation core; `resources/js/` contains the browser client. This is the implementation selected by the npm start, development, and build scripts. It is incomplete and does not expose every feature described in the README.
+- **TypeScript client/server implementation:** `src/` contains the Node.js server and simulation core; `resources/js/` contains the browser client. This is the implementation selected by the pnpm start, development, and build scripts. It now uses Vite for browser builds. It is incomplete and does not expose every feature described in the README.
 
 This document describes the TypeScript implementation unless explicitly stated otherwise. It reflects repository source, rather than a deployed environment or a claim of operational readiness.
 
@@ -49,26 +49,29 @@ There is one simulation context per server process. All connected browsers inter
 | `src/core/usecases/` | Command handling, scenario loading, simulation ticks, message dispatch, and test-plane creation |
 | `src/core/gateways/` | Interfaces for transport and navigation-data access; combined `Deps` contract |
 | `src/gateways/http/` | Express server and an unmounted API-router skeleton |
-| `src/gateways/screen/` | Served HTML shell and a placeholder server-side screen factory |
+| `src/gateways/screen/` | Unused placeholder server-side screen factory |
 | `src/infrastructure/socket/` | Socket.IO implementation of `TransportGateway` |
 | `src/infrastructure/navdata/plainTextGateway/` | Active file-backed navigation-data adapters |
 | `src/infrastructure/navdata/sqlLiteGateway/` | Placeholder scenario adapter, unused by startup |
+| `resources/index.html` | Active Vite HTML entry |
+| `resources/static/` | Temporary CreateJS compatibility asset |
 | `resources/js/` | Browser bootstrap, socket consumers, scenario/plane display adapters, and canvas graphics |
 | `resources/scss/` | Stylesheet source; see the asset-build caveat below |
 | `data/` | Scenery definitions, navigation cycle `1712`, airline data, and legacy audio assets |
-| `public/` | Generated browser bundle, asset manifest, and copied browser libraries |
+| `dist-client/` | Vite-generated HTML, hashed browser assets, and compatibility library |
+| `public/` | Ignored output left by older Webpack builds; no longer served |
 | `dist/` | Compiled server output |
 | Root JavaScript and `assets/` | Legacy browser implementation and its libraries |
 
 ## Runtime composition
 
-[`src/start.ts`](../src/start.ts) calls `main()` at module load. Startup:
+[`src/start.ts`](../src/start.ts) exports an importable `createApplication()` factory. Only direct execution calls `main()`. Startup:
 
 1. Creates a mutable `Context`.
 2. Creates the Express HTTP server and attaches Socket.IO.
 3. Creates scenario, navaid, ATS-route, procedure, and airport adapters, each closing over the context.
 4. Injects those adapters and the transport into `initializeUseCases()`.
-5. Creates the placeholder screen object and starts listening on the configured port.
+5. Starts listening on the configured port; the placeholder screen factory is no longer invoked.
 6. Registers handlers for `TALK`, `GEN`, and `MOUSE` socket events.
 7. Starts a simulation interval every 2,000 milliseconds.
 
@@ -145,43 +148,45 @@ The active path has no external database dependency. The SQLite-named adapter is
 
 The CreateJS ticker runs at one frame per second and redraws plane symbols, labels, and tails. The browser's `PlaneGraphic` does not run the server's `planeMove()` calculation; it projects received positions using the shared geographic helpers. Panning and wheel zoom modify the local map container. Clicks are also forwarded over Socket.IO.
 
-The HTML shell contains additional strip and console canvases, but the active canvas initialization leaves their stages commented out. The bottom form is wired for commands; the separate `talk` input is not wired by `main.ts`. The server-side `createNewScreen()` is a status stub, not the renderer.
+The HTML shell contains additional strip and console canvases, but the active canvas initialization leaves their stages commented out. The bottom form is wired for commands; the separate `talk` input is not wired by `main.ts`. The unused server-side `createNewScreen()` remains a status stub. The active HTML entry is `resources/index.html`.
 
 ## HTTP and configuration
 
 [`src/gateways/http/index.ts`](../src/gateways/http/index.ts) exposes:
 
-- Static files from `public/`, resolved from the process working directory.
-- `/`: the HTML file in `src/gateways/screen/` or its corresponding compiled location.
-- `/main.js`: reads `public/manifest.json` to serve the hashed main bundle.
+- Static files from `dist-client/`, resolved relative to the HTTP module so source and compiled server paths select the same output.
+- `/`: the Vite-generated `dist-client/index.html`.
 - `/healthcheck`: returns `OK`, or HTTP 500 after shutdown begins.
-- `/home`: an unfinished handler that does not send a response.
+
+The former `/main.js` manifest reader and unfinished `/home` handler have been removed. Missing asset URLs return 404. During development Vite serves the page on port 5173 and proxies `/socket.io` (polling and WebSocket) and `/healthcheck` to Express.
 
 The `/api/v1` router is not mounted; its `/version` definition is inactive. No authentication or authorization middleware is installed in the active HTTP/socket setup.
 
 [`src/config/index.ts`](../src/config/index.ts) validates environment variables with envalid. `PORT` defaults to 8080; `APP_ENV` is required and accepts `production`, `staging`, `dev`, or `qa`. Other settings include audio/test flags, departure/arrival flags, strip labels, and the general-command prefix. Declared settings are not evidence that the corresponding feature is implemented. Root `config.js` belongs to the legacy application.
 
-Startup currently passes `isProduction: false` to the HTTP, socket, and screen factories. Shutdown marks the health check unhealthy, schedules HTTP closure after five seconds, and schedules forced process exit after one second outside production or 25 seconds in production. Consequently, the non-production timeout expires before the scheduled close. The simulation interval and actors have no explicit teardown in that path.
+Configuration loads `.env` through dotenv and derives production shutdown policy from `APP_ENV`. The HTTP/socket factories no longer accept unused production flags. `createApplication()` exposes `listen()` and idempotent `close()`; closing marks shutdown, clears the simulation interval, stops active aircraft actors, and closes Socket.IO and its underlying HTTP server. Direct execution installs SIGTERM/SIGINT handlers with a bounded forced-exit fallback. The executable binds all interfaces; tests use loopback and ephemeral ports.
 
 ## Build and verification
 
+The repository uses pnpm 10.11.0 with a single `pnpm-lock.yaml`, imported from the former npm lockfile. `.nvmrc` selects Node.js 22.22.0. Dependency builds are explicitly limited to esbuild and retained SQLite support; unrelated dependencies were not broadly upgraded.
+
 | Command | Actual role |
 | --- | --- |
-| `npm run dev` | Loads `.env` through shell expansion and starts nodemon/ts-node on `src/start.ts`; does not build browser assets |
-| `npm run build:server` | Compiles server TypeScript into `dist/` |
-| `npm run build:assets` | Bundles the browser entry into `public/`, writes a manifest, and copies CreateJS and Socket.IO browser libraries |
-| `npm test` | Runs Jest with ts-jest in a Node environment |
-| `npm run build` | Cleans `dist/`, runs server/assets builds in parallel, then tests |
-| `npm start` | Runs `dist/start.js`; requires configuration in the process environment |
+| `pnpm install --frozen-lockfile` | Reproduces the pinned dependency graph |
+| `pnpm dev` | Runs nodemon/ts-node for the backend and Vite for the browser |
+| `pnpm dev:server` / `pnpm dev:client` | Runs either development process independently |
+| `pnpm typecheck:client` | Checks browser TypeScript without emitting files |
+| `pnpm build:server` | Compiles server TypeScript into `dist/` |
+| `pnpm build:assets` | Builds frontend HTML and assets into `dist-client/` using Vite |
+| `pnpm test` | Runs Jest with ts-jest in a Node environment |
+| `pnpm build` | Cleans both outputs, checks browser types, builds both outputs in parallel, then tests |
+| `pnpm start` | Runs `dist/start.js` with configuration from environment/dotenv |
 
-The server compiler excludes specifications. Webpack uses a separate TypeScript configuration for `resources/`, whose imports also reach shared core entities and helpers. Both compiler configurations target ES2019/CommonJS.
+The server uses its existing CommonJS compiler configuration. `tsconfig-browser.json` uses ES modules and bundler resolution; Vite transpilation and TypeScript checking are separate steps. Socket.IO's browser client is imported as a declared dependency. Narrowed browser imports avoid pulling live aircraft actors and Node.js debug polyfills into the rendering bundle. CreateJS remains a classic script from `resources/static/` until the planned PixiJS phase. Its ticker, DOM listeners, and socket connection have explicit disposal hooks for reload/unmount.
 
-Two build details matter when running the compiled application:
+The stylesheet is imported by the frontend entry, although its current source contains no rules; visible console CSS remains inline in the HTML. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
-- `tsc` does not copy `src/gateways/screen/index.html`, but the compiled HTTP server resolves a sibling HTML file under `dist/gateways/screen/`. The package scripts contain no HTML-copy step.
-- Webpack declares `main` twice in its entry object, first for SCSS and then for TypeScript. JavaScript retains the latter value, so the stylesheet is not a separate active entry in that configuration.
-
-Tests cover value objects, geographic helpers, selected aircraft integration behavior, and active FSM guards/transitions. `LoadScenario.spec.ts` and the old FSM specification contain placeholder assertions. The suite does not demonstrate end-to-end browser/socket behavior, navigation-file loading, client isolation, or production packaging.
+Tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command decoding, bundled ROME navigation loading, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, reconnect state recovery, client isolation, or operational readiness.
 
 ## Architectural constraints
 
@@ -192,6 +197,6 @@ The current architecture is suitable for understanding a single shared simulatio
 - Aircraft state is duplicated between mutable entity fields and actor context, with inconsistent unit documentation.
 - The client consumes loosely typed entity payloads and only copies selected fields on updates.
 - Placeholder APIs, adapters, UI elements, and use cases coexist with implemented paths. In particular, `initializeUseCases()` imports `LoadProcedures` for the `loadAtsRoutes` registration; the separate `LoadAtsRoutes.ts` is not what that registration constructs.
-- Existing build and shutdown gaps need separate verification before treating the application as deployable.
+- Build output and lifecycle checks now cover the Phase 1 migration. Deployment image scripts still reference an absent `docker/Prod.dockerfile`; no deployment pipeline has been created or activated.
 
 For changes, follow the active chain from `src/start.ts` through use cases and adapters, then inspect the matching browser consumer. Root-level legacy code and the FSM design notes provide historical context, but do not by themselves establish active behavior.

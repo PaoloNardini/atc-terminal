@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
   <head>
-    <title>Socket.IO chat</title>
+    <title>ATC Terminal</title>
     <style>
       body { margin: 0; padding-bottom: 3rem; font-family: Roboto, Helvetica, Arial, sans-serif; }
 
@@ -15,7 +15,6 @@
       #messages > li:nth-child(odd) { background: #efefef; }
     </style>
   </head>
-  <script src="/socket.io.min.js"></script>
   <body>
     <div style="float:left; display:block;">
       <canvas id="mainCanvas" width="1280" height="1024" style="float:left; display:block; background-color: black; border: 2px solid yellow"></canvas>
@@ -40,5 +39,5 @@
     </form>
   </body>
   <script src="/createjs.min.js"></script>
-  <script src="/main.js"></script>
+  <script type="module" src="/js/main.ts"></script>
 </html>

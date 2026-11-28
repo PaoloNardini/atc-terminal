@@ -1,5 +1,6 @@
 node_modules
 dist/
+dist-client/
 coverage/
 tmp/
 public/
@@ -19,3 +20,5 @@ assets/src
 *.zip
 *.7z
 node_modules
+
+.playwright-mcp/

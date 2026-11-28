@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import { port, str, num, cleanEnv } from 'envalid'
 import { appEnvironment } from './envValidator'
 
@@ -22,7 +23,7 @@ const env = cleanEnv(
   { strict: true }
 )
 
-export const IS_PRODUCTION = env.isProduction
+export const IS_PRODUCTION = env.APP_ENV === 'production'
 
 export const PARAMS = {
   port: env.PORT,

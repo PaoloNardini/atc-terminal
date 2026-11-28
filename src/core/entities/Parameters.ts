@@ -1,4 +1,4 @@
-import { Coordinate } from "../valueObjects"
+import { Coordinate } from '../valueObjects/Coordinate'
 
 export class Parameters {
     departuresEnabled: boolean = true
