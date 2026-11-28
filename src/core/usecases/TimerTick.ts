@@ -48,7 +48,7 @@ export const createUseCase = ({ transportGateway }: Deps) => async (
     // Update all planes position and refresh on screen
     planeAdvance2NextStep(plane, context)
     planeMove(plane, elapsed)
-    input.useCases.dispatch({
+    await input.useCases.dispatch({
       context: input.context,
       msgType: SocketMsgType.MSG_PLANES,
       payload: {

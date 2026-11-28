@@ -1,13 +1,13 @@
+import type { WaypointSnapshot } from '../../../src/shared/protocol'
 import * as constants from '../../../src/core/constants'
 import { NavaidType } from '../../../src/core/entities/Waypoint'
-import type { Waypoint } from '../../../src/core/entities/Waypoint'
 import type { Parameters } from '../../../src/core/entities/Parameters'
 // import { Coordinate, Level, Speed } from '../../../src/core/valueObjects'
 import * as geomath from '../../../src/helpers/geomath'
 
 export class WaypointGraphic extends createjs.Container {
 
-    waypoint: Waypoint
+    waypoint: WaypointSnapshot
     /*
     latitude: number = 0
     longitude: number = 0
@@ -35,7 +35,7 @@ export class WaypointGraphic extends createjs.Container {
     gBox: createjs.Shape
     gLabel: createjs.Text
 
-    constructor(waypoint: Waypoint) {
+    constructor(waypoint: WaypointSnapshot) {
         super()
         this.waypoint = waypoint
         /*

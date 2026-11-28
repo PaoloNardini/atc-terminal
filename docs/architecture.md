@@ -34,7 +34,7 @@ flowchart LR
     UC -->|Dispatch broadcasts| Socket
 ```
 
-There is one simulation context per server process. All connected browsers interact with it, and outbound socket messages are broadcast to all clients. There is no per-user simulation, room isolation, or durable simulation storage in the wired runtime.
+There is one simulation context per server process. All connected browsers interact with it. Shared state changes are sent to subscribed views; snapshots and command results can be targeted to one connection. There are no independent per-user simulations or durable simulation storage in the wired runtime. Subscription rooms are not security boundaries.
 
 ## Repository map
 
@@ -81,7 +81,7 @@ The core follows a ports-and-adapters structure: use cases consume interfaces fr
 
 [`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, and the active `Plane[]`. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
 
-`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser creates its own `Parameters` instance; it is not the same object as server parameters.
+`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser creates its own `Parameters` instance; it is not the same object as server parameters. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable UUID independent of its callsign.
 
 `AtsRoute` represents ATS routes and airport procedures, including SID, STAR, approach transition, and final routes. Its ordered `Step` legs carry identifiers, coordinates, headings, distances, turn information, and speed/altitude constraints. Procedures loaded by the active adapter are appended to `scenario.atsRoutes`, so that collection also supports procedure lookup.
 
@@ -102,30 +102,37 @@ The actor context stores current and target values. `Plane` also stores overlapp
 
 Every server tick, `TimerTick` calculates elapsed wall-clock time, advances route steps, moves each plane, and dispatches an `UPDATE_PLANE` message. `speedX2` changes the time calculation. The first tick initializes the previous timestamp and therefore has zero elapsed time.
 
-**Units require care:** `Level` explicitly converts flight levels to feet using a factor of 100. `Plane.setNewFL()` similarly multiplies values below 500 by 100, while `Plane.fl` and actor `FL` are used as feet in movement calculations. Climb uses feet/minute divided by 60; turns use `ROT * elapsedSeconds`, effectively degrees/second. Some comments and [`plane.md`](../src/core/fsm/plane/plane.md) describe different units; implementation and tests should be checked before relying on those notes.
+**Units require care:** `Level` explicitly converts flight levels to feet using a factor of 100. `Plane.setNewFL()` similarly multiplies values below 500 by 100; the command parser now explicitly converts flight-level input to feet before invoking it, while `Plane.fl` and actor `FL` are used as feet in movement calculations. Climb uses feet/minute divided by 60; turns use `ROT * elapsedSeconds`, effectively degrees/second. Some comments and [`plane.md`](../src/core/fsm/plane/plane.md) describe different units; implementation and tests should be checked before relying on those notes.
 
 ## Commands and real-time protocol
 
-The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates a canvas and socket wrapper, sends `GEN: INIT`, binds the bottom command form, and installs response handlers. The socket wrapper uppercases string payloads before sending them.
+The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates a canvas and socket wrapper and binds the bottom command form. The socket wrapper subscribes on every connection and applies complete initial/reconnect snapshots without resetting the simulation.
+
+The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../src/shared/protocol.ts), using the existing io-ts dependency. [`snapshots.ts`](../src/core/snapshots.ts) explicitly projects domain state into serializable aircraft, scenario, runway, waypoint, and route data. Actors, methods, configuration, and navigation implementation internals are excluded. Optional non-finite legacy procedure numbers are omitted instead of becoming JSON nulls.
 
 | Event | Input or output behavior |
 | --- | --- |
-| `GEN` | `INIT` clears the server's plane array and scenario waypoint dictionary; command handling also broadcasts a generic acknowledgment |
-| `TALK` | Text simulation commands or aircraft instructions |
-| `MOUSE` | Browser canvas click payloads; registered server handler currently has no mouse-specific action |
-| `SCENARIO` | Server payload `{ type: 'SCENARIO', scenario }` |
-| `PLANES` | Server payload `{ type: 'ADD_PLANE' \| 'UPDATE_PLANE', plane }` |
+| `GEN` input | Typed `SYNC` with client/panel identity and `scenario`/`planes` subscriptions, or explicit `RESET` with a request ID. Legacy `INIT`/`SYNC` strings synchronize; `RESET` resets. |
+| `GEN` output | Full `SNAPSHOT` with simulation ID, generation, revision, selected subscriptions, scenario, and aircraft. Reset broadcasts a replacement snapshot respecting each connection's subscriptions. |
+| `TALK` input | `{ requestId, text }` or a legacy command string, bounded to 512 characters |
+| `MOUSE` input | Validated finite canvas click coordinates; no simulation mouse action is implemented |
+| `SCENARIO` output | Typed scenario replacement and state header |
+| `PLANES` output | Typed `ADD_PLANE` or `UPDATE_PLANE` with a stable aircraft ID and state header |
+| Command result | Socket.IO acknowledgment to the sender, or requester-only `RESULT` if no acknowledgment callback was supplied |
 
-`HandleCommand` acknowledges incoming messages through `Dispatch`, then routes them by event type. Simulation commands use the configured prefix, default `!`:
+Commands return `success`, `partial`, or `error`, a message, and the ordered actions already applied. Results describe application of instructions, not completion of a physical maneuver. Unknown/malformed commands, parameter ranges, missing references, and ambiguous callsign prefixes are rejected. Multiple actions apply sequentially; later failure preserves and reports earlier applied instructions. The browser displays the outcome and retains unsuccessful drafts for review. It blocks disconnected/unsynchronized submission, clears the send buffer on disconnect, and does not automatically retry commands whose acknowledgment is lost.
 
-- `!LS` / `!LOADSCENARIO`: load the hard-coded `ROME` scenario and broadcast it.
-- `!P+` / `!ADDPLANE`: create a randomized test plane and broadcast it.
+Simulation commands use the configured prefix, default `!`:
 
-Aircraft commands resolve a callsign prefix, then decode consecutive actions. Implemented action families are heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), altitude (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). The README's larger legacy command list is not the active parser contract.
+- `!LS` / `!LOADSCENARIO`: await loading the hard-coded `ROME` scenario and broadcast its data.
+- `!P+` / `!ADDPLANE`: create a randomized test plane and broadcast its display data.
+- `!RESET`: stop aircraft actors, clear aircraft/scenario, replace parameters and timing, increment the reset generation, and synchronize all views.
 
-The transport uses `io.emit()`, including for acknowledgments. Payloads use `any` at the transport boundary and pass entity objects directly; there is no dedicated validated wire schema or reconstruction of domain instances on the browser. Type assertions such as `payload.plane as Plane` do not restore class methods or live actors.
+Aircraft action aliases remain heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), flight level (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). Basic syntax bounds are heading/radial 0–360, speed 0–999 knots, and flight level 0–999 (converted to feet). These bounds do not implement aircraft-performance or traffic safety policy; those checks belong to later plan phases. The README's larger legacy command list is not the active parser contract.
 
-Async ordering is also limited: the socket adapter invokes handlers without awaiting them, and `HandleCommand` starts the asynchronous talk parser without awaiting its completion. Acknowledgment does not establish that loading or command processing has completed.
+Socket.IO rooms group `scenario` and `planes` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application serializes command work, ticks, and snapshot reads with a small promise queue, preventing snapshots during a partially assembled load and allowing later requests to continue after failure. Simulation-engine extraction and deterministic time remain Phase 3 work.
+
+The browser-owned [`DisplayState`](../src/shared/display-state.ts) accepts validated messages, indexes planes by ID, rejects stale incremental updates, and replaces full snapshots. Canvas replacement clears old graphics before recreating the current scene, preserving local viewport transforms and preventing duplicate planes/runways/waypoints on repeated synchronization.
 
 ## Navigation-data loading
 
@@ -138,13 +145,13 @@ Async ordering is also limited: the socket adapter invokes handlers without awai
 5. Load each airport's procedures from `data/1712/PROC/<ICAO>.txt`.
 6. Broadcast the assembled scenario.
 
-These adapters return promises but read files synchronously with `fs.readFileSync()`. Loading therefore blocks the Node.js event loop while files are read and parsed. Several adapters mutate `context.scenario` or parameters as well as returning values, making load order significant. Paths are resolved relative to adapter modules and expect the repository's `data/` tree alongside the source/build layout.
+A failed load restores the prior scenario and geographic parameters; pure adapter loading and full validation remain future work. These adapters return promises but read files synchronously with `fs.readFileSync()`. Loading therefore blocks the Node.js event loop while files are read and parsed. Several adapters mutate `context.scenario` or parameters as well as returning values, making load order significant. Paths are resolved relative to adapter modules and expect the repository's `data/` tree alongside the source/build layout.
 
 The active path has no external database dependency. The SQLite-named adapter is a stub returning the existing scenario, and startup never selects it. Airline and standalone procedure/ATS-loading use cases are placeholders; actual procedure and ATS loading happens through adapters inside `LoadScenario`.
 
 ## Browser rendering
 
-[`Canvas`](../resources/js/graphic/canvas.ts) owns a CreateJS stage, a map container, local display parameters, and aircraft graphic references. Scenario messages set the map center and create runway and waypoint graphics. Plane additions create `PlaneGraphic` objects; updates copy selected aircraft fields into the existing graphic's data object.
+[`Canvas`](../resources/js/graphic/canvas.ts) owns a CreateJS stage, a map container, local display parameters, and aircraft graphic references. Scenario messages set the map center and create runway and waypoint graphics. Plane additions create `PlaneGraphic` objects; updates replace their plain display data by stable aircraft ID.
 
 The CreateJS ticker runs at one frame per second and redraws plane symbols, labels, and tails. The browser's `PlaneGraphic` does not run the server's `planeMove()` calculation; it projects received positions using the shared geographic helpers. Panning and wheel zoom modify the local map container. Clicks are also forwarded over Socket.IO.
 
@@ -186,16 +193,16 @@ The server uses its existing CommonJS compiler configuration. `tsconfig-browser.
 
 The stylesheet is imported by the frontend entry, although its current source contains no rules; visible console CSS remains inline in the HTML. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
-Tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command decoding, bundled ROME navigation loading, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, reconnect state recovery, client isolation, or operational readiness.
+Tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
 
 ## Architectural constraints
 
 The current architecture is suitable for understanding a single shared simulation prototype. Its material constraints are:
 
-- A new client's `INIT` changes shared server state for every connected client; it is not a private client reset.
+- The protocol intentionally replaces old entity payloads. The bundled browser and backend must be updated together. `INIT` now synchronizes; only explicit reset clears shared state.
 - State is lost on restart, and file loading blocks simulation ticks.
 - Aircraft state is duplicated between mutable entity fields and actor context, with inconsistent unit documentation.
-- The client consumes loosely typed entity payloads and only copies selected fields on updates.
+- Acknowledgment timeout means the outcome is unknown; automatic replay/deduplication of aircraft commands is not implemented. Review the synchronized state before retrying.
 - Placeholder APIs, adapters, UI elements, and use cases coexist with implemented paths. In particular, `initializeUseCases()` imports `LoadProcedures` for the `loadAtsRoutes` registration; the separate `LoadAtsRoutes.ts` is not what that registration constructs.
 - Build output and lifecycle checks now cover the Phase 1 migration. Deployment image scripts still reference an absent `docker/Prod.dockerfile`; no deployment pipeline has been created or activated.
 

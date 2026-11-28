@@ -1,70 +1,127 @@
 import { io } from 'socket.io-client'
-import type { Plane } from '../../src/core/entities/Plane'
-import type { Scenario } from '../../src/core/entities/Scenario'
 import { SocketMsgType } from '../../src/core/entities/SocketMsgType'
-import { loadScenario } from './scenario'
-import { loadWaypoints } from './waypoints'
+import {
+  SimulationSnapshot,
+  ScenarioMessage,
+  PlaneMessage,
+} from '../../src/shared/protocol'
+import { CommandResult } from '../../src/shared/protocol'
 import type { Canvas } from './graphic/canvas'
-import { addPlane, updatePlane } from './planes'
-
-export type SocketClientCallback = (
-  msgType: SocketMsgType,
-  payload: any,
-  canvas: Canvas
-) => Promise<void>
+import { DisplayState } from '../../src/shared/display-state'
 
 export interface SocketFactoryInterface {
-  sendMessage: (msgType: string, payload: any) => void
-  attachHandler: (msgType: SocketMsgType, handler: SocketClientCallback) => void
+  sendMessage: (
+    msgType: SocketMsgType,
+    payload: unknown
+  ) => Promise<CommandResult>
   dispose: () => void
 }
 
-export const SocketFactory = (canvas: Canvas): SocketFactoryInterface => {
-  const socket = io()
-  return {
-    sendMessage: (msgType, payload) => {
-      socket.emit(
-        msgType,
-        typeof payload === 'string' ? payload.toUpperCase() : payload
-      )
-    },
-    attachHandler: (msgType, handler) => {
-      socket.on(msgType, (payload) => {
-        handler(msgType, payload, canvas).catch(console.error)
+export const SocketFactory = (
+  canvas: Canvas,
+  status: (text: string) => void
+): SocketFactoryInterface => {
+  const socket = io({ autoConnect: false })
+  const state = new DisplayState()
+  const requestId = () =>
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('')
+  const clientId = requestId()
+  const sendMessage = (
+    msgType: SocketMsgType,
+    payload: unknown
+  ): Promise<CommandResult> => {
+    if (!socket.connected || !state.synchronized)
+      return Promise.resolve({
+        status: 'error',
+        message: 'Not synchronized; wait for connection',
+        appliedActions: [],
       })
-    },
+    const body =
+      msgType === SocketMsgType.MSG_TALK
+        ? {
+            requestId: requestId(),
+            text: typeof payload === 'string' ? payload.toUpperCase() : payload,
+          }
+        : payload
+    return new Promise((resolve) => {
+      // Do not buffer control instructions for replay after a disconnect.
+      socket
+        .timeout(8000)
+        .emit(msgType, body, (error: Error | null, result: unknown) => {
+          resolve(
+            error
+              ? {
+                  status: 'error',
+                  message:
+                    'Command result unavailable; synchronize and check state before retrying',
+                  appliedActions: [],
+                }
+              : CommandResult.is(result)
+                ? result
+                : {
+                    status: 'error',
+                    message: 'Invalid command result received',
+                    appliedActions: [],
+                  }
+          )
+        })
+    })
+  }
+  const redraw = () =>
+    canvas.replaceState(state.scenario, [...state.planes.values()])
+  socket.on('connect', () => {
+    status('Synchronizing…')
+    socket.emit('GEN', {
+      type: 'SYNC',
+      clientId,
+      panelId: 'radar',
+      subscriptions: ['scenario', 'planes'],
+    })
+  })
+  socket.on('GEN', (payload: unknown) => {
+    if (!SimulationSnapshot.is(payload)) {
+      state.synchronized = false
+      status('Invalid snapshot received; refresh to synchronize')
+      return
+    }
+    if (state.apply(payload)) {
+      redraw()
+      status('Connected')
+    }
+  })
+  socket.on('SCENARIO', (payload: unknown) => {
+    if (!ScenarioMessage.is(payload)) {
+      state.synchronized = false
+      status('Invalid scenario received; refresh to synchronize')
+      return
+    }
+    if (state.apply(payload)) redraw()
+  })
+  socket.on('PLANES', (payload: unknown) => {
+    if (!PlaneMessage.is(payload)) {
+      state.synchronized = false
+      status('Invalid aircraft update received; refresh to synchronize')
+      return
+    }
+    if (state.apply(payload)) canvas.upsertPlane(payload.plane)
+  })
+  socket.on('disconnect', () => {
+    socket.sendBuffer = []
+    state.synchronized = false
+    status('Disconnected; commands disabled')
+  })
+  socket.on('connect_error', () => {
+    state.synchronized = false
+    status('Connection failed; retrying…')
+  })
+  socket.connect()
+  return {
+    sendMessage,
     dispose: () => {
       socket.removeAllListeners()
       socket.disconnect()
     },
   }
-}
-
-export const handleGeneralMessage: SocketClientCallback = async (
-  _msgType,
-  payload
-) => {
-  console.log('Received general message', payload)
-}
-
-export const handleScenarioMessage: SocketClientCallback = async (
-  msgType,
-  payload,
-  canvas
-) => {
-  if (msgType === SocketMsgType.MSG_SCENARIO && payload.type === 'SCENARIO') {
-    loadScenario(payload.scenario as Scenario, canvas)
-    loadWaypoints(payload.scenario.waypoints, canvas)
-  }
-}
-
-export const handlePlanesMessage: SocketClientCallback = async (
-  msgType,
-  payload,
-  canvas
-) => {
-  if (msgType !== SocketMsgType.MSG_PLANES) return
-  if (payload.type === 'ADD_PLANE') addPlane(payload.plane as Plane, canvas)
-  if (payload.type === 'UPDATE_PLANE')
-    updatePlane(payload.plane as Plane, canvas)
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { Airline, Runway, Slot, Route, Context } from '.'
 import { Bearing, Coordinate } from '../valueObjects'
 import * as constants from '../constants'
@@ -46,6 +47,8 @@ export enum PlaneEventType {
 }
 
 export class Plane {
+  readonly id = randomUUID()
+
   // Identification
   label: string = ''
 

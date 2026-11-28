@@ -1,0 +1,134 @@
+import type { Context } from './entities/Context'
+import type { Plane } from './entities/Plane'
+import type { Scenario } from './entities/Scenario'
+import type { AtsRoute } from './entities/AtsRoute'
+import type { Coordinate } from './valueObjects/Coordinate'
+import type {
+  PlaneSnapshot,
+  ScenarioSnapshot,
+  SimulationSnapshot,
+  Subscription,
+} from '../shared/protocol'
+
+const coordinate = (c?: Coordinate) =>
+  c ? { latitude: c.getLatitude(), longitude: c.getLongitude() } : undefined
+export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
+  id: p.id,
+  callsign: p.callsign || '',
+  completeCallsign: p.completeCallsign,
+  aircraft: p.aircraft,
+  latitude: p.latitude,
+  longitude: p.longitude,
+  heading: p.heading,
+  heading_target: p.heading_target,
+  speed: p.speed,
+  speed_target: p.speed_target,
+  fl: p.fl,
+  fl_target: p.fl_target,
+  fl_final: p.fl_final,
+  fl_initial: p.fl_initial,
+  fl_cleared: p.fl_cleared,
+  climb: p.climb,
+  turn: p.turn,
+  status: p.status,
+  squack: p.squack,
+})
+const optionalNumber = (value?: number) =>
+  Number.isFinite(value) ? value : undefined
+const routeSnapshot = (r: AtsRoute) => ({
+  name: r.name,
+  name2: r.name2,
+  type: r.type,
+  icao: r.icao,
+  type_number: r.type_number,
+  runwayName: r.runwayName,
+  finalFixName: r.finalFixName,
+  mapFixName: r.mapFixName,
+  mapFixPos: r.mapFixPos,
+  legs: r.legs.map((s) => ({
+    identifier: s.identifier,
+    type: s.type,
+    coordinate: coordinate(s.coordinate),
+    heading: optionalNumber(s.heading),
+    distance: optionalNumber(s.distance),
+    navaid_id: s.navaid_id,
+    turn_direction: s.turn_direction,
+    track_bearing: optionalNumber(s.track_bearing),
+    track_distance: optionalNumber(s.track_distance),
+    altitude_constraint: optionalNumber(s.altitude_constraint),
+    altitude_1: optionalNumber(s.altitude_1),
+    altitude_2: optionalNumber(s.altitude_2),
+    speed_constraint: optionalNumber(s.speed_constraint),
+    speed_1: optionalNumber(s.speed_1),
+    speed_2: optionalNumber(s.speed_2),
+    overfly: optionalNumber(s.overfly),
+    leg_distance: optionalNumber(s.leg_distance),
+    change_flight_status: s.change_flight_status,
+    inbound: s.inbound,
+  })),
+})
+export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
+  name: s.name,
+  latitudeCenter: s.latitudeCenter,
+  longitudeCenter: s.longitudeCenter,
+  airports: s.airports.map((a) => ({
+    name: a.name,
+    icao: a.icao,
+    coordinate: coordinate(a.coordinate),
+  })),
+  runways: s.runways.map((r) => ({
+    icao: r.icao,
+    name: r.name,
+    label1: r.label1,
+    label2: r.label2,
+    active: r.active,
+    takeoff: r.takeoff,
+    landing: r.landing,
+    coordinate1: coordinate(r.coordinate1),
+    coordinate2: coordinate(r.coordinate2),
+    heading:
+      r.heading?.degrees === undefined
+        ? undefined
+        : { degrees: r.heading.degrees },
+    strip_length: r.strip_length,
+    strip_width: r.strip_width,
+  })),
+  waypoints: Object.fromEntries(
+    Object.entries(s.waypoints).map(([key, w]) => [
+      key,
+      {
+        name: w.name,
+        label: w.label,
+        latitude: w.latitude,
+        longitude: w.longitude,
+        isNavaid: w.isNavaid,
+        isAts: w.isAts,
+        isFix: w.isFix,
+        useCounter: w.useCounter,
+        labelVisibleTemp: w.labelVisibleTemp,
+        navaidType: w.navaidType,
+      },
+    ])
+  ),
+  atsRoutes: s.atsRoutes.map(routeSnapshot),
+  procedures: s.procedures.map(routeSnapshot),
+})
+export const stateHeader = (context: Context) => ({
+  simulationId: context.simulationId,
+  generation: context.generation,
+  revision: context.revision,
+})
+export const simulationSnapshot = (
+  context: Context,
+  subscriptions: Subscription[] = ['scenario', 'planes']
+): SimulationSnapshot => ({
+  ...stateHeader(context),
+  type: 'SNAPSHOT',
+  subscriptions,
+  scenario: subscriptions.includes('scenario')
+    ? scenarioSnapshot(context.scenario)
+    : null,
+  planes: subscriptions.includes('planes')
+    ? context.planes.map(planeSnapshot)
+    : [],
+})

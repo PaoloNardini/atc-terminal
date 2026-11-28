@@ -1,37 +1,51 @@
-// import { UseCases } from '..'
-// import D from 'debug'
-import { Context, SocketMsgType } from '../entities'
-// import { SocketMsgType } from '../entities'
-// import util from 'util'
-
-// const debug = D('app:core:usecases:Dispatch')
-
-import { Deps } from '../gateways'
-
-/*export interface Deps {} */
+import { Context } from '../entities/Context'
+import { SocketMsgType } from '../entities/SocketMsgType'
+import type { Plane } from '../entities/Plane'
+import type { Scenario } from '../entities/Scenario'
+import type { Deps } from '../gateways'
+import {
+  planeSnapshot,
+  scenarioSnapshot,
+  simulationSnapshot,
+  stateHeader,
+} from '../snapshots'
 
 export const useCaseName = 'dispatch'
-
-export type Input = {
-  context: Context
-  msgType: SocketMsgType
-  payload: any
-}
-
-export type Output = {
-  context: Context
-}
-
-export const createUseCase = ({ transportGateway }: Deps) => async (
-  input: Input
-): Promise<Output> => {
-  let context: Context = input.context
-
-  // debug(`Dispatch`)
-
-  transportGateway.sendMessage(input.msgType, input.payload)
-
-  return { context }
-}
-
+export type Input = { context: Context } & (
+  | { msgType: SocketMsgType.MSG_GENERAL; payload: { type: 'SNAPSHOT' } }
+  | {
+      msgType: SocketMsgType.MSG_SCENARIO
+      payload: { type: 'SCENARIO'; scenario: Scenario }
+    }
+  | {
+      msgType: SocketMsgType.MSG_PLANES
+      payload: { type: 'ADD_PLANE' | 'UPDATE_PLANE'; plane: Plane }
+    }
+)
+export const createUseCase =
+  ({ transportGateway }: Deps) =>
+  async (input: Input) => {
+    const context = input.context
+    context.revision++
+    switch (input.msgType) {
+      case SocketMsgType.MSG_GENERAL:
+        await transportGateway.sendMessage('GEN', simulationSnapshot(context))
+        break
+      case SocketMsgType.MSG_SCENARIO:
+        await transportGateway.sendMessage('SCENARIO', {
+          ...stateHeader(context),
+          type: 'SCENARIO',
+          scenario: scenarioSnapshot(input.payload.scenario),
+        })
+        break
+      case SocketMsgType.MSG_PLANES:
+        await transportGateway.sendMessage('PLANES', {
+          ...stateHeader(context),
+          type: input.payload.type,
+          plane: planeSnapshot(input.payload.plane),
+        })
+        break
+    }
+    return { context }
+  }
 export type Dispatch = ReturnType<typeof createUseCase>

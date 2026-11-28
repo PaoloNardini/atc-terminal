@@ -70,7 +70,7 @@ export const createUseCase =
 
     context.planes.push(plane)
 
-    input.useCases.dispatch({
+    await input.useCases.dispatch({
       context,
       msgType: SocketMsgType.MSG_PLANES,
       payload: {

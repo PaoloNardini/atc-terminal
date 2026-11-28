@@ -1,7 +1,8 @@
-import { Scenario } from "../../src/core/entities"
+import type { ScenarioSnapshot } from '../../src/shared/protocol'
+
 import { Canvas } from "./graphic/canvas"
 
-export const loadScenario = (scenario: Scenario, canvas: Canvas) => {
+export const loadScenario = (scenario: ScenarioSnapshot, canvas: Canvas) => {
     void canvas
     console.log( `Received scenario: ${scenario.name}`)
     // Set screen center

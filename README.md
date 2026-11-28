@@ -69,8 +69,10 @@ The bundled stylesheet currently contains no rules; the existing console styles 
 in the HTML entry. Do not use generated `public/` output from the former Webpack build.
 
 Enter `!LS` to load the ROME scenario and `!P+` to add a test aircraft in the bottom
-command form. The TypeScript client currently resets aircraft on page initialization;
-nondestructive reconnect/snapshot behavior is planned in Phase 2. Aircraft commands
+command form. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
+simulation. Use `!RESET` explicitly to clear aircraft, scenario, and simulation timing
+for every connected browser. Command results appear beside the console; partial
+results list instructions already applied, so review state before resubmitting. Aircraft commands
 include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
 
 # Legacy browser application

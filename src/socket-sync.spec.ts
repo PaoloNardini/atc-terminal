@@ -1,0 +1,179 @@
+import { AddressInfo } from 'net'
+import { io, Socket } from 'socket.io-client'
+import { createApplication } from './start'
+import {
+  PlaneMessage,
+  ScenarioMessage,
+  SimulationSnapshot,
+} from './shared/protocol'
+import type { CommandResult } from './shared/protocol'
+
+const event = <T>(
+  socket: Socket,
+  name: string,
+  predicate: (value: T) => boolean = () => true
+): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off(name, listener)
+      reject(new Error(`Timed out waiting for ${name}`))
+    }, 3000)
+    const listener = (value: T) => {
+      if (!predicate(value)) return
+      clearTimeout(timer)
+      socket.off(name, listener)
+      resolve(value)
+    }
+    socket.on(name, listener)
+  })
+const request = (
+  socket: Socket,
+  name: string,
+  payload: unknown
+): Promise<CommandResult> =>
+  new Promise((resolve, reject) => {
+    socket
+      .timeout(3000)
+      .emit(name, payload, (error: Error | null, result: CommandResult) =>
+        error ? reject(error) : resolve(result)
+      )
+  })
+
+it('synchronizes new/reconnected clients without resetting and broadcasts an explicit reset', async () => {
+  const app = createApplication()
+  const address = (await app.listen(0)) as AddressInfo
+  const url = `http://127.0.0.1:${address.port}`
+  const a = io(url, { autoConnect: false, reconnection: false })
+  const b = io(url, { autoConnect: false, reconnection: false })
+  try {
+    const initial = event<SimulationSnapshot>(a, 'GEN')
+    a.connect()
+    expect(SimulationSnapshot.is(await initial)).toBe(true)
+    const scenario = event<ScenarioMessage>(a, 'SCENARIO')
+    expect(
+      (await request(a, 'TALK', { requestId: 'load', text: '!LS' })).status
+    ).toBe('success')
+    expect(ScenarioMessage.is(await scenario)).toBe(true)
+    const added = event<PlaneMessage>(
+      a,
+      'PLANES',
+      (p) => p.type === 'ADD_PLANE'
+    )
+    expect((await request(a, 'TALK', '!P+')).status).toBe('success')
+    const addition = await added
+    expect(PlaneMessage.is(addition)).toBe(true)
+    const plane = addition.plane
+    const joined = event<SimulationSnapshot>(b, 'GEN')
+    b.connect()
+    expect((await joined).planes[0].id).toBe(plane.id)
+    const before = app.context.planes[0]
+    b.disconnect()
+    const rejoined = event<SimulationSnapshot>(b, 'GEN')
+    b.connect()
+    const state = await rejoined
+    expect(state.planes[0].id).toBe(plane.id)
+    expect(state.scenario?.runways.length).toBeGreaterThan(0)
+    expect(app.context.planes[0]).toBe(before)
+    const sync = event<SimulationSnapshot>(a, 'GEN')
+    expect((await request(a, 'GEN', 'INIT')).status).toBe('success')
+    expect((await sync).planes[0].id).toBe(plane.id)
+    const stop = jest.spyOn(before.actor, 'stop')
+    const resetA = event<SimulationSnapshot>(
+      a,
+      'GEN',
+      (p) => p.generation === 1
+    )
+    const resetB = event<SimulationSnapshot>(
+      b,
+      'GEN',
+      (p) => p.generation === 1
+    )
+    expect(
+      (await request(a, 'GEN', { type: 'RESET', requestId: 'reset' })).status
+    ).toBe('success')
+    for (const snapshot of await Promise.all([resetA, resetB])) {
+      expect(snapshot.planes).toEqual([])
+      expect(snapshot.scenario?.runways).toEqual([])
+    }
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(app.context.parameters.lastTimer).toBe(0)
+  } finally {
+    a.disconnect()
+    b.disconnect()
+    await app.close()
+  }
+})
+
+it('validates requests, returns partial results only to the sender, and honors subscriptions', async () => {
+  const app = createApplication()
+  const address = (await app.listen(0)) as AddressInfo
+  const url = `http://127.0.0.1:${address.port}`
+  const a = io(url, { autoConnect: false, reconnection: false })
+  const b = io(url, { autoConnect: false, reconnection: false })
+  try {
+    const connected = [event(a, 'GEN'), event(b, 'GEN')]
+    a.connect()
+    b.connect()
+    await Promise.all(connected)
+    const replies: unknown[] = []
+    b.on('RESULT', (value) => replies.push(value))
+    expect((await request(a, 'TALK', 17)).status).toBe('error')
+    expect(
+      (
+        await request(a, 'GEN', {
+          type: 'SYNC',
+          clientId: 'b',
+          subscriptions: ['private'],
+        })
+      ).status
+    ).toBe('error')
+    expect(
+      (await request(a, 'MOUSE', { e: 'click', x: 'not a number', y: 0 }))
+        .status
+    ).toBe('error')
+    const scoped = event<SimulationSnapshot>(b, 'GEN')
+    await request(b, 'GEN', {
+      type: 'SYNC',
+      clientId: 'browser-b',
+      panelId: 'strips',
+      subscriptions: ['planes'],
+    })
+    expect((await scoped).scenario).toBeNull()
+    let scenarios = 0
+    b.on('SCENARIO', () => scenarios++)
+    await request(a, 'TALK', '!LS')
+    const added = event<PlaneMessage>(
+      b,
+      'PLANES',
+      (p) => p.type === 'ADD_PLANE'
+    )
+    await request(a, 'TALK', '!P+')
+    expect(PlaneMessage.is(await added)).toBe(true)
+    const result = await request(a, 'TALK', {
+      requestId: 'partial',
+      text: 'PLANE0 H90 TO UNKNOWN S250',
+    })
+    expect(result).toMatchObject({
+      requestId: 'partial',
+      status: 'partial',
+      appliedActions: ['H90'],
+    })
+    const invalid = await request(a, 'TALK', 'PLANE0 H999')
+    expect(invalid.status).toBe('error')
+    await request(b, 'GEN', 'SYNC')
+    expect(scenarios).toBe(0)
+    expect(replies).toEqual([])
+    const failed = jest
+      .spyOn(app.useCases, 'loadScenario')
+      .mockRejectedValueOnce(new Error('private path'))
+    const failure = await request(a, 'TALK', '!LS')
+    expect(failure.status).toBe('error')
+    expect(failure.message).not.toContain('private path')
+    expect((await request(a, 'TALK', '!P+')).status).toBe('success')
+    failed.mockRestore()
+  } finally {
+    a.disconnect()
+    b.disconnect()
+    await app.close()
+  }
+})

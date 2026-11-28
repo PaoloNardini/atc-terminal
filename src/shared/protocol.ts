@@ -1,0 +1,194 @@
+import * as t from 'io-ts'
+
+const finite = new t.Type<number, number, unknown>(
+  'finite number',
+  (v): v is number => typeof v === 'number' && Number.isFinite(v),
+  (v, c) =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? t.success(v)
+      : t.failure(v, c),
+  t.identity
+)
+const shortText = t.refinement(
+  t.string,
+  (s) => s.trim().length > 0 && s.length <= 128,
+  'identifier'
+)
+export const CommandText = t.refinement(
+  t.string,
+  (s) => s.trim().length > 0 && s.length <= 512,
+  'command text'
+)
+export const Subscription = t.keyof({ scenario: null, planes: null })
+export type Subscription = t.TypeOf<typeof Subscription>
+export const SyncRequest = t.intersection([
+  t.type({
+    type: t.literal('SYNC'),
+    clientId: shortText,
+    subscriptions: t.array(Subscription),
+  }),
+  t.partial({ panelId: shortText }),
+])
+export type SyncRequest = t.TypeOf<typeof SyncRequest>
+export const TalkRequest = t.type({ requestId: shortText, text: CommandText })
+export const GeneralRequest = t.union([
+  SyncRequest,
+  t.type({ type: t.literal('RESET'), requestId: shortText }),
+])
+export const MouseRequest = t.type({
+  e: t.literal('click'),
+  x: finite,
+  y: finite,
+})
+export const CommandResult = t.intersection([
+  t.type({
+    status: t.keyof({ success: null, partial: null, error: null }),
+    message: t.string,
+    appliedActions: t.array(t.string),
+  }),
+  t.partial({ requestId: t.string }),
+])
+export type CommandResult = t.TypeOf<typeof CommandResult>
+export const CoordinateSnapshot = t.type({
+  latitude: finite,
+  longitude: finite,
+})
+export const PlaneSnapshot = t.intersection([
+  t.type({
+    id: t.string,
+    callsign: t.string,
+    completeCallsign: t.string,
+    aircraft: t.string,
+    latitude: finite,
+    longitude: finite,
+    heading: finite,
+    heading_target: finite,
+    speed: finite,
+    speed_target: finite,
+    fl: finite,
+    fl_target: finite,
+    fl_final: finite,
+    fl_initial: finite,
+    fl_cleared: finite,
+    climb: finite,
+    turn: finite,
+    status: t.string,
+  }),
+  t.partial({ squack: t.string }),
+])
+export type PlaneSnapshot = t.TypeOf<typeof PlaneSnapshot>
+export const RunwaySnapshot = t.intersection([
+  t.type({ active: t.boolean, takeoff: t.boolean, landing: t.boolean }),
+  t.partial({
+    icao: t.string,
+    name: t.string,
+    label1: t.string,
+    label2: t.string,
+    coordinate1: CoordinateSnapshot,
+    coordinate2: CoordinateSnapshot,
+    heading: t.type({ degrees: finite }),
+    strip_length: finite,
+    strip_width: finite,
+  }),
+])
+export type RunwaySnapshot = t.TypeOf<typeof RunwaySnapshot>
+export const WaypointSnapshot = t.intersection([
+  t.type({
+    name: t.string,
+    label: t.string,
+    latitude: finite,
+    longitude: finite,
+    isNavaid: t.boolean,
+    isAts: t.boolean,
+    isFix: t.boolean,
+    useCounter: finite,
+    labelVisibleTemp: t.boolean,
+  }),
+  t.partial({ navaidType: finite }),
+])
+export type WaypointSnapshot = t.TypeOf<typeof WaypointSnapshot>
+const StepSnapshot = t.intersection([
+  t.type({ identifier: t.string }),
+  t.partial({
+    type: t.string,
+    coordinate: CoordinateSnapshot,
+    heading: finite,
+    distance: finite,
+    navaid_id: t.string,
+    turn_direction: t.string,
+    track_bearing: finite,
+    track_distance: finite,
+    altitude_constraint: finite,
+    altitude_1: finite,
+    altitude_2: finite,
+    speed_constraint: finite,
+    speed_1: finite,
+    speed_2: finite,
+    overfly: finite,
+    leg_distance: finite,
+    change_flight_status: t.string,
+    inbound: t.boolean,
+  }),
+])
+const RouteSnapshot = t.intersection([
+  t.type({ name: t.string, name2: t.string, legs: t.array(StepSnapshot) }),
+  t.partial({
+    type: t.string,
+    icao: t.string,
+    type_number: t.string,
+    runwayName: t.string,
+    finalFixName: t.string,
+    mapFixName: t.string,
+    mapFixPos: finite,
+  }),
+])
+export const ScenarioSnapshot = t.type({
+  name: t.string,
+  latitudeCenter: finite,
+  longitudeCenter: finite,
+  airports: t.array(
+    t.partial({
+      name: t.string,
+      icao: t.string,
+      coordinate: CoordinateSnapshot,
+    })
+  ),
+  runways: t.array(RunwaySnapshot),
+  waypoints: t.record(t.string, WaypointSnapshot),
+  atsRoutes: t.array(RouteSnapshot),
+  procedures: t.array(RouteSnapshot),
+})
+export type ScenarioSnapshot = t.TypeOf<typeof ScenarioSnapshot>
+export const StateHeader = t.type({
+  simulationId: t.string,
+  generation: finite,
+  revision: finite,
+})
+export const SimulationSnapshot = t.intersection([
+  StateHeader,
+  t.type({
+    type: t.literal('SNAPSHOT'),
+    subscriptions: t.array(Subscription),
+    scenario: t.union([ScenarioSnapshot, t.null]),
+    planes: t.array(PlaneSnapshot),
+  }),
+])
+export type SimulationSnapshot = t.TypeOf<typeof SimulationSnapshot>
+export const ScenarioMessage = t.intersection([
+  StateHeader,
+  t.type({ type: t.literal('SCENARIO'), scenario: ScenarioSnapshot }),
+])
+export type ScenarioMessage = t.TypeOf<typeof ScenarioMessage>
+export const PlaneMessage = t.intersection([
+  StateHeader,
+  t.type({
+    type: t.union([t.literal('ADD_PLANE'), t.literal('UPDATE_PLANE')]),
+    plane: PlaneSnapshot,
+  }),
+])
+export type PlaneMessage = t.TypeOf<typeof PlaneMessage>
+export interface ServerMessages {
+  GEN: SimulationSnapshot
+  SCENARIO: ScenarioMessage
+  PLANES: PlaneMessage
+}

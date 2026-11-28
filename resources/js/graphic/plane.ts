@@ -1,13 +1,13 @@
+import type { PlaneSnapshot } from '../../../src/shared/protocol'
 import * as constants from '../../../src/core/constants'
 import type { Parameters } from '../../../src/core/entities/Parameters'
-import type { Plane } from '../../../src/core/entities/Plane'
 import * as geomath from '../../../src/helpers/geomath'
 // import { LatLon } from '../../../src/helpers/latlon'
 // import { planeMove } from '../../../src/core/entities'
 
 export class PlaneGraphic extends createjs.Container {
 
-    plane: Plane
+    plane: PlaneSnapshot
     // latitude: number = 0
     // longitude: number = 0
 
@@ -25,7 +25,7 @@ export class PlaneGraphic extends createjs.Container {
 
     lastTimer: number = 0           // Last update timer
 
-    constructor(plane: Plane) {
+    constructor(plane: PlaneSnapshot) {
         super()
         this.plane = plane
         this.gBox = new createjs.Shape()

@@ -1,10 +1,8 @@
+import type { PlaneSnapshot, WaypointSnapshot, RunwaySnapshot, ScenarioSnapshot } from '../../../src/shared/protocol'
 import * as socket from '../socket'
 import * as constants from '../../../src/core/constants'
 import { MouseMsg, SocketMsgType } from '../../../src/core/entities/SocketMsgType'
-import type { Runway } from '../../../src/core/entities/Runway'
-import type { Plane } from '../../../src/core/entities/Plane'
 import { Parameters } from '../../../src/core/entities/Parameters'
-import type { Waypoint } from '../../../src/core/entities/Waypoint'
 import { RunwayGraphic } from './runway'
 import { WaypointGraphic } from './waypoint'
 import { GridGraphic } from './grid'
@@ -211,7 +209,7 @@ export class Canvas {
         this.mainStage.update();
     }
 
-    addRunway = (runway: Runway) => {
+    addRunway = (runway: RunwaySnapshot) => {
         const runwayGr = new RunwayGraphic()
         runwayGr.latitude = runway.coordinate1?.latitude || 0
         runwayGr.longitude = runway.coordinate1?.longitude || 0
@@ -226,7 +224,7 @@ export class Canvas {
         runwayGr.display(this.parameters)
     }
 
-    addWaypoint = (waypoint: Waypoint) => {
+    addWaypoint = (waypoint: WaypointSnapshot) => {
         const wp = new WaypointGraphic(waypoint)
         this.mainContainer.addChild(wp)
         // console.log(`add waypoint at ${wp.latitude} / ${wp.longitude}`)
@@ -258,7 +256,28 @@ export class Canvas {
         }
     }
 
-    addPlane = (plane: Plane) => {
+    replaceState = (scenario: ScenarioSnapshot | null, planes: PlaneSnapshot[]) => {
+        for (const child of this.mainContainer.children) child.removeAllEventListeners()
+        this.mainContainer.removeAllChildren()
+        this.planesRef = []
+        if (scenario) {
+            this.parameters.latitudeCenter = scenario.latitudeCenter
+            this.parameters.longitudeCenter = scenario.longitudeCenter
+            for (const runway of scenario.runways) this.addRunway(runway)
+            for (const waypoint of Object.values(scenario.waypoints)) this.addWaypoint(waypoint)
+        }
+        for (const plane of planes) this.addPlane(plane)
+        this.mainStage.update()
+    }
+
+    upsertPlane = (plane: PlaneSnapshot) => {
+        const graphic = this.planesRef.find(ref => ref.plane.id === plane.id)
+        if (graphic) graphic.plane = plane
+        else this.addPlane(plane)
+        this.mainStage.update()
+    }
+
+    addPlane = (plane: PlaneSnapshot) => {
         const planeGr = new PlaneGraphic(plane)
         // planeGr.latitude = plane.coordinate?.latitude || 0
         // planeGr.longitude = plane.coordinate?.longitude || 0

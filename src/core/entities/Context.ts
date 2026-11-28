@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { AtsRoute } from './AtsRoute'
 import { Parameters } from './Parameters'
 import { Plane } from './Plane'
@@ -6,6 +7,10 @@ import { Scenario } from './Scenario'
 import { Waypoint } from './Waypoint'
 
 export class Context {
+  readonly simulationId = randomUUID()
+  generation = 0
+  revision = 0
+
   mainTimer: number = 0
   lastTimer: number = 0
   scenario: Scenario = new Scenario()

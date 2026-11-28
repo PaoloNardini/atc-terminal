@@ -2,6 +2,8 @@ import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
 import * as config from './config'
 import D from 'debug'
+import { simulationSnapshot } from './core/snapshots'
+import type { Subscription } from './shared/protocol'
 import { createNewSocket } from './infrastructure/socket'
 import { SocketMsgType } from './core/entities'
 import { makeScenarioGateway } from './infrastructure/navdata/plainTextGateway/Scenario'
@@ -13,14 +15,18 @@ import { makeAirportGateway } from './infrastructure/navdata/plainTextGateway/Ai
 const debug = D('app:start')
 
 export const createApplication = () => {
-  let context = new Context()
+  const context = new Context()
   let isShuttingDown = false
   let interval: ReturnType<typeof setInterval> | undefined
   let closing: Promise<void> | undefined
   const httpServer = createNewHttpServer({
     isServerShuttingDown: () => isShuttingDown,
   })
-  const { transportGateway, close: closeSocket } = createNewSocket({
+  const {
+    transportGateway,
+    setSnapshotHandler,
+    close: closeSocket,
+  } = createNewSocket({
     httpServer,
   })
 
@@ -42,28 +48,48 @@ export const createApplication = () => {
   })
   debug(`Initialize use-cases: ok`)
 
+  // Serialize snapshots with asynchronous loads so clients never observe a load in progress.
+  let pending: Promise<unknown> = Promise.resolve()
+  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = pending.then(work)
+    pending = next.catch((error) => debug(error))
+    return next
+  }
+  setSnapshotHandler((subscriptions: Subscription[]) =>
+    enqueue(async () => simulationSnapshot(context, subscriptions))
+  )
   for (const messageType of [
     SocketMsgType.MSG_TALK,
     SocketMsgType.MSG_GENERAL,
     SocketMsgType.MSG_MOUSE,
   ]) {
-    transportGateway.attachHandler(messageType, async (msgType, payload) => {
-      if (isShuttingDown) return
-      ;({ context } = await useCases.handleCommand({
-        msgType,
-        msgPayload: payload,
-        context,
-        useCases,
-      }))
-    })
+    transportGateway.attachHandler(messageType, (msgType, payload) =>
+      enqueue(async () => {
+        if (isShuttingDown)
+          return {
+            status: 'error',
+            message: 'Server is shutting down',
+            appliedActions: [],
+          }
+        const output = await useCases.handleCommand({
+          msgType,
+          msgPayload: payload,
+          context,
+          useCases,
+        })
+        return output.result
+      })
+    )
   }
 
   const close = (): Promise<void> => {
     if (closing) return closing
     isShuttingDown = true
     if (interval) clearInterval(interval)
-    for (const plane of context.planes) plane.actor?.stop()
-    closing = closeSocket()
+    closing = pending.then(async () => {
+      for (const plane of context.planes) plane.actor?.stop()
+      await closeSocket()
+    })
     return closing
   }
 
@@ -79,7 +105,10 @@ export const createApplication = () => {
       })
     })
     interval = setInterval(() => {
-      useCases.timerTick({ context, useCases }).catch((error) => debug(error))
+      if (!isShuttingDown)
+        enqueue(() => useCases.timerTick({ context, useCases })).catch(
+          (error) => debug(error)
+        )
     }, 2000)
     return httpServer.address()
   }
