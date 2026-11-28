@@ -7,6 +7,7 @@ old/
 sources/
 docs/*
 !docs/architecture.md
+!docs/plan.md
 master/
 *.log
 *.env
