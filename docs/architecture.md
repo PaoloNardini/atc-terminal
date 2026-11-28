@@ -1,0 +1,197 @@
+# Architecture
+
+## Purpose and implementation status
+
+ATC Terminal simulates air traffic control in a terminal area: aircraft movement, navigation routes, airport procedures, and a radar console controlled through text instructions.
+
+The repository contains two implementations:
+
+- **Legacy browser simulator:** root-level `index.html` and JavaScript files such as `plane.js`, `director.js`, `graphics.js`, and `communications.js`. This uses global objects, CreateJS, and jQuery. Most of the existing README describes this implementation.
+- **TypeScript client/server implementation:** `src/` contains the Node.js server and simulation core; `resources/js/` contains the browser client. This is the implementation selected by the npm start, development, and build scripts. It is incomplete and does not expose every feature described in the README.
+
+This document describes the TypeScript implementation unless explicitly stated otherwise. It reflects repository source, rather than a deployed environment or a claim of operational readiness.
+
+## System overview
+
+```mermaid
+flowchart LR
+    Browser[Browser: CreateJS radar and command form]
+    HTTP[Express HTTP server]
+    Socket[Socket.IO transport adapter]
+    UC[Core use cases]
+    Context[Shared in-memory Context]
+    Plane[Plane entities and XState actors]
+    Nav[Plain-text navigation adapters]
+    Data[Local scenery and navigation files]
+    Browser -->|HTML and assets| HTTP
+    Browser <-->|Commands and updates| Socket
+    Socket --> UC
+    UC --> Context
+    Context --> Plane
+    UC --> Nav
+    Nav --> Data
+    Nav --> Context
+    UC -->|Dispatch broadcasts| Socket
+```
+
+There is one simulation context per server process. All connected browsers interact with it, and outbound socket messages are broadcast to all clients. There is no per-user simulation, room isolation, or durable simulation storage in the wired runtime.
+
+## Repository map
+
+| Location | Responsibility |
+| --- | --- |
+| `src/start.ts` | Composition root, HTTP listener, socket handlers, simulation interval, shutdown handling |
+| `src/core/index.ts` | Constructs and exposes use cases from injected dependencies |
+| `src/core/entities/` | Mutable simulation entities, shared state, aircraft navigation and movement |
+| `src/core/valueObjects/` | Coordinates, bearings, speed, and level/altitude wrappers |
+| `src/core/fsm/plane/` | Active XState aircraft machine, tests, and design notes |
+| `src/core/fsm/old_plane/` | Earlier state-machine implementation; not the machine imported by `Plane` |
+| `src/core/usecases/` | Command handling, scenario loading, simulation ticks, message dispatch, and test-plane creation |
+| `src/core/gateways/` | Interfaces for transport and navigation-data access; combined `Deps` contract |
+| `src/gateways/http/` | Express server and an unmounted API-router skeleton |
+| `src/gateways/screen/` | Served HTML shell and a placeholder server-side screen factory |
+| `src/infrastructure/socket/` | Socket.IO implementation of `TransportGateway` |
+| `src/infrastructure/navdata/plainTextGateway/` | Active file-backed navigation-data adapters |
+| `src/infrastructure/navdata/sqlLiteGateway/` | Placeholder scenario adapter, unused by startup |
+| `resources/js/` | Browser bootstrap, socket consumers, scenario/plane display adapters, and canvas graphics |
+| `resources/scss/` | Stylesheet source; see the asset-build caveat below |
+| `data/` | Scenery definitions, navigation cycle `1712`, airline data, and legacy audio assets |
+| `public/` | Generated browser bundle, asset manifest, and copied browser libraries |
+| `dist/` | Compiled server output |
+| Root JavaScript and `assets/` | Legacy browser implementation and its libraries |
+
+## Runtime composition
+
+[`src/start.ts`](../src/start.ts) calls `main()` at module load. Startup:
+
+1. Creates a mutable `Context`.
+2. Creates the Express HTTP server and attaches Socket.IO.
+3. Creates scenario, navaid, ATS-route, procedure, and airport adapters, each closing over the context.
+4. Injects those adapters and the transport into `initializeUseCases()`.
+5. Creates the placeholder screen object and starts listening on the configured port.
+6. Registers handlers for `TALK`, `GEN`, and `MOUSE` socket events.
+7. Starts a simulation interval every 2,000 milliseconds.
+
+The core follows a ports-and-adapters structure: use cases consume interfaces from `core/gateways`, while startup chooses concrete infrastructure implementations. The boundary is pragmatic rather than strict: core use cases import application configuration, entities depend on XState, and navigation adapters mutate shared state directly.
+
+## State and domain model
+
+[`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, and the active `Plane[]`. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
+
+`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser creates its own `Parameters` instance; it is not the same object as server parameters.
+
+`AtsRoute` represents ATS routes and airport procedures, including SID, STAR, approach transition, and final routes. Its ordered `Step` legs carry identifiers, coordinates, headings, distances, turn information, and speed/altitude constraints. Procedures loaded by the active adapter are appended to `scenario.atsRoutes`, so that collection also supports procedure lookup.
+
+### Aircraft simulation and state machine
+
+[`Plane.ts`](../src/core/entities/Plane.ts) combines aircraft data with navigation behavior: heading and speed commands, altitude changes, route following, radial interception, holding patterns, and position integration. Each plane starts an XState actor using [`fsm/plane/index.ts`](../src/core/fsm/plane/index.ts).
+
+The machine has four parallel regions:
+
+| Region | Role |
+| --- | --- |
+| Vertical | Rest, climb, and descent transitions with rate and target guards |
+| Horizontal | Rest and left/right turns with heading targets |
+| Speed | Rest, acceleration, and deceleration with speed targets |
+| FlightPhase | Ground, taxi, hold, takeoff, SID, cruise, STAR, approach, landing, and parking progression |
+
+The actor context stores current and target values. `Plane` also stores overlapping mutable fields for movement and display. Methods synchronize selected values by sending actor events; the two representations must be considered together when changing behavior. The FSM expresses transitions and guards; continuous motion is calculated by `planeMove()`.
+
+Every server tick, `TimerTick` calculates elapsed wall-clock time, advances route steps, moves each plane, and dispatches an `UPDATE_PLANE` message. `speedX2` changes the time calculation. The first tick initializes the previous timestamp and therefore has zero elapsed time.
+
+**Units require care:** `Level` explicitly converts flight levels to feet using a factor of 100. `Plane.setNewFL()` similarly multiplies values below 500 by 100, while `Plane.fl` and actor `FL` are used as feet in movement calculations. Climb uses feet/minute divided by 60; turns use `ROT * elapsedSeconds`, effectively degrees/second. Some comments and [`plane.md`](../src/core/fsm/plane/plane.md) describe different units; implementation and tests should be checked before relying on those notes.
+
+## Commands and real-time protocol
+
+The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates a canvas and socket wrapper, sends `GEN: INIT`, binds the bottom command form, and installs response handlers. The socket wrapper uppercases string payloads before sending them.
+
+| Event | Input or output behavior |
+| --- | --- |
+| `GEN` | `INIT` clears the server's plane array and scenario waypoint dictionary; command handling also broadcasts a generic acknowledgment |
+| `TALK` | Text simulation commands or aircraft instructions |
+| `MOUSE` | Browser canvas click payloads; registered server handler currently has no mouse-specific action |
+| `SCENARIO` | Server payload `{ type: 'SCENARIO', scenario }` |
+| `PLANES` | Server payload `{ type: 'ADD_PLANE' \| 'UPDATE_PLANE', plane }` |
+
+`HandleCommand` acknowledges incoming messages through `Dispatch`, then routes them by event type. Simulation commands use the configured prefix, default `!`:
+
+- `!LS` / `!LOADSCENARIO`: load the hard-coded `ROME` scenario and broadcast it.
+- `!P+` / `!ADDPLANE`: create a randomized test plane and broadcast it.
+
+Aircraft commands resolve a callsign prefix, then decode consecutive actions. Implemented action families are heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), altitude (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). The README's larger legacy command list is not the active parser contract.
+
+The transport uses `io.emit()`, including for acknowledgments. Payloads use `any` at the transport boundary and pass entity objects directly; there is no dedicated validated wire schema or reconstruction of domain instances on the browser. Type assertions such as `payload.plane as Plane` do not restore class methods or live actors.
+
+Async ordering is also limited: the socket adapter invokes handlers without awaiting them, and `HandleCommand` starts the asynchronous talk parser without awaiting its completion. Acknowledgment does not establish that loading or command processing has completed.
+
+## Navigation-data loading
+
+[`LoadScenario`](../src/core/usecases/LoadScenario.ts) orchestrates:
+
+1. Read the `ROME` entry from `data/scenery.txt` and establish geographic bounds and map center.
+2. Load airport/runway details from `data/1712/Airports.txt`.
+3. Load bounded waypoints from `Waypoints.txt` and navaids from `Navaids.txt`.
+4. Load ATS routes from `ATS.txt`.
+5. Load each airport's procedures from `data/1712/PROC/<ICAO>.txt`.
+6. Broadcast the assembled scenario.
+
+These adapters return promises but read files synchronously with `fs.readFileSync()`. Loading therefore blocks the Node.js event loop while files are read and parsed. Several adapters mutate `context.scenario` or parameters as well as returning values, making load order significant. Paths are resolved relative to adapter modules and expect the repository's `data/` tree alongside the source/build layout.
+
+The active path has no external database dependency. The SQLite-named adapter is a stub returning the existing scenario, and startup never selects it. Airline and standalone procedure/ATS-loading use cases are placeholders; actual procedure and ATS loading happens through adapters inside `LoadScenario`.
+
+## Browser rendering
+
+[`Canvas`](../resources/js/graphic/canvas.ts) owns a CreateJS stage, a map container, local display parameters, and aircraft graphic references. Scenario messages set the map center and create runway and waypoint graphics. Plane additions create `PlaneGraphic` objects; updates copy selected aircraft fields into the existing graphic's data object.
+
+The CreateJS ticker runs at one frame per second and redraws plane symbols, labels, and tails. The browser's `PlaneGraphic` does not run the server's `planeMove()` calculation; it projects received positions using the shared geographic helpers. Panning and wheel zoom modify the local map container. Clicks are also forwarded over Socket.IO.
+
+The HTML shell contains additional strip and console canvases, but the active canvas initialization leaves their stages commented out. The bottom form is wired for commands; the separate `talk` input is not wired by `main.ts`. The server-side `createNewScreen()` is a status stub, not the renderer.
+
+## HTTP and configuration
+
+[`src/gateways/http/index.ts`](../src/gateways/http/index.ts) exposes:
+
+- Static files from `public/`, resolved from the process working directory.
+- `/`: the HTML file in `src/gateways/screen/` or its corresponding compiled location.
+- `/main.js`: reads `public/manifest.json` to serve the hashed main bundle.
+- `/healthcheck`: returns `OK`, or HTTP 500 after shutdown begins.
+- `/home`: an unfinished handler that does not send a response.
+
+The `/api/v1` router is not mounted; its `/version` definition is inactive. No authentication or authorization middleware is installed in the active HTTP/socket setup.
+
+[`src/config/index.ts`](../src/config/index.ts) validates environment variables with envalid. `PORT` defaults to 8080; `APP_ENV` is required and accepts `production`, `staging`, `dev`, or `qa`. Other settings include audio/test flags, departure/arrival flags, strip labels, and the general-command prefix. Declared settings are not evidence that the corresponding feature is implemented. Root `config.js` belongs to the legacy application.
+
+Startup currently passes `isProduction: false` to the HTTP, socket, and screen factories. Shutdown marks the health check unhealthy, schedules HTTP closure after five seconds, and schedules forced process exit after one second outside production or 25 seconds in production. Consequently, the non-production timeout expires before the scheduled close. The simulation interval and actors have no explicit teardown in that path.
+
+## Build and verification
+
+| Command | Actual role |
+| --- | --- |
+| `npm run dev` | Loads `.env` through shell expansion and starts nodemon/ts-node on `src/start.ts`; does not build browser assets |
+| `npm run build:server` | Compiles server TypeScript into `dist/` |
+| `npm run build:assets` | Bundles the browser entry into `public/`, writes a manifest, and copies CreateJS and Socket.IO browser libraries |
+| `npm test` | Runs Jest with ts-jest in a Node environment |
+| `npm run build` | Cleans `dist/`, runs server/assets builds in parallel, then tests |
+| `npm start` | Runs `dist/start.js`; requires configuration in the process environment |
+
+The server compiler excludes specifications. Webpack uses a separate TypeScript configuration for `resources/`, whose imports also reach shared core entities and helpers. Both compiler configurations target ES2019/CommonJS.
+
+Two build details matter when running the compiled application:
+
+- `tsc` does not copy `src/gateways/screen/index.html`, but the compiled HTTP server resolves a sibling HTML file under `dist/gateways/screen/`. The package scripts contain no HTML-copy step.
+- Webpack declares `main` twice in its entry object, first for SCSS and then for TypeScript. JavaScript retains the latter value, so the stylesheet is not a separate active entry in that configuration.
+
+Tests cover value objects, geographic helpers, selected aircraft integration behavior, and active FSM guards/transitions. `LoadScenario.spec.ts` and the old FSM specification contain placeholder assertions. The suite does not demonstrate end-to-end browser/socket behavior, navigation-file loading, client isolation, or production packaging.
+
+## Architectural constraints
+
+The current architecture is suitable for understanding a single shared simulation prototype. Its material constraints are:
+
+- A new client's `INIT` changes shared server state for every connected client; it is not a private client reset.
+- State is lost on restart, and file loading blocks simulation ticks.
+- Aircraft state is duplicated between mutable entity fields and actor context, with inconsistent unit documentation.
+- The client consumes loosely typed entity payloads and only copies selected fields on updates.
+- Placeholder APIs, adapters, UI elements, and use cases coexist with implemented paths. In particular, `initializeUseCases()` imports `LoadProcedures` for the `loadAtsRoutes` registration; the separate `LoadAtsRoutes.ts` is not what that registration constructs.
+- Existing build and shutdown gaps need separate verification before treating the application as deployable.
+
+For changes, follow the active chain from `src/start.ts` through use cases and adapters, then inspect the matching browser consumer. Root-level legacy code and the FSM design notes provide historical context, but do not by themselves establish active behavior.

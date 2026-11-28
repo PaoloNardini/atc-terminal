@@ -5,7 +5,8 @@ tmp/
 public/
 old/
 sources/
-docs/
+docs/*
+!docs/architecture.md
 master/
 *.log
 *.env
