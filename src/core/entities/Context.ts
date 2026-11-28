@@ -7,7 +7,14 @@ import { Scenario } from './Scenario'
 import { Waypoint } from './Waypoint'
 
 export class Context {
-  readonly simulationId = randomUUID()
+  readonly simulationId: string
+  elapsedSeconds = 0
+  discardedSeconds = 0
+  paused = false
+  rate: 1 | 2 = 1
+  constructor(simulationId: string = randomUUID()) {
+    this.simulationId = simulationId
+  }
   generation = 0
   revision = 0
 
@@ -20,7 +27,7 @@ export class Context {
   // atsRoutes: AtsRoute[] = []
 
   findPlaneByCallsign(callsign: string): Plane | undefined {
-    return this.planes.find(plane => {
+    return this.planes.find((plane) => {
       return plane.callsign?.substring(0, callsign.length) == callsign
     })
   }
@@ -33,13 +40,13 @@ export class Context {
   }
 
   findRunwayByName(icao?: string, name?: string): Runway | undefined {
-    return this.scenario.runways.find(rwy => {
+    return this.scenario.runways.find((rwy) => {
       return rwy.icao == icao && rwy.label1 == name
     })
   }
 
   findAtsRoute(name: string, name2?: string): AtsRoute | undefined {
-    return this.scenario.atsRoutes.find(route => {
+    return this.scenario.atsRoutes.find((route) => {
       return name == route.name && (!name2 || name2 == route.name2)
     })
   }

@@ -1,6 +1,7 @@
 import { io } from 'socket.io-client'
 import { SocketMsgType } from '../../src/core/entities/SocketMsgType'
 import {
+  TimeMessage,
   SimulationSnapshot,
   ScenarioMessage,
   PlaneMessage,
@@ -69,6 +70,14 @@ export const SocketFactory = (
         })
     })
   }
+  const showTime = () => {
+    const label = document.getElementById('simulation-time')
+    if (label)
+      label.textContent = `Simulation ${state.time.elapsedSeconds.toFixed(1)}s · ${state.time.paused ? 'paused' : `×${state.time.rate}`} · discarded ${state.time.discardedSeconds.toFixed(1)}s`
+  }
+  socket.on('TIME', (payload: unknown) => {
+    if (TimeMessage.is(payload) && state.apply(payload)) showTime()
+  })
   const redraw = () =>
     canvas.replaceState(state.scenario, [...state.planes.values()])
   socket.on('connect', () => {
@@ -88,6 +97,7 @@ export const SocketFactory = (
     }
     if (state.apply(payload)) {
       redraw()
+      showTime()
       status('Connected')
     }
   })

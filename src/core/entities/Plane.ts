@@ -7,7 +7,8 @@ import { Waypoint } from './Waypoint'
 import { LatLon } from '../../helpers/latlon'
 import { AtsRoute, Step, StepType } from './AtsRoute'
 // import { createPlaneFsm } from '../fsm/old_plane'
-import { createActor } from 'xstate'
+import { createActor, type ActorOptions } from 'xstate'
+import type { SimulationClock } from '../SimulationClock'
 import { machine } from '../fsm/plane/index'
 
 export interface Intercept {
@@ -46,8 +47,13 @@ export enum PlaneEventType {
   EVENT_DESCENT = 'DESCENT',
 }
 
+type AircraftClock = NonNullable<ActorOptions<typeof machine>['clock']>
+
 export class Plane {
-  readonly id = randomUUID()
+  readonly id: string
+  private readonly random: () => number
+  private readonly clock: AircraftClock
+  private readonly delayed = new Set<unknown>()
 
   // Identification
   label: string = ''
@@ -124,8 +130,17 @@ export class Plane {
 
   actor: any = null
 
-  constructor() {
+  constructor(
+    options: { id?: string; random?: () => number; clock?: SimulationClock } = {}
+  ) {
+    this.id = options.id ?? randomUUID()
+    this.random = options.random ?? Math.random
+    this.clock = options.clock ?? {
+      setTimeout: (callback, delay) => setTimeout(callback, delay),
+      clearTimeout: (id) => clearTimeout(id),
+    }
     this.actor = createActor(machine, {
+      clock: this.clock,
       state: machine.resolveState({
         value: {
           Vertical: 'Rest',
@@ -159,6 +174,20 @@ export class Plane {
     console.log('actor created: Horizontal = ' + snapshot.value.Horizontal)
     console.log('actor created: FlightPhase = ' + snapshot.value.FlightPhase)
     console.log('actor created: KTS = ' + snapshot.context.KTS)
+  }
+
+  private delay(callback: () => void, milliseconds: number) {
+    const id = this.clock.setTimeout(() => {
+      this.delayed.delete(id)
+      callback()
+    }, milliseconds)
+    this.delayed.add(id)
+  }
+
+  dispose() {
+    for (const id of this.delayed) this.clock.clearTimeout(id)
+    this.delayed.clear()
+    this.actor.stop()
   }
 
   getCoordinate = (): Coordinate => {
@@ -233,9 +262,9 @@ export class Plane {
     this.actor.send({ type: 'Update Altitude', FL: newLevel })
   }
 
-  setNewFL = (newLevel: number): void => {
-    if (newLevel < 500) {
-      // Convert feet to FL
+  setNewFL = (newLevel: number, unit: 'auto' | 'feet' = 'auto'): void => {
+    if (unit === 'auto' && newLevel < 500) {
+      // Legacy callers may pass a flight level; simulation commands explicitly use feet.
       newLevel = newLevel * 100
     }
     const currentLevel = this.actor.getSnapshot().context.FL
@@ -289,12 +318,12 @@ export class Plane {
     }
     switch (status) {
       case constants.STATUS_CLEARED_TAKEOFF:
-        setTimeout(
+        this.delay(
           function () {
             that.removeStatus(constants.STATUS_CLEARED_TAKEOFF)
             that.addStatus(constants.STATUS_TAKEOFF)
           },
-          10000 + Math.random() * 15000
+          10000 + this.random() * 15000
         )
         break
       case constants.STATUS_TAKEOFF:
@@ -309,13 +338,13 @@ export class Plane {
         }
         */
         // this.advance2NextStep()
-        setTimeout(
+        this.delay(
           function () {
             that.removeStatus(constants.STATUS_RADIO_CONTACT_TWR)
             that.addStatus(constants.STATUS_RADIO_CONTACT_YOU)
             // that.setAtcPhase(PLANE_ATC_ACTIVE)
           },
-          20000 + Math.random() * 20000
+          20000 + this.random() * 20000
         )
         break
       case constants.STATUS_RADIO_CONTACT_YOU:

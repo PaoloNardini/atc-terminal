@@ -1,13 +1,10 @@
 import type { UseCases } from '..'
 import { SocketMsgType } from '../entities/SocketMsgType'
 import { Context } from '../entities/Context'
-import { Parameters } from '../entities/Parameters'
-import { Scenario } from '../entities/Scenario'
-import { planeHoldingPattern, planeInterceptRadial } from '../entities/Plane'
-import type { Deps } from '../gateways'
+import type { Simulation } from '../Simulation'
+import { parseRadio } from '../commands'
 import type { CommandResult } from '../../shared/protocol'
 import { CommandText } from '../../shared/protocol'
-import * as config from '../../config'
 
 export const useCaseName = 'handle-command'
 export type Input = {
@@ -23,16 +20,11 @@ const success = (
 ): CommandResult => ({ status: 'success', message, appliedActions })
 
 export const createUseCase =
-  (_deps: Deps) =>
+  (simulation: Simulation, commandPrefix = '!') =>
   async (input: Input): Promise<Output> => {
     const { context, useCases, msgType, msgPayload } = input
     const reset = async () => {
-      for (const plane of context.planes) plane.actor.stop()
-      context.planes = []
-      context.scenario = new Scenario()
-      context.parameters = new Parameters()
-      context.mainTimer = context.lastTimer = 0
-      context.generation++
+      simulation.reset()
       await useCases.dispatch({
         context,
         msgType: SocketMsgType.MSG_GENERAL,
@@ -57,9 +49,9 @@ export const createUseCase =
         },
       }
     }
-    const command = msgPayload.trim().toUpperCase().replace(/\s+/g, ' ')
-    if (command.startsWith(config.PARAMS.talk_general_prefix)) {
-      const control = command.slice(config.PARAMS.talk_general_prefix.length)
+    const parsed = parseRadio(msgPayload, commandPrefix)
+    if (parsed.type === 'control') {
+      const control = parsed.action
       try {
         switch (control) {
           case 'RESET':
@@ -70,6 +62,22 @@ export const createUseCase =
             return {
               context,
               result: success('Scenario loaded', ['LOADSCENARIO']),
+            }
+          case 'PAUSE':
+          case 'RESUME':
+          case 'X1':
+          case 'X2':
+            if (control === 'PAUSE' || control === 'RESUME')
+              simulation.setPaused(control === 'PAUSE')
+            else simulation.setRate(control === 'X2' ? 2 : 1)
+            await useCases.dispatch({
+              context,
+              msgType: SocketMsgType.MSG_GENERAL,
+              payload: { type: 'SNAPSHOT' },
+            })
+            return {
+              context,
+              result: success('Simulation timing updated', [control]),
             }
           case 'P+':
           case 'ADDPLANE':
@@ -96,7 +104,7 @@ export const createUseCase =
         }
       }
     }
-    const [callsign, ...words] = command.split(' ')
+    const callsign = parsed.callsign
     const exact = context.planes.filter((p) => p.callsign === callsign)
     const matches = exact.length
       ? exact
@@ -113,95 +121,18 @@ export const createUseCase =
         },
       }
     const plane = matches[0]
-    let remaining = words.join(' ')
     const appliedActions: string[] = []
     let failure: string | undefined
-    const number = (value: string, maximum: number) => {
-      const n = Number(value)
-      if (!Number.isInteger(n) || n < 0 || n > maximum)
-        throw new Error(`Value must be between 0 and ${maximum}`)
-      return n
-    }
-    const waypoint = (name: string) => {
-      const fix = context.findWaypointByName(name)
-      if (!fix) throw new Error(`Waypoint ${name} not found`)
-      return fix
-    }
-    if (!remaining) failure = 'Aircraft instruction is required'
-    while (remaining && appliedActions.length < 50) {
+    for (const item of parsed.actions) {
       try {
-        const match =
-          remaining.match(
-            /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
-          ) ||
-          remaining.match(/^(PROC|TO)\s*([A-Z0-9]{1,10})(?=\s|$)/) ||
-          remaining.match(
-            /^(RAD)\s+(\d{1,3})\s+(TO|FROM)\s+([A-Z0-9]{1,10})(?=\s|$)/
-          ) ||
-          remaining.match(/^(HOLD)\s+([A-Z0-9]{1,10})\s+(\d{1,3})(?=\s|$)/)
-        if (!match)
-          throw new Error(`Invalid instruction: ${remaining.split(' ')[0]}`)
-        const [text, action, a, b, c] = match
-        switch (action) {
-          case 'H':
-          case 'HDG':
-            plane.turnToHeading(number(a, 360) % 360, undefined)
-            break
-          case 'L':
-          case 'LEFT':
-          case 'R':
-          case 'RIGHT':
-            plane.turnToHeading(
-              number(a, 360) % 360,
-              action.startsWith('L') ? 'L' : 'R'
-            )
-            break
-          case 'S':
-          case 'SPD':
-            plane.setNewSpeed(number(a, 999))
-            break
-          case 'F':
-          case 'FL':
-            plane.setNewFL(number(a, 999) * 100)
-            break
-          case 'TO':
-            plane.goToFix(waypoint(a))
-            break
-          case 'PROC': {
-            const routes = context.scenario.atsRoutes.filter(
-              (route) => route.name === a
-            )
-            if (routes.length !== 1)
-              throw new Error(
-                routes.length
-                  ? `Procedure ${a} is ambiguous`
-                  : `Procedure ${a} not found`
-              )
-            plane.followProcedure(routes[0])
-            break
-          }
-          case 'RAD': {
-            const radial = number(a, 360) % 360
-            const fix = waypoint(c)
-            plane.intercept.intercepting = false
-            planeInterceptRadial(plane, fix, radial, b === 'TO')
-            break
-          }
-          case 'HOLD': {
-            const fix = waypoint(a)
-            const radial = number(b, 360) % 360
-            planeHoldingPattern(plane, fix, radial, 10, 'R')
-            break
-          }
-        }
-        appliedActions.push(text)
-        remaining = remaining.slice(text.length).trimStart()
+        simulation.applyCommand({ planeId: plane.id, action: item.action })
+        appliedActions.push(item.text)
       } catch (error) {
         failure = error instanceof Error ? error.message : 'Instruction failed'
         break
       }
     }
-    if (remaining && !failure) failure = 'Maximum 50 actions per command'
+    failure ??= parsed.error
     if (appliedActions.length)
       await useCases.dispatch({
         context,

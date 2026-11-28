@@ -1,0 +1,112 @@
+export type AircraftAction =
+  | { type: 'heading'; heading: number; direction?: 'L' | 'R' }
+  | { type: 'speed'; knots: number }
+  | { type: 'altitude'; feet: number }
+  | { type: 'direct'; waypoint: string }
+  | { type: 'procedure'; name: string }
+  | { type: 'radial'; radial: number; inbound: boolean; waypoint: string }
+  | { type: 'hold'; waypoint: string; radial: number }
+export type AircraftCommand = { planeId: string; action: AircraftAction }
+export type ParsedRadio =
+  | { type: 'control'; action: string }
+  | {
+      type: 'aircraft'
+      callsign: string
+      actions: { text: string; action: AircraftAction }[]
+      error?: string
+    }
+
+/** Parse the full draft before mutation, retaining valid earlier actions for partial results. */
+export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
+  const command = text.trim().toUpperCase().replace(/\s+/g, ' ')
+  if (command.startsWith(prefix.toUpperCase()))
+    return { type: 'control', action: command.slice(prefix.length) }
+  const [callsign, ...words] = command.split(' ')
+  let remaining = words.join(' ')
+  const actions: { text: string; action: AircraftAction }[] = []
+  const number = (value: string, max: number) => {
+    const n = Number(value)
+    if (!Number.isInteger(n) || n < 0 || n > max)
+      throw new Error(`Value must be between 0 and ${max}`)
+    return n
+  }
+  if (!remaining)
+    return {
+      type: 'aircraft',
+      callsign,
+      actions,
+      error: 'Aircraft instruction is required',
+    }
+  while (remaining && actions.length < 50) {
+    try {
+      const match =
+        remaining.match(
+          /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
+        ) ||
+        remaining.match(/^(PROC|TO)\s*([A-Z0-9]{1,10})(?=\s|$)/) ||
+        remaining.match(
+          /^(RAD)\s+(\d{1,3})\s+(TO|FROM)\s+([A-Z0-9]{1,10})(?=\s|$)/
+        ) ||
+        remaining.match(/^(HOLD)\s+([A-Z0-9]{1,10})\s+(\d{1,3})(?=\s|$)/)
+      if (!match)
+        throw new Error(`Invalid instruction: ${remaining.split(' ')[0]}`)
+      const [text, alias, a, b, c] = match
+      let action: AircraftAction
+      switch (alias) {
+        case 'H':
+        case 'HDG':
+          action = { type: 'heading', heading: number(a, 360) % 360 }
+          break
+        case 'L':
+        case 'LEFT':
+        case 'R':
+        case 'RIGHT':
+          action = {
+            type: 'heading',
+            heading: number(a, 360) % 360,
+            direction: alias.startsWith('L') ? 'L' : 'R',
+          }
+          break
+        case 'S':
+        case 'SPD':
+          action = { type: 'speed', knots: number(a, 999) }
+          break
+        case 'F':
+        case 'FL':
+          action = { type: 'altitude', feet: number(a, 999) * 100 }
+          break
+        case 'TO':
+          action = { type: 'direct', waypoint: a }
+          break
+        case 'PROC':
+          action = { type: 'procedure', name: a }
+          break
+        case 'RAD':
+          action = {
+            type: 'radial',
+            radial: number(a, 360) % 360,
+            inbound: b === 'TO',
+            waypoint: c,
+          }
+          break
+        default:
+          action = { type: 'hold', waypoint: a, radial: number(b, 360) % 360 }
+      }
+      actions.push({ text, action })
+      remaining = remaining.slice(text.length).trimStart()
+    } catch (error) {
+      return {
+        type: 'aircraft',
+        callsign,
+        actions,
+        error: error instanceof Error ? error.message : 'Invalid instruction',
+      }
+    }
+  }
+  return {
+    type: 'aircraft',
+    callsign,
+    actions,
+    error: remaining ? 'Maximum 50 actions per command' : undefined,
+  }
+}

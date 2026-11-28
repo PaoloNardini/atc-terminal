@@ -55,6 +55,7 @@ it('replaces snapshot state without duplicates and rejects stale incremental mes
     expect(state.planes.size).toBe(1)
     const update = {
       simulationId: snapshot.simulationId,
+      time: snapshot.time,
       generation: 0,
       revision: 1,
       type: 'UPDATE_PLANE' as const,

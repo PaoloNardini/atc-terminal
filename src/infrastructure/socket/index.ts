@@ -125,7 +125,8 @@ export function createNewSocket({ httpServer }: { httpServer: http.Server }) {
             planes: selected.includes('planes') ? snapshot.planes : [],
           })
         }
-      } else
+      } else if (msgType === 'TIME') io.emit('TIME', payload)
+      else
         io.to(room(msgType === 'PLANES' ? 'planes' : 'scenario')).emit(
           msgType,
           payload

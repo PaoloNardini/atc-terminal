@@ -2,20 +2,28 @@ import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
 import * as config from './config'
 import D from 'debug'
-import { simulationSnapshot } from './core/snapshots'
 import type { Subscription } from './shared/protocol'
 import { createNewSocket } from './infrastructure/socket'
 import { SocketMsgType } from './core/entities'
 import { makeScenarioGateway } from './infrastructure/navdata/plainTextGateway/Scenario'
 import { makeNavaidsGateway } from './infrastructure/navdata/plainTextGateway/NavaidsLoader'
-import { Context } from './core/entities/Context'
+import { Simulation } from './core/Simulation'
+import { Coordinator } from './application/Coordinator'
+import { Scheduler } from './infrastructure/timing/Scheduler'
 import { makeAtsRoutesGateway } from './infrastructure/navdata/plainTextGateway/AtsRoutesLoader'
 import { makeProceduresGateway } from './infrastructure/navdata/plainTextGateway/ProceduresLoader'
 import { makeAirportGateway } from './infrastructure/navdata/plainTextGateway/AirportLoader'
 const debug = D('app:start')
 
-export const createApplication = () => {
-  const context = new Context()
+export const createApplication = (
+  options: {
+    now?: () => number
+    random?: () => number
+    simulationId?: string
+  } = {}
+) => {
+  const simulation = new Simulation(options)
+  const context = simulation.context
   let isShuttingDown = false
   let interval: ReturnType<typeof setInterval> | undefined
   let closing: Promise<void> | undefined
@@ -38,25 +46,30 @@ export const createApplication = () => {
   const airportGateway = makeAirportGateway(context)
 
   debug(`Initialize use-cases...`)
-  const useCases = initializeUseCases({
-    transportGateway,
-    scenarioGateway,
-    navaidsGateway,
-    atsRoutesGateway,
-    proceduresGateway,
-    airportGateway,
-  })
+  const useCases = initializeUseCases(
+    {
+      transportGateway,
+      scenarioGateway,
+      navaidsGateway,
+      atsRoutesGateway,
+      proceduresGateway,
+      airportGateway,
+    },
+    simulation,
+    config.PARAMS.talk_general_prefix
+  )
   debug(`Initialize use-cases: ok`)
 
-  // Serialize snapshots with asynchronous loads so clients never observe a load in progress.
-  let pending: Promise<unknown> = Promise.resolve()
-  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = pending.then(work)
-    pending = next.catch((error) => debug(error))
-    return next
-  }
+  const coordinator = new Coordinator()
+  const scheduler = new Scheduler(
+    coordinator,
+    (elapsedSeconds, advanceRoutes) =>
+      useCases.timerTick({ context, useCases, elapsedSeconds, advanceRoutes }),
+    options.now,
+    () => context.generation
+  )
   setSnapshotHandler((subscriptions: Subscription[]) =>
-    enqueue(async () => simulationSnapshot(context, subscriptions))
+    coordinator.run(async () => simulation.snapshot(subscriptions))
   )
   for (const messageType of [
     SocketMsgType.MSG_TALK,
@@ -64,19 +77,28 @@ export const createApplication = () => {
     SocketMsgType.MSG_MOUSE,
   ]) {
     transportGateway.attachHandler(messageType, (msgType, payload) =>
-      enqueue(async () => {
+      coordinator.run(async () => {
         if (isShuttingDown)
           return {
             status: 'error',
             message: 'Server is shutting down',
             appliedActions: [],
           }
+        if (msgType === SocketMsgType.MSG_TALK || payload === 'RESET')
+          await scheduler.settle()
         const output = await useCases.handleCommand({
           msgType,
           msgPayload: payload,
           context,
           useCases,
         })
+        // Do not charge pre-command wall time at a newly selected speed or after reset.
+        if (
+          output.result.appliedActions.some((action) =>
+            ['RESET', 'PAUSE', 'RESUME', 'X1', 'X2'].includes(action)
+          )
+        )
+          scheduler.rebase()
         return output.result
       })
     )
@@ -86,8 +108,8 @@ export const createApplication = () => {
     if (closing) return closing
     isShuttingDown = true
     if (interval) clearInterval(interval)
-    closing = pending.then(async () => {
-      for (const plane of context.planes) plane.actor?.stop()
+    closing = coordinator.drain().then(async () => {
+      simulation.dispose()
       await closeSocket()
     })
     return closing
@@ -104,16 +126,14 @@ export const createApplication = () => {
         resolve()
       })
     })
+    scheduler.rebase()
     interval = setInterval(() => {
-      if (!isShuttingDown)
-        enqueue(() => useCases.timerTick({ context, useCases })).catch(
-          (error) => debug(error)
-        )
+      if (!isShuttingDown) scheduler.pulse().catch((error) => debug(error))
     }, 2000)
     return httpServer.address()
   }
 
-  return { httpServer, context, useCases, listen, close }
+  return { httpServer, context, simulation, useCases, listen, close }
 }
 
 export const main = async () => {

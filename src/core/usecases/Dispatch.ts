@@ -13,6 +13,7 @@ import {
 export const useCaseName = 'dispatch'
 export type Input = { context: Context } & (
   | { msgType: SocketMsgType.MSG_GENERAL; payload: { type: 'SNAPSHOT' } }
+  | { msgType: SocketMsgType.MSG_TIME; payload: { type: 'TIME' } }
   | {
       msgType: SocketMsgType.MSG_SCENARIO
       payload: { type: 'SCENARIO'; scenario: Scenario }
@@ -28,6 +29,12 @@ export const createUseCase =
     const context = input.context
     context.revision++
     switch (input.msgType) {
+      case SocketMsgType.MSG_TIME:
+        await transportGateway.sendMessage('TIME', {
+          ...stateHeader(context),
+          type: 'TIME',
+        })
+        break
       case SocketMsgType.MSG_GENERAL:
         await transportGateway.sendMessage('GEN', simulationSnapshot(context))
         break

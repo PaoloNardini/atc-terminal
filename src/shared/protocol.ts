@@ -163,6 +163,12 @@ export const StateHeader = t.type({
   simulationId: t.string,
   generation: finite,
   revision: finite,
+  time: t.type({
+    elapsedSeconds: finite,
+    rate: t.union([t.literal(1), t.literal(2)]),
+    paused: t.boolean,
+    discardedSeconds: finite,
+  }),
 })
 export const SimulationSnapshot = t.intersection([
   StateHeader,
@@ -187,7 +193,13 @@ export const PlaneMessage = t.intersection([
   }),
 ])
 export type PlaneMessage = t.TypeOf<typeof PlaneMessage>
+export const TimeMessage = t.intersection([
+  StateHeader,
+  t.type({ type: t.literal('TIME') }),
+])
+export type TimeMessage = t.TypeOf<typeof TimeMessage>
 export interface ServerMessages {
+  TIME: TimeMessage
   GEN: SimulationSnapshot
   SCENARIO: ScenarioMessage
   PLANES: PlaneMessage

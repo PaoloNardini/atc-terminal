@@ -117,6 +117,12 @@ export const stateHeader = (context: Context) => ({
   simulationId: context.simulationId,
   generation: context.generation,
   revision: context.revision,
+  time: {
+    elapsedSeconds: context.elapsedSeconds,
+    rate: context.rate,
+    paused: context.paused,
+    discardedSeconds: context.discardedSeconds,
+  },
 })
 export const simulationSnapshot = (
   context: Context,

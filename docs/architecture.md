@@ -67,15 +67,15 @@ There is one simulation context per server process. All connected browsers inter
 
 [`src/start.ts`](../src/start.ts) exports an importable `createApplication()` factory. Only direct execution calls `main()`. Startup:
 
-1. Creates a mutable `Context`.
+1. Creates a `Simulation` owning its mutable `Context`, virtual clock, and random source.
 2. Creates the Express HTTP server and attaches Socket.IO.
 3. Creates scenario, navaid, ATS-route, procedure, and airport adapters, each closing over the context.
 4. Injects those adapters and the transport into `initializeUseCases()`.
 5. Starts listening on the configured port; the placeholder screen factory is no longer invoked.
 6. Registers handlers for `TALK`, `GEN`, and `MOUSE` socket events.
-7. Starts a simulation interval every 2,000 milliseconds.
+7. Starts an infrastructure scheduler pulse every 2,000 milliseconds. A coordinator serializes it with command work and snapshots.
 
-The core follows a ports-and-adapters structure: use cases consume interfaces from `core/gateways`, while startup chooses concrete infrastructure implementations. The boundary is pragmatic rather than strict: core use cases import application configuration, entities depend on XState, and navigation adapters mutate shared state directly.
+The core follows a ports-and-adapters structure: use cases consume interfaces from `core/gateways`, while startup chooses concrete infrastructure implementations. The boundary is pragmatic rather than strict: entities depend on XState, and navigation adapters mutate shared state directly.
 
 ## State and domain model
 
@@ -100,7 +100,21 @@ The machine has four parallel regions:
 
 The actor context stores current and target values. `Plane` also stores overlapping mutable fields for movement and display. Methods synchronize selected values by sending actor events; the two representations must be considered together when changing behavior. The FSM expresses transitions and guards; continuous motion is calculated by `planeMove()`.
 
-Every server tick, `TimerTick` calculates elapsed wall-clock time, advances route steps, moves each plane, and dispatches an `UPDATE_PLANE` message. `speedX2` changes the time calculation. The first tick initializes the previous timestamp and therefore has zero elapsed time.
+[`Simulation`](../src/core/Simulation.ts) owns active state and exposes `createPlane`, structured `applyCommand`, `tick(elapsedSeconds)`, `snapshot`, pause/rate control, `reset`, and `dispose`. It depends on neither environment configuration, HTTP/Socket.IO, nor navigation-file access. Test aircraft creation and the legacy random delays use an injected random source. A fixed initial simulation ID and `seededRandom` allow repeatable snapshots, including aircraft IDs; reset changes their generation and cancels pending timers.
+
+[`SimulationClock`](../src/core/SimulationClock.ts) is a virtual millisecond clock shared by simulation-owned XState actors and legacy status callbacks. Timer ordering is deadline then insertion order, and chained timers start at their simulated callback time. Standalone `new Plane()` retains a host-clock default for legacy callers; the active runtime creates planes through `Simulation` with its virtual clock.
+
+`TimerTick` is an application adapter: it calls the simulation and publishes plain aircraft updates plus a compact `TIME` event. It no longer reads wall time or performs motion itself. `Dispatch` remains outside the simulation object and translates application changes into transport payloads. The existing context-based navigation adapters still mutate scenario state inside the coordinator; their pure loading/installation boundary remains Phase 5 work.
+
+The infrastructure [`Scheduler`](../src/infrastructure/timing/Scheduler.ts) samples `performance.now()` or an injected monotonic source. It coalesces pending pulses, calculates elapsed time when queued work executes, and discards old-generation pulses after reset. Before applying a command, it settles elapsed time under the previous settings; reset/rate/pause operations then rebase sampling. [`Coordinator`](../src/application/Coordinator.ts) keeps later work usable after a rejected operation.
+
+Timing policy:
+
+- Pause stops motion, virtual timers, and simulation elapsed time. Paused wall time is not replayed on resume.
+- Rate 1/2 scales elapsed durations rather than absolute timestamps; toggling rate cannot cause epoch-sized jumps.
+- Each sample accepts at most ten real seconds of catch-up; excess real seconds accumulate as observable discarded time. At rate 2 this budget permits twenty simulation seconds.
+- Movement steps are at most two simulation seconds and split at the next timer deadline. Route advancement retains one evaluation per outer scheduled tick, avoiding extra leg advancement from substeps or command-time settlement.
+- Legacy speed/altitude rounding means split intervals can differ slightly numerically from one large step. Route guidance, retargeting, and duplicated aircraft state remain known limitations for Phase 4 and later.
 
 **Units require care:** `Level` explicitly converts flight levels to feet using a factor of 100. `Plane.setNewFL()` similarly multiplies values below 500 by 100; the command parser now explicitly converts flight-level input to feet before invoking it, while `Plane.fl` and actor `FL` are used as feet in movement calculations. Climb uses feet/minute divided by 60; turns use `ROT * elapsedSeconds`, effectively degrees/second. Some comments and [`plane.md`](../src/core/fsm/plane/plane.md) describe different units; implementation and tests should be checked before relying on those notes.
 
@@ -118,6 +132,7 @@ The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../s
 | `MOUSE` input | Validated finite canvas click coordinates; no simulation mouse action is implemented |
 | `SCENARIO` output | Typed scenario replacement and state header |
 | `PLANES` output | Typed `ADD_PLANE` or `UPDATE_PLANE` with a stable aircraft ID and state header |
+| `TIME` output | Compact shared elapsed time, rate, pause state, and discarded catch-up time, with simulation identity and revision |
 | Command result | Socket.IO acknowledgment to the sender, or requester-only `RESULT` if no acknowledgment callback was supplied |
 
 Commands return `success`, `partial`, or `error`, a message, and the ordered actions already applied. Results describe application of instructions, not completion of a physical maneuver. Unknown/malformed commands, parameter ranges, missing references, and ambiguous callsign prefixes are rejected. Multiple actions apply sequentially; later failure preserves and reports earlier applied instructions. The browser displays the outcome and retains unsuccessful drafts for review. It blocks disconnected/unsynchronized submission, clears the send buffer on disconnect, and does not automatically retry commands whose acknowledgment is lost.
@@ -126,11 +141,12 @@ Simulation commands use the configured prefix, default `!`:
 
 - `!LS` / `!LOADSCENARIO`: await loading the hard-coded `ROME` scenario and broadcast its data.
 - `!P+` / `!ADDPLANE`: create a randomized test plane and broadcast its display data.
+- `!PAUSE` / `!RESUME` and `!X1` / `!X2`: control the shared simulation clock and publish timing state.
 - `!RESET`: stop aircraft actors, clear aircraft/scenario, replace parameters and timing, increment the reset generation, and synchronize all views.
 
-Aircraft action aliases remain heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), flight level (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). Basic syntax bounds are heading/radial 0–360, speed 0–999 knots, and flight level 0–999 (converted to feet). These bounds do not implement aircraft-performance or traffic safety policy; those checks belong to later plan phases. The README's larger legacy command list is not the active parser contract.
+Pure [`parseRadio`](../src/core/commands.ts) converts text into validated domain actions before application, while the application layer resolves aircraft and returns partial results. Aircraft action aliases remain heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), flight level (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). Basic syntax bounds are heading/radial 0–360, speed 0–999 knots, and flight level 0–999 (converted to feet). These bounds do not implement aircraft-performance or traffic safety policy; those checks belong to later plan phases. The README's larger legacy command list is not the active parser contract.
 
-Socket.IO rooms group `scenario` and `planes` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application serializes command work, ticks, and snapshot reads with a small promise queue, preventing snapshots during a partially assembled load and allowing later requests to continue after failure. Simulation-engine extraction and deterministic time remain Phase 3 work.
+Socket.IO rooms group `scenario` and `planes` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application coordinator serializes command work, ticks, and snapshot reads, preventing snapshots during a partially assembled load and allowing later requests to continue after failure.
 
 The browser-owned [`DisplayState`](../src/shared/display-state.ts) accepts validated messages, indexes planes by ID, rejects stale incremental updates, and replaces full snapshots. Canvas replacement clears old graphics before recreating the current scene, preserving local viewport transforms and preventing duplicate planes/runways/waypoints on repeated synchronization.
 
@@ -193,7 +209,7 @@ The server uses its existing CommonJS compiler configuration. `tsconfig-browser.
 
 The stylesheet is imported by the frontend entry, although its current source contains no rules; visible console CSS remains inline in the HTML. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
-Tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
+Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transitions, legacy callbacks, catch-up bounds, reset/disposal, and timer ordering without HTTP, navigation files, or real sleeps. Scheduler tests cover queue failures, pulse coalescing, and reset generations. Other tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
 
 ## Architectural constraints
 

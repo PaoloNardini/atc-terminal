@@ -9,19 +9,22 @@ import * as TimerTick from './usecases/TimerTick'
 import * as TestPlanes from './usecases/TestPlanes'
 
 import { Deps } from './gateways'
+import { Simulation } from './Simulation'
 
-export const initializeUseCases = (deps: Deps) => {
-
+export const initializeUseCases = (
+  deps: Deps,
+  simulation: Simulation,
+  commandPrefix = '!'
+) => {
   const dispatch = LoadDispatch.createUseCase({
-    ...deps
-  })
-  const timerTick = TimerTick.createUseCase({
     ...deps,
   })
+  const timerTick = TimerTick.createUseCase(simulation)
 
-  const handleCommand = LoadHandleCommand.createUseCase({
-    ...deps
-  })
+  const handleCommand = LoadHandleCommand.createUseCase(
+    simulation,
+    commandPrefix
+  )
   const loadScenario = LoadScenario.createUseCase({
     ...deps,
   })
@@ -35,10 +38,7 @@ export const initializeUseCases = (deps: Deps) => {
     ...deps,
   })
 
-  const testPlanes = TestPlanes.createUseCase({
-    ...deps,
-  })
-
+  const testPlanes = TestPlanes.createUseCase(simulation)
 
   return {
     dispatch,

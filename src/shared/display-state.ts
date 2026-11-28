@@ -1,4 +1,5 @@
 import type {
+  TimeMessage,
   PlaneMessage,
   PlaneSnapshot,
   ScenarioMessage,
@@ -12,10 +13,18 @@ export class DisplayState {
   generation = -1
   revision = -1
   synchronized = false
+  time: SimulationSnapshot['time'] = {
+    elapsedSeconds: 0,
+    rate: 1,
+    paused: false,
+    discardedSeconds: 0,
+  }
   scenario: ScenarioSnapshot | null = null
   planes = new Map<string, PlaneSnapshot>()
 
-  apply(message: SimulationSnapshot | ScenarioMessage | PlaneMessage): boolean {
+  apply(
+    message: SimulationSnapshot | ScenarioMessage | PlaneMessage | TimeMessage
+  ): boolean {
     if (message.type === 'SNAPSHOT') {
       if (
         message.simulationId === this.simulationId &&
@@ -36,8 +45,10 @@ export class DisplayState {
       )
         return false
       if (message.type === 'SCENARIO') this.scenario = message.scenario
-      else this.planes.set(message.plane.id, message.plane)
+      else if (message.type !== 'TIME')
+        this.planes.set(message.plane.id, message.plane)
     }
+    this.time = message.time
     this.revision = message.revision
     return true
   }

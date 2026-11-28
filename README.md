@@ -74,6 +74,11 @@ simulation. Use `!RESET` explicitly to clear aircraft, scenario, and simulation 
 for every connected browser. Command results appear beside the console; partial
 results list instructions already applied, so review state before resubmitting. Aircraft commands
 include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
+Use `!PAUSE`, `!RESUME`, `!X2`, and `!X1` to control simulation time. The shared
+clock/status line shows elapsed simulation seconds, rate, pause state, and discarded
+catch-up seconds. Delayed aircraft transitions pause and accelerate with this clock.
+Long server stalls catch up at most ten real seconds per sample; extra time is
+reported as discarded instead of causing an unbounded movement jump.
 
 # Legacy browser application
 
