@@ -152,6 +152,8 @@ stops the remainder and reports the instructions already applied.
 | `TAKEOFF`, `C TO` | Depart from the scheduled holding point on an available departure runway |
 | `HOLD FIX 180` | Hold over the fix with inbound radial 180 (basic guidance) |
 | `RAD 180 TO FIX`, `RAD 180 FROM FIX` | Intercept/follow an inbound or outbound radial |
+| `C RUNWAY [APP NAME] [VIA TRANSITION]` | Clear an executable published destination approach |
+| `GA` | Fly the assigned published missed approach, retaining the final path to MAP when early |
 | `REL` | Accept return of radio control from tower/enroute ATC |
 | `CH TWR`, `CH ATC` | Transfer radio control to tower/enroute ATC; preserve flight guidance |
 | `SQ 0042` | Assign a four-digit octal transponder code; leading zeroes are preserved |
@@ -166,11 +168,14 @@ require takeoff first. `CAI` rejects a completed or failed route needing new ins
 IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
 IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
 
-**Not implemented:** `C RUNWAY` final-approach clearance and `GA` standard missed approach.
-They return an explicit error without changing the clearance. The present guidance subset
-cannot execute complete published approaches, landing or missed-approach procedures. Use
-explicit vectors/altitudes and supported procedures; these are not automatic landing/go-around
-clearances. Squawk assignment does not yet detect duplicate codes or model emergency responses.
+Published approach commands are available for the audited ROME subset:
+`CALLSIGN C 16R APP I16RY`, optionally `VIA EXAMA`, and `CALLSIGN GA`.
+`C RUNWAY` selects a unique executable approach at the destination; ambiguity requires `APP NAME`.
+ILS includes geometric localizer/glideslope guidance; RNAV uses encoded constraints with an
+advisory final vertical profile. Early GA retains the final lateral path to MAP before the
+published missed legs. Landing is not implemented: reaching MAP automatically goes missed.
+See [approach coverage, commands and limits](docs/approaches.md). Squawk assignment does not
+yet detect duplicate codes or model emergency responses.
 
 # Legacy browser application
 

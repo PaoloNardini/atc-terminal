@@ -21,6 +21,12 @@ export class Runway {
     zoom_min: number = 0 // Min. visible zoom
     zoom_max: number = 0 // Max. visible zoom
 
+    elevationFeet?: number
+    glideAngle?: number
+    thresholdCrossingFeet?: number
+    ilsFrequency?: number
+    localizerCourse?: number
+
     // Runway status
     status?: string
     active: boolean = false

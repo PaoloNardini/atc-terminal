@@ -1,3 +1,4 @@
+import type { ApproachState } from './approach'
 import type { Plane } from '../entities/Plane'
 import { AtsRoute, Step, StepType } from '../entities/AtsRoute'
 import { Waypoint } from '../entities/Waypoint'
@@ -7,6 +8,8 @@ import { coordsFromCoarseDistance } from '../../helpers/geomath'
 import { headingDifference, normalizeHeading } from '../motion'
 
 export interface NavigationState {
+  approach?: ApproachState
+  turnDirection?: string
   mode: 'vector' | 'direct' | 'procedure' | 'radial' | 'hold'
   route?: Readonly<
     Pick<AtsRoute, 'name' | 'name2' | 'type' | 'icao' | 'runwayName'>
@@ -91,8 +94,7 @@ const supported = new Set<StepType>([
   StepType.VM,
   StepType.HM,
 ])
-export const assignProcedure = (
-  plane: Plane,
+export const prepareProcedure = (
   route: AtsRoute,
   waypoints: Readonly<Record<string, Waypoint>> = {}
 ) => {
@@ -141,6 +143,14 @@ export const assignProcedure = (
       throw new Error('Holding leg requires a positive leg distance')
     return step
   })
+  return steps
+}
+export const assignProcedure = (
+  plane: Plane,
+  route: AtsRoute,
+  waypoints: Readonly<Record<string, Waypoint>> = {}
+) => {
+  const steps = prepareProcedure(route, waypoints)
   const metadata = {
     name: route.name,
     name2: route.name2,
@@ -160,6 +170,14 @@ export const planeAdvance2NextStep = (plane: Plane) => {
   if (nav.mode !== 'procedure' || nav.completed || nav.issue) return
   // Only completion unlocks the next leg; timer ticks alone never skip legs.
   if (nav.index >= 0 && !nav.reached) return
+  if (
+    nav.approach &&
+    nav.approach.phase !== 'missed' &&
+    nav.index === nav.approach.mapIndex
+  ) {
+    nav.completed = true
+    return
+  }
   nav.index++
   nav.reached = false
   nav.target = undefined
@@ -169,6 +187,42 @@ export const planeAdvance2NextStep = (plane: Plane) => {
     return
   }
   const step = nav.steps[nav.index]
+  if (nav.approach) {
+    nav.turnDirection = step.turn_direction
+    const missed = nav.approach.phase === 'missed'
+    const bridge = missed && nav.index < nav.approach.missedStartIndex
+    if (
+      !bridge &&
+      !nav.approach.verticalOverride &&
+      !(
+        nav.approach.kind === 'ILS' &&
+        !missed &&
+        nav.index >= nav.approach.fafIndex
+      )
+    ) {
+      const a = step.altitude_1,
+        b = step.altitude_2
+      if (a !== undefined && step.altitude_constraint) {
+        let altitude =
+          step.altitude_constraint === 3
+            ? Math.min(plane.fl, a)
+            : step.altitude_constraint === 4 && b !== undefined
+              ? Math.max(Math.min(a, b), Math.min(Math.max(a, b), plane.fl))
+              : a
+        if (missed) altitude = Math.max(plane.fl, altitude)
+        plane.setTargetAltitudeFeet(altitude)
+      }
+    }
+    if (!bridge && step.speed_constraint && step.speed_1) {
+      const target =
+        step.speed_constraint === 2
+          ? Math.max(plane.speed_target, step.speed_1)
+          : step.speed_constraint === 3
+            ? Math.min(plane.speed_target, step.speed_1)
+            : step.speed_1
+      plane.setSpeedKts(target)
+    }
+  }
   const latitude = step.coordinate?.latitude
   const longitude = step.coordinate?.longitude
   switch (step.type) {
@@ -206,7 +260,11 @@ export const planeAdvance2NextStep = (plane: Plane) => {
         return
       }
       plane.turnToHeading(step.heading!, step.turn_direction)
-      plane.setTargetAltitudeFeet(step.altitude_1!)
+      plane.setTargetAltitudeFeet(
+        nav.approach?.phase === 'missed'
+          ? Math.max(plane.fl, step.altitude_1!)
+          : step.altitude_1!
+      )
       break
     case StepType.VM:
       if (!Number.isFinite(step.heading)) {
@@ -262,6 +320,12 @@ export const planeInterceptRadial = (
   }
   updateGuidance(plane)
 }
+const steer = (plane: Plane, heading: number) => {
+  const nav = plane.navigation
+  if (Math.abs(headingDifference(plane.heading, heading)) < 5)
+    nav.turnDirection = undefined
+  plane.turnToHeading(heading, nav.turnDirection)
+}
 const guideRadial = (plane: Plane) => {
   const intercept = plane.navigation.intercept
   if (!intercept.navaid) return
@@ -296,7 +360,7 @@ const guideRadial = (plane: Plane) => {
     intercept.radial,
     interceptDistance
   )
-  plane.turnToHeading(origin.bearingTo(target), undefined)
+  steer(plane, origin.bearingTo(target))
 }
 const configureHold = (
   plane: Plane,
@@ -361,6 +425,30 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
       step?.type !== StepType.CF ||
       Math.abs(headingDifference(plane.heading, step.heading!)) < 5
     if (
+      nav.reached &&
+      nav.approach &&
+      nav.approach.phase !== 'missed' &&
+      !nav.approach.verticalOverride &&
+      step?.altitude_constraint &&
+      step.altitude_1 !== undefined
+    ) {
+      const a = step.altitude_1,
+        b = step.altitude_2 ?? a
+      const valid =
+        step.altitude_constraint === 1
+          ? Math.abs(plane.fl - a) <= 100
+          : step.altitude_constraint === 2
+            ? plane.fl >= a - 100
+            : step.altitude_constraint === 3
+              ? plane.fl <= a + 100
+              : plane.fl >= Math.min(a, b) - 100 &&
+                plane.fl <= Math.max(a, b) + 100
+      if (!valid) {
+        nav.issue = `Altitude constraint missed at ${step.identifier}`
+        nav.reached = false
+      }
+    }
+    if (
       nav.mode === 'direct' ||
       (nav.mode === 'radial' && nav.intercept.inbound)
     ) {
@@ -381,9 +469,11 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
   if (nav.mode === 'procedure') {
     const step = nav.steps[nav.index]
     if (step?.type === StepType.CA || step?.type === StepType.VA)
-      nav.reached = Math.abs(plane.fl - step.altitude_1!) < 1e-6
+      nav.reached =
+        nav.approach?.phase === 'missed'
+          ? plane.fl >= step.altitude_1!
+          : Math.abs(plane.fl - step.altitude_1!) < 1e-6
   }
   const target = targetPoint(plane)
-  if (target && !nav.reached)
-    plane.turnToHeading(plane.getLatLon().bearingTo(target), undefined)
+  if (target && !nav.reached) steer(plane, plane.getLatLon().bearingTo(target))
 }

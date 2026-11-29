@@ -1,3 +1,4 @@
+import { clearApproach, goAround } from './navigation/approach'
 import {
   flightOptions,
   makeFlight,
@@ -114,6 +115,7 @@ export class Simulation {
       if (!fix) throw new Error(`Waypoint ${name} not found`)
       return fix
     }
+    const previousApproach = plane.navigation.approach
     const holding = plane.actor
       .getSnapshot()
       .matches({ FlightPhase: 'ScheduledHold' })
@@ -157,13 +159,11 @@ export class Simulation {
         // CAI acknowledges the current clearance without resetting route progress or targets.
         break
       case 'approach':
-        throw Error(
-          'Runway approach clearance is unavailable: final-approach and landing guidance are not implemented; use vectors or a supported PROC clearance'
-        )
+        clearApproach(plane, this.context.scenario, action)
+        break
       case 'goaround':
-        throw Error(
-          'Standard go-around is unavailable: published missed-approach execution is not implemented; issue explicit heading and altitude instructions'
-        )
+        goAround(plane)
+        break
       case 'takeoff': {
         if (!holding || !plane.runway?.takeoff)
           throw Error(
@@ -188,6 +188,15 @@ export class Simulation {
         break
       case 'altitude':
         plane.setTargetAltitudeFeet(number(action.feet, 99900))
+        if (
+          plane.navigation.approach &&
+          plane.navigation.approach.phase !== 'missed'
+        ) {
+          plane.navigation.approach.verticalOverride = true
+          plane.navigation.approach.verticalCaptured = false
+          plane.navigation.approach.reason =
+            'ATC altitude overrides approach vertical guidance'
+        }
         break
       case 'direct':
         plane.goToFix(waypoint(action.waypoint))
@@ -202,7 +211,12 @@ export class Simulation {
               ? `Procedure ${action.name} is ambiguous`
               : `Procedure ${action.name} not found`
           )
-        plane.followProcedure(routes[0], this.context.scenario.waypoints)
+        if (routes[0].type === 'FINAL')
+          clearApproach(plane, this.context.scenario, {
+            runway: routes[0].runwayName!,
+            procedure: routes[0].name,
+          })
+        else plane.followProcedure(routes[0], this.context.scenario.waypoints)
         break
       }
       case 'radial': {
@@ -218,6 +232,14 @@ export class Simulation {
       }
       default:
         throw new Error('Unsupported aircraft instruction')
+    }
+    if (previousApproach && !plane.navigation.approach) {
+      if (
+        previousApproach.verticalCaptured &&
+        !previousApproach.verticalOverride
+      )
+        plane.setTargetAltitudeFeet(plane.fl)
+      plane.actor.send({ type: 'Approach Cancelled' })
     }
     return plane
   }

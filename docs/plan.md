@@ -616,7 +616,17 @@ of the current clearance (`CAI`). Included shared snapshots/reconnect state, rad
 indicators, command suggestions, readbacks and command validation. Existing automatic
 scheduled handoff remains unchanged. Handoff does not simulate another controller's decisions.
 
-Final-approach runway clearance (`C RUNWAY`) and standard go-around (`GA`) explicitly reject
-without changing guidance until complete approach/landing and published missed-approach
-execution are implemented. Full release coordination, transponder allocation/conflict checks
+A subsequent published-approach increment implements `C RUNWAY` and `GA` for the audited
+ROME subset; see [approach implementation](approaches.md). Landing, minima and full leg coverage
+remain pending. Full release coordination, transponder allocation/conflict checks
 and emergency-code behavior remain later pilot/safety work. See README's active command table.
+
+### Published approach increment
+
+Delivered eight executable historical ROME ILS/RNAV finals with compatible transitions,
+explicit approach selection, localizer/glideslope or advisory RNAV vertical guidance,
+encoded constraints, early-GA MAP bridging and published missed routes. Shared capture state,
+readbacks, strip/radar indications and command suggestions are included. Atomic rejection
+covers incomplete procedures and ambiguous choices. This does not complete the navigation,
+landing, pilot or safety phases: touchdown, decision minima, additional leg kinds, certified
+VNAV/RNP behavior and current-chart reconciliation remain outstanding. See approaches.md.

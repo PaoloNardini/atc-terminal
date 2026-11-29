@@ -69,7 +69,16 @@ export class PlaneGraphic {
     const altitude = Math.floor(plane.fl / 100),
       target = Math.floor(plane.fl_cleared / 100)
     const level = `${altitude}${target !== altitude && plane.climb !== 0 ? `${plane.climb > 0 ? '↑' : '↓'}${target}` : ''}`
-    this.label.text = `${plane.completeCallsign.padEnd(7)}${plane.aircraft.padStart(6)}\n${level.padEnd(7)}${String(Math.floor(plane.speed)).padStart(4)}${String(Math.floor(plane.heading)).padStart(4)}\n${[plane.squack ? `SQ ${plane.squack}` : '', plane.identifying ? 'IDENT' : '', plane.control && plane.control !== 'local' ? plane.control.toUpperCase() : ''].filter(Boolean).join(' ')}`
+    this.label.text = `${plane.completeCallsign.padEnd(7)}${plane.aircraft.padStart(6)}\n${level.padEnd(7)}${String(Math.floor(plane.speed)).padStart(4)}${String(Math.floor(plane.heading)).padStart(4)}\n${[
+      plane.squack ? `SQ ${plane.squack}` : '',
+      plane.identifying ? 'IDENT' : '',
+      plane.approach ? `${plane.approach.kind} ${plane.approach.phase}` : '',
+      plane.control && plane.control !== 'local'
+        ? plane.control.toUpperCase()
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ')}`
     // Match the legacy aircraft box/text scale at zoom=1; all map objects scale together.
     this.label.scale.set(1.4)
   }

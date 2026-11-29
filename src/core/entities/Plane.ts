@@ -1,3 +1,4 @@
+import { updateApproach, approachAltitude } from '../navigation/approach'
 import type { ScheduledFlight } from '../../shared/protocol'
 import { randomUUID } from 'crypto'
 import { createActor, type ActorOptions, type ActorRefFrom } from 'xstate'
@@ -351,12 +352,16 @@ export const planeMove = (plane: Plane, elapsedSeconds: number): void => {
     return
   planeAdvance2NextStep(plane)
   updateGuidance(plane)
+  updateApproach(plane)
   const previous = plane.getLatLon()
+  const motion = integrateMotion(plane.motion, elapsedSeconds)
+  motion.FL = approachAltitude(plane, motion, elapsedSeconds)
   plane.actor.send({
     type: 'Update Motion',
-    ...integrateMotion(plane.motion, elapsedSeconds),
+    ...motion,
   })
   updateGuidance(plane, previous)
   planeAdvance2NextStep(plane)
   updateGuidance(plane)
+  updateApproach(plane)
 }

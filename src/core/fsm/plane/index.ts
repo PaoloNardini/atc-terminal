@@ -20,6 +20,7 @@ export interface AirplaneContext {
     | 'Final'
     | 'Landing'
     | 'Landed'
+    | 'Missed'
   readonly V2: number
   readonly MAS: number
   readonly isDeparting: boolean
@@ -55,6 +56,10 @@ export type AirplaneEvents =
   | { type: 'Reached target FL' }
   | { type: 'Reached target HDG' }
   | { type: 'Reached target KTS' }
+  | { type: 'Approach Cancelled' }
+  | { type: 'Approach Cleared' }
+  | { type: 'Approach Final' }
+  | { type: 'Go Around' }
   | { type: 'Schedule Departure' }
   | { type: 'Schedule Arrival' }
   | { type: 'Clear to Taxi' }
@@ -181,6 +186,7 @@ export const machine = setup({
     setPhaseSID: assign({ PHASE: 'SID' }),
     setPhaseCruise: assign({ PHASE: 'Cruise' }),
     setPhaseSTAR: assign({ PHASE: 'STAR' }),
+    setPhaseMissed: assign({ PHASE: 'Missed' }),
     setPhaseApp: assign({ PHASE: 'App' }),
     setPhaseFinal: assign({ PHASE: 'Final' }),
     setPhaseLanding: assign({ PHASE: 'Landing' }),
@@ -433,8 +439,13 @@ export const machine = setup({
       on: {
         'Schedule Departure': { target: '.ScheduledHold' },
         'Schedule Arrival': { target: '.STAR' },
+        'Approach Cancelled': { target: '.STAR' },
+        'Approach Cleared': { target: '.App' },
+        'Approach Final': { target: '.Final' },
+        'Go Around': { target: '.Missed' },
       },
       states: {
+        Missed: { entry: 'setPhaseMissed' },
         ScheduledHold: {
           entry: 'setPhaseHold',
           on: {

@@ -133,6 +133,33 @@ export const RoutePreviewLeg = t.intersection([
     inbound: t.boolean,
   }),
 ])
+export const ApproachSnapshot = t.type({
+  airport: t.string,
+  runway: t.string,
+  procedure: t.string,
+  kind: t.keyof({ ILS: null, RNAV: null }),
+  phase: t.keyof({
+    transition: null,
+    intercept: null,
+    localizer: null,
+    final: null,
+    missed: null,
+  }),
+  lateralCaptured: t.boolean,
+  verticalCaptured: t.boolean,
+  verticalMode: t.keyof({ glideslope: null, advisory: null }),
+})
+export const ApproachOption = t.intersection([
+  t.type({
+    airport: t.string,
+    runway: t.string,
+    name: t.string,
+    kind: t.keyof({ ILS: null, RNAV: null }),
+    available: t.boolean,
+    transitions: t.array(t.string),
+  }),
+  t.partial({ issue: t.string }),
+])
 export const PlaneSnapshot = t.intersection([
   t.type({
     id: t.string,
@@ -166,6 +193,10 @@ export const PlaneSnapshot = t.intersection([
     runway: t.string,
     phase: t.string,
     ground: t.boolean,
+    approach: t.intersection([
+      ApproachSnapshot,
+      t.partial({ transition: t.string, reason: t.string }),
+    ]),
     navigation: t.intersection([
       t.type({ mode: t.string, legIndex: finite, completed: t.boolean }),
       t.partial({
@@ -187,6 +218,11 @@ export const RunwaySnapshot = t.intersection([
     coordinate1: CoordinateSnapshot,
     coordinate2: CoordinateSnapshot,
     heading: t.type({ degrees: finite }),
+    elevationFeet: finite,
+    glideAngle: finite,
+    thresholdCrossingFeet: finite,
+    ilsFrequency: finite,
+    localizerCourse: finite,
     strip_length: finite,
     strip_width: finite,
     status: t.string,
@@ -234,23 +270,26 @@ export const WeatherReport = t.type({
   metar: t.string,
 })
 export type WeatherReport = t.TypeOf<typeof WeatherReport>
-export const ScenarioSnapshot = t.type({
-  name: t.string,
-  latitudeCenter: finite,
-  longitudeCenter: finite,
-  airports: t.array(
-    t.partial({
-      name: t.string,
-      icao: t.string,
-      coordinate: CoordinateSnapshot,
-    })
-  ),
-  runways: t.array(RunwaySnapshot),
-  waypoints: t.record(t.string, WaypointSnapshot),
-  atsRoutes: t.array(RouteSnapshot),
-  procedures: t.array(RouteSnapshot),
-  weather: t.array(WeatherReport),
-})
+export const ScenarioSnapshot = t.intersection([
+  t.type({
+    name: t.string,
+    latitudeCenter: finite,
+    longitudeCenter: finite,
+    airports: t.array(
+      t.partial({
+        name: t.string,
+        icao: t.string,
+        coordinate: CoordinateSnapshot,
+      })
+    ),
+    runways: t.array(RunwaySnapshot),
+    waypoints: t.record(t.string, WaypointSnapshot),
+    atsRoutes: t.array(RouteSnapshot),
+    procedures: t.array(RouteSnapshot),
+    weather: t.array(WeatherReport),
+  }),
+  t.partial({ approaches: t.array(ApproachOption) }),
+])
 export type ScenarioSnapshot = t.TypeOf<typeof ScenarioSnapshot>
 export const StateHeader = t.type({
   simulationId: t.string,

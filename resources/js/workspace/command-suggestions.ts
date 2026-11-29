@@ -106,6 +106,44 @@ export const commandSuggestions = (
         100
       )
   } else {
+    if (
+      plane.approach &&
+      plane.approach.phase !== 'missed' &&
+      ['localizer', 'final'].includes(plane.approach.phase)
+    )
+      add(
+        'GA',
+        'Go around',
+        'Fly the remaining final lateral path to MAP, then the assigned published missed approach.',
+        110
+      )
+    for (const approach of scenario?.approaches ?? []) {
+      if (!approach.available || approach.airport !== plane.destination)
+        continue
+      if (
+        !scenario?.runways.some(
+          (runway) =>
+            runway.icao === approach.airport &&
+            runway.name === approach.runway &&
+            runway.landing
+        )
+      )
+        continue
+      add(
+        `C ${approach.runway} APP ${approach.name}`,
+        `${approach.kind} ${approach.name} RWY ${approach.runway}`,
+        'Published final entry; review entry altitude, geometry and traffic. Type VIA TRANSITION to select a published transition.',
+        35
+      )
+      if (partial.includes(' VIA'))
+        for (const transition of approach.transitions)
+          add(
+            `C ${approach.runway} APP ${approach.name} VIA ${transition}`,
+            `${transition} transition`,
+            'Published executable approach transition.',
+            40
+          )
+    }
     const nav = plane.navigation
     const filed = scenario?.atsRoutes.find(
       (route) =>

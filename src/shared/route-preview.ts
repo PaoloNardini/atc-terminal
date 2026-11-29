@@ -59,9 +59,11 @@ export const resolveRoutePreview = (
           ? (plane.procedure ?? 'Procedure')
           : (plane.navigation?.mode ?? 'No assigned route'),
       legs: plane.navigation?.previewLegs ?? [],
-      airport: plane.schedule?.airport,
+      airport: plane.approach?.airport ?? plane.schedule?.airport,
       runway: plane.runway,
-      mode: plane.navigation?.mode ?? 'unassigned',
+      mode: plane.approach
+        ? `${plane.approach.kind} ${plane.approach.phase} · ${plane.approach.verticalMode}${plane.approach.reason ? ` · ${plane.approach.reason}` : ''}`
+        : (plane.navigation?.mode ?? 'unassigned'),
       segments: plane.navigation?.previewSegments ?? [],
     }
   if (target.planeId || !flight || flight.status !== 'scheduled') return

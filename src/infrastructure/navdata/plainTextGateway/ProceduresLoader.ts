@@ -190,5 +190,11 @@ export const parseProcedures = (
     if (route.type === RouteType.FINAL) step.change_flight_status = STATUS_FINAL
     route.addLeg(step)
   }
+  for (const procedure of routes) {
+    if (procedure.type !== RouteType.FINAL) continue
+    const map = procedure.mapFixPos
+    if (map && Number.isInteger(map) && map > 0 && map <= procedure.legs.length)
+      procedure.mapFixName = procedure.legs[map - 1].identifier
+  }
   return routes
 }

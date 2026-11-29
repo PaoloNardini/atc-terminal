@@ -108,7 +108,7 @@ it('supports C fix / C TO aliases but rejects unavailable approach and go-around
     ] as const) {
       expect(() =>
         simulation.applyCommand({ planeId: plane.id, action })
-      ).toThrow('not implemented')
+      ).toThrow(/destination|active final/)
       expect(plane.navigation).toBe(nav)
     }
     plane.setCurrentAltitudeFeet(0)

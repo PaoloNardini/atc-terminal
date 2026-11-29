@@ -11,6 +11,7 @@ docs/*
 !docs/plan.md
 !docs/schedule.md
 !docs/improve1.md
+!docs/approaches.md
 !docs/validation/
 !docs/validation/**
 master/

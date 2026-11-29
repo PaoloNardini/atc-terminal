@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-29T16:25:41.722Z",
+  "checks": [
+    "ILS clearance selection and pilot readback",
+    "published final preview and glideslope capture",
+    "GA activates assigned missed approach",
+    "reconnect preserves approach state",
+    "ambiguous runway approach rejected atomically",
+    "explicit RNAV selection and advisory vertical guidance"
+  ],
+  "errors": []
+}

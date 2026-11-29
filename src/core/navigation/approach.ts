@@ -1,0 +1,388 @@
+import { AtsRoute, RouteType, Step, StepType } from '../entities/AtsRoute'
+import type { Plane } from '../entities/Plane'
+import type { Scenario } from '../entities/Scenario'
+import type { Runway } from '../entities/Runway'
+import { LatLon } from '../../helpers/latlon'
+import { headingDifference } from '../motion'
+import { assignProcedure, prepareProcedure } from './guidance'
+
+export interface ApproachState {
+  airport: string
+  runway: string
+  procedure: string
+  transition?: string
+  kind: 'ILS' | 'RNAV'
+  phase: 'transition' | 'intercept' | 'localizer' | 'final' | 'missed'
+  fafIndex: number
+  mapIndex: number
+  missedStartIndex: number
+  lateralCaptured: boolean
+  verticalCaptured: boolean
+  verticalMode: 'glideslope' | 'advisory'
+  reason?: string
+  verticalOverride?: boolean
+  threshold: { latitude: number; longitude: number; altitude: number }
+  finalStart: { latitude: number; longitude: number; altitude: number }
+  glideAngle: number
+  missedSteps: Step[]
+}
+const point = (step: Step) => {
+  if (!step.coordinate)
+    throw Error(`Missing approach geometry: ${step.identifier}`)
+  return new LatLon(
+    step.coordinate.getLatitude(),
+    step.coordinate.getLongitude()
+  )
+}
+const supportedFinal = (
+  scenario: Scenario,
+  route: AtsRoute,
+  runway: Runway
+) => {
+  if (!['I', 'G'].includes(route.type_number ?? ''))
+    throw Error('Only ILS/RNAV approaches are supported')
+  const map = (route.mapFixPos ?? 0) - 1
+  if (!Number.isInteger(map) || map < 1 || map >= route.legs.length - 1)
+    throw Error('Missing final/missed boundary')
+  prepareProcedure(route, scenario.waypoints) // Validate both final AND missed before accepting clearance.
+  if (
+    route.legs
+      .slice(0, map + 1)
+      .some(
+        (leg) =>
+          ![StepType.IF, StepType.TF, StepType.CF, StepType.DF].includes(
+            leg.type!
+          )
+      )
+  )
+    throw Error('Unsupported final geometry')
+  const faf = route.legs.findIndex(
+    (leg, index) =>
+      index < map && leg.sourceFields?.[leg.sourceFields.length - 2] === '2'
+  )
+  if (faf < 0 || route.legs[faf].altitude_1 === undefined)
+    throw Error('Missing FAF/altitude')
+  const end = point(route.legs[map]),
+    start = point(route.legs[faf])
+  if (
+    !runway.coordinate1 ||
+    end.distanceTo(
+      new LatLon(
+        runway.coordinate1.getLatitude(),
+        runway.coordinate1.getLongitude()
+      )
+    ) > 185.2
+  )
+    throw Error('MAP is not a supported runway-threshold final')
+  if (start.distanceTo(end) < 1852) throw Error('Final segment too short')
+  if (
+    runway.elevationFeet === undefined ||
+    runway.thresholdCrossingFeet === undefined ||
+    !runway.glideAngle ||
+    runway.glideAngle < 2 ||
+    runway.glideAngle > 4
+  )
+    throw Error('Missing/invalid runway vertical data')
+  const thresholdAltitude = runway.elevationFeet + runway.thresholdCrossingFeet
+  if (Math.abs((route.legs[map].altitude_1 ?? -1000) - thresholdAltitude) > 30)
+    throw Error('Threshold crossing data disagree')
+  if (
+    route.type_number === 'I' &&
+    (!runway.ilsFrequency || runway.localizerCourse === undefined)
+  )
+    throw Error('Runway has no ILS data')
+  return { faf, map, start, end, thresholdAltitude }
+}
+export const approachAvailability = (scenario: Scenario) =>
+  scenario.atsRoutes
+    .filter(
+      (route) =>
+        route.type === RouteType.FINAL &&
+        ['I', 'G'].includes(route.type_number ?? '')
+    )
+    .map((route) => {
+      const runway = scenario.runways.find(
+        (r) => r.icao === route.icao && r.name === route.runwayName
+      )
+      let issue: string | undefined
+      try {
+        if (!runway) throw Error('Runway missing')
+        supportedFinal(scenario, route, runway)
+      } catch (error) {
+        issue = error instanceof Error ? error.message : String(error)
+      }
+      const transitions = scenario.atsRoutes
+        .filter(
+          (r) =>
+            r.type === RouteType.APPTR &&
+            r.icao === route.icao &&
+            r.name === route.name &&
+            r.runwayName === route.runwayName
+        )
+        .flatMap((r) => {
+          try {
+            prepareProcedure(r, scenario.waypoints)
+            return [r.type_number!]
+          } catch {
+            return []
+          }
+        })
+      return {
+        airport: route.icao!,
+        runway: route.runwayName!,
+        name: route.name,
+        kind: route.type_number === 'I' ? ('ILS' as const) : ('RNAV' as const),
+        available: !issue,
+        issue,
+        transitions,
+      }
+    })
+
+export const clearApproach = (
+  plane: Plane,
+  scenario: Scenario,
+  request: { runway: string; procedure?: string; transition?: string }
+) => {
+  if (plane.motion.GROUND || plane.fl <= 0 || plane.speed <= 0)
+    throw Error('Approach requires an airborne aircraft')
+  const airport = plane.airp_dest
+  if (!airport)
+    throw Error('Aircraft destination is required for approach clearance')
+  const runway = scenario.runways.find(
+    (r) => r.icao === airport && r.name === request.runway
+  )
+  if (!runway?.landing)
+    throw Error('Destination runway is not available for arrivals')
+  const options = approachAvailability(scenario).filter(
+    (o) =>
+      o.airport === airport &&
+      o.runway === request.runway &&
+      o.available &&
+      (!request.procedure || o.name === request.procedure)
+  )
+  if (options.length !== 1)
+    throw Error(
+      options.length
+        ? `Select approach with C ${request.runway} APP ${options.map((o) => o.name).join(' / ')}`
+        : 'No executable published approach for this runway/procedure'
+    )
+  const selected = options[0]
+  const final = scenario.atsRoutes.find(
+    (r) =>
+      r.type === RouteType.FINAL &&
+      r.icao === airport &&
+      r.name === selected.name &&
+      r.runwayName === request.runway
+  )!
+  const geometry = supportedFinal(scenario, final, runway)
+  let transition: AtsRoute | undefined
+  if (request.transition) {
+    const matches = scenario.atsRoutes.filter(
+      (r) =>
+        r.type === RouteType.APPTR &&
+        r.icao === airport &&
+        r.name === selected.name &&
+        r.runwayName === request.runway &&
+        r.type_number === request.transition
+    )
+    if (matches.length !== 1)
+      throw Error('Unknown or ambiguous approach transition')
+    transition = matches[0]
+    prepareProcedure(transition, scenario.waypoints)
+  }
+  const prefix = transition ? [...transition.legs] : []
+  // Remove the duplicated common fix, retaining the FINAL copy's constraints.
+  if (prefix[prefix.length - 1]?.identifier === final.legs[0].identifier)
+    prefix.pop()
+  const route = Object.assign(new AtsRoute(), final, {
+    legs: [...prefix, ...final.legs.slice(0, geometry.map + 1)],
+  })
+  const steps = prepareProcedure(route, scenario.waypoints)
+  const entry = point(steps[0]),
+    entryAltitude = steps[0].altitude_1
+  if (
+    entryAltitude !== undefined &&
+    entryAltitude < plane.fl &&
+    ((plane.getLatLon().distanceTo(entry) / Math.max(plane.speed, 1) / 1852) *
+      3600 *
+      2000) /
+      60 +
+      150 <
+      plane.fl - entryAltitude
+  )
+    throw Error(
+      'Too high to reach the approach entry altitude; issue vectors/descent first'
+    )
+  assignProcedure(plane, route, scenario.waypoints)
+  plane.runway = runway
+  plane.navigation.approach = {
+    airport,
+    runway: request.runway,
+    procedure: final.name,
+    transition: request.transition,
+    kind: selected.kind,
+    phase: prefix.length ? 'transition' : 'intercept',
+    fafIndex: prefix.length + geometry.faf,
+    mapIndex: prefix.length + geometry.map,
+    missedStartIndex: 0,
+    lateralCaptured: false,
+    verticalCaptured: false,
+    verticalMode: selected.kind === 'ILS' ? 'glideslope' : 'advisory',
+    threshold: {
+      latitude: geometry.end.lat,
+      longitude: geometry.end.lon,
+      altitude: geometry.thresholdAltitude,
+    },
+    finalStart: {
+      latitude: geometry.start.lat,
+      longitude: geometry.start.lon,
+      altitude: final.legs[geometry.faf].altitude_1!,
+    },
+    glideAngle: runway.glideAngle!,
+    missedSteps: prepareProcedure(
+      Object.assign(new AtsRoute(), final, {
+        legs: final.legs.slice(geometry.map + 1),
+      }),
+      scenario.waypoints
+    ),
+  }
+  plane.actor.send({ type: 'Approach Cleared' })
+}
+
+/** Early GA keeps the remaining final lateral path to MAP before any published missed turn. */
+export const goAround = (plane: Plane, reason = 'ATC go-around') => {
+  const nav = plane.navigation,
+    app = nav.approach
+  if (!app || app.phase === 'missed' || nav.index < app.fafIndex)
+    throw Error(
+      'Go-around requires an active final approach; use vectors to cancel a transition'
+    )
+  const bridge = nav.completed
+    ? []
+    : nav.steps.slice(Math.max(0, nav.index), app.mapIndex + 1).map((source) =>
+        Object.assign(new Step(), source, {
+          altitude_constraint: 0,
+          speed_constraint: 0,
+        })
+      )
+  const route = Object.assign(new AtsRoute(), nav.route, {
+    legs: [...bridge, ...app.missedSteps],
+  })
+  const firstAltitude = app.missedSteps.find(
+    (leg) => leg.altitude_1 && leg.altitude_constraint
+  )?.altitude_1
+  if (firstAltitude === undefined)
+    throw Error('Missed approach has no climb altitude')
+  assignProcedure(plane, route)
+  plane.navigation.approach = {
+    ...app,
+    phase: 'missed',
+    verticalOverride: false,
+    reason,
+    lateralCaptured: false,
+    verticalCaptured: false,
+    mapIndex: bridge.length - 1,
+    missedStartIndex: bridge.length,
+  }
+  plane.setTargetAltitudeFeet(Math.max(plane.fl, firstAltitude))
+  plane.actor.send({ type: 'Go Around' })
+}
+
+export const updateApproach = (plane: Plane) => {
+  const nav = plane.navigation,
+    app = nav.approach
+  if (!app) return
+  if (app.phase === 'missed') {
+    if (nav.completed)
+      app.reason =
+        'Published missed approach complete; further instructions required'
+    return
+  }
+  if (!plane.runway?.landing && nav.index >= app.fafIndex) {
+    goAround(plane, 'Arrival runway closed')
+    return
+  }
+  if (nav.issue) {
+    app.reason = nav.issue
+    if (nav.index >= app.fafIndex) goAround(plane, nav.issue)
+    return
+  }
+  if (nav.completed) {
+    goAround(plane, 'MAP reached; landing is not cleared/modelled')
+    return
+  }
+  if (nav.index < app.fafIndex) return
+  const start = new LatLon(app.finalStart.latitude, app.finalStart.longitude),
+    end = new LatLon(app.threshold.latitude, app.threshold.longitude)
+  const cross = Math.abs(plane.getLatLon().crossTrackDistanceTo(start, end))
+  const heading = start.bearingTo(end)
+  app.lateralCaptured =
+    cross < 185.2 && Math.abs(headingDifference(plane.heading, heading)) < 5
+  const pathAltitude = altitudeOnPath(plane, plane.latitude, plane.longitude)
+  if (app.lateralCaptured) {
+    app.phase = app.kind === 'ILS' ? 'localizer' : 'intercept'
+    if (
+      !app.verticalOverride &&
+      plane.fl <= pathAltitude + 60 &&
+      plane.fl >= pathAltitude - 80
+    )
+      app.verticalCaptured = true
+    if (app.verticalCaptured) {
+      app.phase = 'final'
+      if (plane.motion.PHASE !== 'Final')
+        plane.actor.send({ type: 'Approach Final' })
+    }
+  } else if (app.verticalCaptured) {
+    app.verticalCaptured = false
+    app.phase = 'intercept'
+    app.reason = 'Final course lost; vertical capture suspended'
+    plane.setTargetAltitudeFeet(plane.fl)
+  }
+}
+const altitudeOnPath = (plane: Plane, latitude: number, longitude: number) => {
+  const app = plane.navigation.approach!
+  const start = new LatLon(app.finalStart.latitude, app.finalStart.longitude),
+    end = new LatLon(app.threshold.latitude, app.threshold.longitude)
+  const here = new LatLon(latitude, longitude)
+  const remaining = Math.max(
+    0,
+    start.distanceTo(end) - here.alongTrackDistanceTo(start, end)
+  )
+  if (app.kind === 'ILS')
+    return (
+      app.threshold.altitude +
+      (remaining * Math.tan((app.glideAngle * Math.PI) / 180)) / 0.3048
+    )
+  return (
+    app.threshold.altitude +
+    Math.min(1, remaining / start.distanceTo(end)) *
+      (app.finalStart.altitude - app.threshold.altitude)
+  )
+}
+export const approachAltitude = (
+  plane: Plane,
+  motion: { latitude: number; longitude: number; FL: number },
+  seconds: number
+) => {
+  const app = plane.navigation.approach
+  if (
+    !app ||
+    app.phase === 'missed' ||
+    app.verticalOverride ||
+    !app.verticalCaptured ||
+    !app.lateralCaptured
+  )
+    return motion.FL
+  const target = altitudeOnPath(plane, motion.latitude, motion.longitude)
+  const delta = Math.max(
+    (-2000 * seconds) / 60,
+    Math.min((2000 * seconds) / 60, target - plane.fl)
+  )
+  const altitude = Math.max(app.threshold.altitude, plane.fl + delta)
+  plane.actor.send({
+    type: delta > 0 ? 'Climb' : 'Descent',
+    ROC: seconds ? (delta * 60) / seconds : 0,
+    TARGET_FL: app.threshold.altitude,
+  })
+  return altitude
+}

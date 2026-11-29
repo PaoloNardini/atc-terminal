@@ -23,6 +23,11 @@ export const parseAirport = (text: string, icao: string): Airport => {
         strip_length: numeric(w[3]),
         strip_width: numeric(w[4]),
         coordinate1: coordinates(w[8], w[9]),
+        elevationFeet: w.length > 10 ? numeric(w[10]) : undefined,
+        glideAngle: w.length > 11 ? numeric(w[11]) : undefined,
+        thresholdCrossingFeet: w.length > 12 ? numeric(w[12]) : undefined,
+        ilsFrequency: w[5] === '1' ? numeric(w[6]) : undefined,
+        localizerCourse: w[5] === '1' ? numeric(w[7]) : undefined,
       })
       if (airport.runways?.some((r) => r.name === runway.name))
         throw new Error(`Duplicate runway ${icao}/${runway.name}`)

@@ -422,7 +422,12 @@ windows. Radar/strips display the state and pilot readbacks acknowledge applied 
 `CAI` leaves route progress and motion targets intact and rejects exhausted/failed routes.
 Administrative commands remain usable at scheduled holding points.
 
-`C RUNWAY` and `GA` are recognized but return explicit unsupported-operation errors without
-changing the current clearance. Complete approach/landing and published missed-approach
-execution remain outside the supported navigation subset. No fabricated final or missed
-approach is acknowledged as executed.
+Published approach support now routes `C RUNWAY [APP NAME] [VIA TRANSITION]` and FINAL
+`PROC` clearances through `navigation/approach.ts`. It validates the complete final/missed
+pair before assignment, separates the encoded MAP boundary, and installs approach state on
+navigation. The existing leg engine applies approach restrictions and turn directions;
+ILS/advisory RNAV vertical guidance augments deterministic motion. `GA` preserves the lateral
+bridge to MAP before missed legs. Captured vertical guidance yields to explicit ATC altitude
+or lateral overrides. Approach catalog/capture state is serialized for suggestions, overlays,
+strips and reconnects. New FSM events expose App, Final and Missed phases. No landing clearance
+or touchdown is inferred; MAP triggers missed approach. See [coverage and limitations](approaches.md).

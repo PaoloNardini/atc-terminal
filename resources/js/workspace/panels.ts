@@ -793,6 +793,8 @@ export class PanelRenderer implements IContentRenderer {
           'aria-pressed',
           String(plane.id === this.settings.selectedPlaneId)
         )
+        if (plane.approach)
+          row.textContent += `\n${plane.approach.kind} ${plane.approach.procedure} RWY ${plane.approach.runway} · ${plane.approach.phase} · ${plane.approach.verticalMode}${plane.approach.reason ? ` · ${plane.approach.reason}` : ''}`
         const flight =
           plane.schedule ??
           state.traffic.flights.find((f) => f.id === plane.scheduleId)

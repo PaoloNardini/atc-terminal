@@ -3,7 +3,12 @@ import type { CommandResult } from '../shared/protocol'
 const heading = (degrees: number) => String(degrees % 360).padStart(3, '0')
 /** Acknowledges only applied instructions; never reports maneuver completion. */
 export const pilotReadback = (
-  plane: { callsign: string; runway?: string; altitude: number },
+  plane: {
+    callsign: string
+    runway?: string
+    altitude: number
+    approach?: string
+  },
   actions: AircraftAction[],
   result: CommandResult
 ): string => {
@@ -21,8 +26,9 @@ export const pilotReadback = (
       case 'continue':
         return 'continuing as instructed'
       case 'approach':
+        return `cleared approach runway ${action.runway}${(plane.approach ?? action.procedure) ? ` via ${plane.approach ?? action.procedure}` : ''}${action.transition ? ` transition ${action.transition}` : ''}`
       case 'goaround':
-        return '' // These instructions are rejected by the domain and cannot be applied.
+        return 'going around, published missed approach'
       case 'heading':
         return `${action.direction === 'L' ? 'turn left ' : action.direction === 'R' ? 'turn right ' : ''}heading ${heading(action.heading)}`
       case 'speed':

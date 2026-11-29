@@ -122,6 +122,7 @@ export const createApplication = (
               callsign: plane.callsign!,
               runway: plane.runway?.name,
               altitude: plane.fl,
+              approach: plane.navigation.approach?.procedure,
             },
             parsed.actions
               .slice(0, result.appliedActions.length)

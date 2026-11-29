@@ -1,3 +1,4 @@
+import { approachAvailability } from './navigation/approach'
 import { LatLon } from '../helpers/latlon'
 import { routeKey } from './traffic'
 import { procedureSegments } from '../shared/route-preview'
@@ -37,6 +38,20 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   squack: p.squack,
   control: p.control,
   identifying: p.identifying,
+  approach: p.navigation.approach
+    ? {
+        airport: p.navigation.approach.airport,
+        runway: p.navigation.approach.runway,
+        procedure: p.navigation.approach.procedure,
+        transition: p.navigation.approach.transition,
+        kind: p.navigation.approach.kind,
+        phase: p.navigation.approach.phase,
+        lateralCaptured: p.navigation.approach.lateralCaptured,
+        verticalCaptured: p.navigation.approach.verticalCaptured,
+        verticalMode: p.navigation.approach.verticalMode,
+        reason: p.navigation.approach.reason,
+      }
+    : undefined,
   departure: p.airp_dep,
   destination: p.airp_dest,
   procedure: p.navigation.route?.name,
@@ -134,6 +149,7 @@ const routeSnapshot = (r: AtsRoute) => ({
   })),
 })
 export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
+  approaches: approachAvailability(s),
   name: s.name,
   weather: s.weather.map((w) => ({ ...w })),
   latitudeCenter: s.latitudeCenter,
@@ -158,6 +174,11 @@ export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
       r.heading?.degrees === undefined
         ? undefined
         : { degrees: r.heading.degrees },
+    elevationFeet: r.elevationFeet,
+    glideAngle: r.glideAngle,
+    thresholdCrossingFeet: r.thresholdCrossingFeet,
+    ilsFrequency: r.ilsFrequency,
+    localizerCourse: r.localizerCourse,
     strip_length: r.strip_length,
     strip_width: r.strip_width,
   })),

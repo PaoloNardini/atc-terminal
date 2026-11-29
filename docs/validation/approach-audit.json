@@ -1,0 +1,289 @@
+{
+  "cycle": "1712",
+  "scenario": "ROME",
+  "approaches": [
+    {
+      "airport": "LIRF",
+      "runway": "16C",
+      "name": "I16C",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg CD",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16L",
+      "name": "I16LW",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg FA",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16L",
+      "name": "I16LX",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg VI",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16R",
+      "name": "I16RY",
+      "kind": "ILS",
+      "available": true,
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK",
+        "TAQ"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16R",
+      "name": "I16RZ",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg FD",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK",
+        "TAQ"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "25",
+      "name": "I25",
+      "kind": "ILS",
+      "available": true,
+      "transitions": []
+    },
+    {
+      "airport": "LIRF",
+      "runway": "34C",
+      "name": "I34C",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg FD",
+      "transitions": [
+        "NETUN",
+        "NEVUX",
+        "ODULA"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "34L",
+      "name": "I34L",
+      "kind": "ILS",
+      "available": true,
+      "transitions": [
+        "NEVUX",
+        "ODULA"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "34R",
+      "name": "I34R",
+      "kind": "ILS",
+      "available": true,
+      "transitions": [
+        "NETUN",
+        "NEVUX",
+        "ODULA"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16C",
+      "name": "R16C",
+      "kind": "RNAV",
+      "available": false,
+      "issue": "Unsupported procedure leg CI",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK",
+        "TAQ"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16L",
+      "name": "R16L",
+      "kind": "RNAV",
+      "available": false,
+      "issue": "Unsupported procedure leg CI",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK",
+        "TAQ"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "16R",
+      "name": "R16R",
+      "kind": "RNAV",
+      "available": false,
+      "issue": "Unsupported procedure leg CI",
+      "transitions": [
+        "CMP",
+        "EXAMA",
+        "SUVOK",
+        "TAQ"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "34C",
+      "name": "R34C",
+      "kind": "RNAV",
+      "available": true,
+      "transitions": [
+        "NETUN",
+        "NEVUX",
+        "ODULA",
+        "RATIR"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "34L",
+      "name": "R34L",
+      "kind": "RNAV",
+      "available": false,
+      "issue": "Unsupported procedure leg CI",
+      "transitions": [
+        "NETUN",
+        "NEVUX",
+        "ODULA",
+        "RATIR"
+      ]
+    },
+    {
+      "airport": "LIRF",
+      "runway": "34R",
+      "name": "R34R",
+      "kind": "RNAV",
+      "available": true,
+      "transitions": [
+        "NETUN",
+        "NEVUX",
+        "ODULA",
+        "RATIR"
+      ]
+    },
+    {
+      "airport": "LIRA",
+      "runway": "15",
+      "name": "I15-U",
+      "kind": "ILS",
+      "available": true,
+      "transitions": []
+    },
+    {
+      "airport": "LIRA",
+      "runway": "15",
+      "name": "I15-W",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg VI",
+      "transitions": []
+    },
+    {
+      "airport": "LIRA",
+      "runway": "15",
+      "name": "I15-X",
+      "kind": "ILS",
+      "available": true,
+      "transitions": []
+    },
+    {
+      "airport": "LIRA",
+      "runway": "15",
+      "name": "I15-Z",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg VI",
+      "transitions": []
+    },
+    {
+      "airport": "LIRA",
+      "runway": "15",
+      "name": "R15-A",
+      "kind": "RNAV",
+      "available": false,
+      "issue": "MAP is not a supported runway-threshold final",
+      "transitions": [
+        "FRS",
+        "IDROX",
+        "LAT",
+        "ROM"
+      ]
+    },
+    {
+      "airport": "LIRA",
+      "runway": "33",
+      "name": "R33-A",
+      "kind": "RNAV",
+      "available": false,
+      "issue": "MAP is not a supported runway-threshold final",
+      "transitions": [
+        "FRS",
+        "IDROX",
+        "LAT",
+        "ROM"
+      ]
+    },
+    {
+      "airport": "LIRE",
+      "runway": "31",
+      "name": "I31-X",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg VI",
+      "transitions": [
+        "LAT"
+      ]
+    },
+    {
+      "airport": "LIRE",
+      "runway": "31",
+      "name": "I31-Y",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg CI",
+      "transitions": []
+    },
+    {
+      "airport": "LIRE",
+      "runway": "31",
+      "name": "I31-Z",
+      "kind": "ILS",
+      "available": false,
+      "issue": "Unsupported procedure leg CR",
+      "transitions": []
+    }
+  ]
+}

@@ -5,7 +5,12 @@ export type AircraftAction =
   | { type: 'squawk'; code: string }
   | { type: 'identify' }
   | { type: 'continue' }
-  | { type: 'approach'; runway: string }
+  | {
+      type: 'approach'
+      runway: string
+      procedure?: string
+      transition?: string
+    }
   | { type: 'goaround' }
   | { type: 'heading'; heading: number; direction?: 'L' | 'R' }
   | { type: 'speed'; knots: number }
@@ -52,10 +57,15 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
         remaining.match(/^(TAKEOFF|REL|ID|CAI|GA)()(?=\s|$)/) ||
+        remaining.match(
+          /^(C)\s+(\d{2}[LCR]?)(?:\s+APP\s+([A-Z][A-Z0-9-]{0,15}))?(?:\s+VIA\s+([A-Z0-9]{1,10}))?(?!\s+(?:APP|VIA)(?:\s|$))(?=\s|$)/
+        ) ||
         remaining.match(/^(C)\s+(TO)(?=\s|$)/) ||
         remaining.match(/^(CH)\s+(TWR|ATC)(?=\s|$)/) ||
         remaining.match(/^(SQ)\s+([0-7]{4})(?=\s|$)/) ||
-        remaining.match(/^(C)\s+([A-Z0-9]{1,10})(?=\s|$)/) ||
+        remaining.match(
+          /^(C)\s+(?!\d{2}[LCR]?(?=\s|$))([A-Z0-9]{1,10})(?=\s|$)/
+        ) ||
         remaining.match(/^(PROC|TO)\s*([A-Z0-9]{1,10})(?=\s|$)/) ||
         remaining.match(
           /^(RAD)\s+(\d{1,3})\s+(TO|FROM)\s+([A-Z0-9]{1,10})(?=\s|$)/
@@ -89,7 +99,12 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
             a === 'TO'
               ? { type: 'takeoff' }
               : /^\d{2}[LCR]?$/.test(a)
-                ? { type: 'approach', runway: a }
+                ? {
+                    type: 'approach',
+                    runway: a,
+                    ...(b ? { procedure: b } : {}),
+                    ...(c ? { transition: c } : {}),
+                  }
                 : { type: 'direct', waypoint: a }
           break
         case 'TAKEOFF':
