@@ -107,7 +107,11 @@ export class Canvas implements RadarDisplay {
     this.navigation.visible = this.filters.navigation
     for (const child of this.navigation.children) {
       if (child instanceof WaypointGraphic) {
-        child.visible = this.filters[child.category] !== false
+        child.visible =
+          (child.category === 'waypoints' ||
+            this.filters[child.category] !== false) &&
+          (child.category === 'navaids' ||
+            this.filters[child.nameGroup] !== false)
         child.annotation.visible = this.filters.pointLabels !== false
       } else if (child instanceof RunwayGraphic) {
         child.strip.visible = this.filters.runways !== false

@@ -91,7 +91,7 @@ Wind-based DEP/ARR/CLSD selection replaces scenery runway flags. Weather stays f
 scenario reload. See [schedule behavior and limits](docs/schedule.md).
 
 Radar checkboxes independently show/hide navaids, procedure fixes, ATS points, other
-waypoints, runway strips, extended centerlines, point labels and the grid. Selections belong
+waypoints by name (Waypoints-1: letters only; Waypoints-2: contains digits), runway strips, extended centerlines, point labels and the grid. Selections belong
 to each radar panel and are included in Save Layout.
 
 Hold the mouse button on a radar aircraft, strip or Schedule entry to preview its assigned

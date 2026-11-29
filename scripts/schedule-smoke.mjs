@@ -72,7 +72,8 @@ try {
     'Navaids',
     'Procedure fixes',
     'ATS points',
-    'Waypoints',
+    'Waypoints-1',
+    'Waypoints-2',
     'Runways',
     'Centerlines',
     'Point labels',
@@ -83,6 +84,18 @@ try {
     const checkbox = radar.getByRole('checkbox', { name, exact: true })
     await checkbox.setChecked(name === 'Grid')
   }
+  await radar
+    .getByRole('checkbox', { name: 'Waypoints-1', exact: true })
+    .check()
+  assert.equal(
+    await radar
+      .getByRole('checkbox', { name: 'Waypoints-2', exact: true })
+      .isChecked(),
+    false
+  )
+  await radar
+    .getByRole('checkbox', { name: 'Waypoints-1', exact: true })
+    .uncheck()
   await page.getByRole('button', { name: 'Add Radar', exact: true }).click()
   const radarPanels = page.locator(
     'section.panel:not([data-panel-id="radar-main"]):has(canvas)'

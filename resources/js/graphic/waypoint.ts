@@ -1,8 +1,15 @@
 import { BitmapText, Container, Graphics } from 'pixi.js'
 import type { WaypointSnapshot } from '../../../src/shared/protocol'
-import { color, project, ViewParameters, waypointCategory } from './view'
+import {
+  color,
+  project,
+  ViewParameters,
+  waypointCategory,
+  waypointNameGroup,
+} from './view'
 
 export class WaypointGraphic extends Container {
+  readonly nameGroup: ReturnType<typeof waypointNameGroup>
   readonly category: ReturnType<typeof waypointCategory>
   readonly annotation: BitmapText
   constructor(
@@ -12,6 +19,7 @@ export class WaypointGraphic extends Container {
   ) {
     super()
     this.category = waypointCategory(waypoint)
+    this.nameGroup = waypointNameGroup(waypoint.label)
     this.eventMode = 'none'
     const p = project(waypoint.latitude, waypoint.longitude, view)
     this.position.set(p.x, p.y)

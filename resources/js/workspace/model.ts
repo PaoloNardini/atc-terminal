@@ -128,7 +128,11 @@ export const readSettings = (value: unknown): PanelSettings => {
     }
     for (const [key] of mapLayerControls)
       result.radar[key] =
-        r[key] === undefined ? key !== 'grid' : Boolean(r[key])
+        r[key] === undefined
+          ? key === 'waypoints1' || key === 'waypoints2'
+            ? r.waypoints !== false
+            : key !== 'grid'
+          : Boolean(r[key])
   }
   return result
 }

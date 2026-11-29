@@ -141,7 +141,7 @@ Strip sorting and the independent radar filter remain available.
 ## Radar map visibility
 
 Radar panels provide independent checkboxes for Map (master visibility), Navaids, Procedure
-fixes, ATS points, other Waypoints, Runways, Centerlines, Point labels and Grid. Aircraft
+fixes, ATS points, Waypoints-1, Waypoints-2, Runways, Centerlines, Point labels and Grid. Aircraft
 labels and projected vectors are controlled separately. These controls remain usable in
 normal operating mode and affect only their own radar view, never simulation state.
 
@@ -172,3 +172,13 @@ visible independently of map-point visibility filters. No geographic route means
 
 Validated all three press sources, release cleanup and a detached Schedule source in the
 browser regression; see [route preview screenshot](validation/route-preview.png).
+
+### Waypoint name groups
+
+Waypoints-1 controls main waypoints whose displayed names contain only letters; Waypoints-2
+controls secondary waypoints whose names contain digits (for example RF428 or D117P).
+These selectors gate all non-navaid points, including procedure fixes and ATS points, in
+addition to their existing type selectors. Navaids remain independently controlled. The
+classification uses displayed labels, not internal coordinate-qualified dictionary keys.
+The two settings are independent per radar and saved with the layout. Legacy generic
+Waypoints preferences initialize both groups; each can then be changed independently.

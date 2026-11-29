@@ -47,7 +47,9 @@ export type RadarSettings = {
   navaids?: boolean
   fixes?: boolean
   atsPoints?: boolean
-  waypoints?: boolean
+  waypoints?: boolean // Legacy generic-waypoint preference
+  waypoints1?: boolean
+  waypoints2?: boolean
   runways?: boolean
   centerlines?: boolean
   pointLabels?: boolean
@@ -64,7 +66,8 @@ export const defaultRadarSettings = (): RadarSettings => ({
   navaids: true,
   fixes: true,
   atsPoints: true,
-  waypoints: true,
+  waypoints1: true,
+  waypoints2: true,
   runways: true,
   centerlines: true,
   pointLabels: true,
@@ -79,7 +82,8 @@ export const mapLayerControls = [
   ['navaids', 'Navaids'],
   ['fixes', 'Procedure fixes'],
   ['atsPoints', 'ATS points'],
-  ['waypoints', 'Waypoints'],
+  ['waypoints1', 'Waypoints-1'],
+  ['waypoints2', 'Waypoints-2'],
   ['runways', 'Runways'],
   ['centerlines', 'Centerlines'],
   ['pointLabels', 'Point labels'],
@@ -96,3 +100,7 @@ export const waypointCategory = (
       : point.isFix
         ? 'fixes'
         : 'waypoints'
+
+/** Use the displayed identifier, never coordinate-qualified internal dictionary keys. */
+export const waypointNameGroup = (label: string) =>
+  /[0-9]/.test(label) ? 'waypoints2' : 'waypoints1'

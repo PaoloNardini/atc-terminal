@@ -144,7 +144,8 @@ it('upgrades old radar preferences and retains independent map-layer selections'
     navaids: true,
     fixes: true,
     atsPoints: true,
-    waypoints: true,
+    waypoints1: true,
+    waypoints2: true,
     runways: true,
     centerlines: true,
     pointLabels: true,
@@ -170,4 +171,27 @@ it('upgrades old radar preferences and retains independent map-layer selections'
       ],
     })
   ).toThrow('Invalid radar layer')
+})
+
+it('migrates the old generic-waypoint toggle and preserves independent name groups', () => {
+  const layout = defaultLayout()
+  layout.panels[0].settings.radar = {
+    zoom: 1,
+    centerX: 512,
+    centerY: 384,
+    navigation: true,
+    labels: true,
+    trails: true,
+    filter: '',
+    waypoints: false,
+  }
+  expect(readLayout(layout).panels[0].settings.radar).toMatchObject({
+    waypoints1: false,
+    waypoints2: false,
+  })
+  layout.panels[0].settings.radar.waypoints1 = true
+  expect(readLayout(layout).panels[0].settings.radar).toMatchObject({
+    waypoints1: true,
+    waypoints2: false,
+  })
 })

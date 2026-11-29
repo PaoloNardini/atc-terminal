@@ -1,4 +1,10 @@
-import { project, ViewParameters, zoomAt, waypointCategory } from './view'
+import {
+  project,
+  ViewParameters,
+  zoomAt,
+  waypointCategory,
+  waypointNameGroup,
+} from './view'
 
 it('retains the geographic projection and handles zero coordinates', () => {
   const view = Object.assign(new ViewParameters(), {
@@ -37,4 +43,11 @@ it('classifies overlapping waypoint flags consistently with radar symbols', () =
   expect(
     waypointCategory({ isNavaid: false, isAts: false, isFix: false })
   ).toBe('waypoints')
+})
+
+it('separates alphabetic and digit-bearing waypoint labels', () => {
+  for (const label of ['SOVAN', 'ABCD', 'abc'])
+    expect(waypointNameGroup(label)).toBe('waypoints1')
+  for (const label of ['RF428', 'D117P', '01ABC', 'ABC1', '12345'])
+    expect(waypointNameGroup(label)).toBe('waypoints2')
 })

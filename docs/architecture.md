@@ -191,7 +191,9 @@ The active path has no database dependency. The unused SQLite adapter remains a 
 
 The map has ordered navigation, trails, symbols and label layers. Per-panel visibility
 settings control navaids, procedure fixes, ATS points, other waypoints, runway strips,
-extended centerlines, point labels and the optional grid. A master Map toggle gates the
+extended centerlines, point labels and the optional grid. Two independent name-group
+filters (Waypoints-1: alphabetic; Waypoints-2: digit-bearing) gate all non-navaid points
+using their displayed labels, including procedure fixes and ATS points. A master Map toggle gates the
 geographic layers; aircraft labels/vectors are independent. Point categorization follows
 the existing symbol priority for overlapping flags. Visibility updates reuse existing
 graphics and invalidate one frame; old saved settings receive compatible defaults. Runways retain reciprocal half-strip geometry and dashed 10 NM extensions. Waypoints retain navaid/triangle styling; stable label offsets replace random jitter. Aircraft retain their square symbol, heading-based one-minute projected line, connector, callsign/model/flight-level/speed/heading labels and baseline box/text scale. Symbols and labels zoom with the map; they do not keep a constant screen size. Labels use one per-application Courier bitmap atlas. The projected line is the existing speed/heading display, not a newly introduced history trail.
