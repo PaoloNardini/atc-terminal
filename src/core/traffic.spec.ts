@@ -84,6 +84,13 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
       (t) => t.flightId === pending.id
     )
     expect(track).toBeDefined()
+    expect(
+      trafficSnapshot(simulation.context).pendingTracks.every(
+        (t) =>
+          traffic.flights.find((f) => f.id === t.flightId)?.direction ===
+          'arrival'
+      )
+    ).toBe(true)
     expect(simulation.context.planes).toHaveLength(0)
     simulation.context.elapsedSeconds = pending.handoffSeconds - 50
     const closer = trafficSnapshot(simulation.context).pendingTracks.find(

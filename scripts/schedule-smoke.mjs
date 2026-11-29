@@ -30,12 +30,14 @@ try {
   )
   await context.addInitScript(() => {
     window.__spoken = []
+    window.__spokenRoles = []
     Object.defineProperty(window, 'speechSynthesis', {
       value: {
         getVoices: () => [],
         cancel: () => {},
         speak: (utterance) => {
           window.__spoken.push(utterance.text)
+          window.__spokenRoles.push(utterance.pitch)
           setTimeout(() => utterance.onend?.({}), 0)
         },
       },
@@ -184,12 +186,14 @@ try {
     `.inactive-strip[data-flight-id="${pending.id}"]`
   )
   await inactive.waitFor()
-  const previewTrack = app.simulation
-    .snapshot()
-    .traffic.pendingTracks.find((t) => t.flightId === pending.id)
   assert.ok(
-    previewTrack,
-    'server supplies a non-controllable pre-handoff radar track'
+    app.simulation
+      .snapshot()
+      .traffic.pendingTracks.every(
+        (track) =>
+          app.context.traffic.flights.find((f) => f.id === track.flightId)
+            ?.direction === 'arrival'
+      )
   )
   assert.equal(
     app.context.planes.some((p) => p.scheduleId === pending.id),
@@ -626,7 +630,50 @@ try {
     await page.evaluate(() => window.__spoken[0]),
     new RegExp(airborne.callsign)
   )
+  const history = panel(page, 'communications-main')
+    .locator('.radio-entry')
+    .last()
+  assert.match(await history.innerText(), /^\d{2}:\d{2}:\d{2}Z · PILOT/)
+  assert.equal(
+    await panel(page, 'communications-main')
+      .locator('.radio-entry')
+      .filter({ hasText: 'Instructions applied' })
+      .count(),
+    0
+  )
+  const atcVoice = panel(page, 'communications-main').getByLabel(
+    'Voice ATC commands',
+    { exact: true }
+  )
+  assert.equal(await atcVoice.isChecked(), false)
+  await atcVoice.click()
+  await readbackInput.fill(
+    `${airborne.callsign} S${Math.round(airborne.speed_target)}`
+  )
+  await readbackInput.press('Enter')
+  await page.waitForFunction(() => window.__spoken.length === 3)
+  const pitches = await page.evaluate(() => window.__spokenRoles)
+  assert.notEqual(pitches[1], pitches[2])
+  const pilotCount = app.context.communications.filter(
+    (entry) => entry.speaker === 'pilot'
+  ).length
+  await readbackInput.fill(`${airborne.callsign} TO UNKNOWNFIX`)
+  await readbackInput.press('Enter')
+  await panel(page, 'communications-main')
+    .locator('.radio-entry')
+    .filter({ hasText: 'UNKNOWNFIX' })
+    .waitFor()
+  assert.equal(
+    app.context.communications.filter((entry) => entry.speaker === 'pilot')
+      .length,
+    pilotCount
+  )
+  assert.equal(await page.evaluate(() => window.__spoken.length), 3)
+  await panel(page, 'communications-main').screenshot({
+    path: 'docs/validation/pilot-readback.png',
+  })
   await voice.click()
+  await atcVoice.click()
   const generation = app.context.generation
   await schedule
     .getByLabel('Simulation complexity', { exact: true })
@@ -755,8 +802,8 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
-      'server-owned pilot text readback linked to the accepted aircraft command, optional TTS off by default, no history replay and one new spoken reply using a fake browser voice',
-      'server-owned unlabeled pre-handoff radar tracks, replaced by controllable aircraft at handoff',
+      'UTC message-only history, silent invalid commands, linked pilot readbacks and independent ATC/pilot speech with distinct voice settings using fake browser output',
+      'server-owned unlabeled arrival-only pre-handoff radar tracks, replaced by controllable aircraft at handoff',
       'mutually exclusive Arrivals/Departures/All strips filters replace sorting',
       'radar waypoint picking fills local and detached command drafts without submission',
       'saved per-radar label size, shared strip/schedule highlight and staged flight-level/direct-to mouse/keyboard command completion without submission',

@@ -1,10 +1,10 @@
 {
-  "date": "2026-11-29T14:36:45.307Z",
+  "date": "2026-11-29T14:50:22.470Z",
   "browser": "157.0.8103.78",
   "checks": [
     "three panel types, shared synthetic METAR and all runway statuses",
-    "server-owned pilot text readback linked to the accepted aircraft command, optional TTS off by default, no history replay and one new spoken reply using a fake browser voice",
-    "server-owned unlabeled pre-handoff radar tracks, replaced by controllable aircraft at handoff",
+    "UTC message-only history, silent invalid commands, linked pilot readbacks and independent ATC/pilot speech with distinct voice settings using fake browser output",
+    "server-owned unlabeled arrival-only pre-handoff radar tracks, replaced by controllable aircraft at handoff",
     "mutually exclusive Arrivals/Departures/All strips filters replace sorting",
     "radar waypoint picking fills local and detached command drafts without submission",
     "saved per-radar label size, shared strip/schedule highlight and staged flight-level/direct-to mouse/keyboard command completion without submission",

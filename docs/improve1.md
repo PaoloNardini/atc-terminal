@@ -20,13 +20,13 @@
 
 [x] Implement plane readback when a command is issued.
 
-* Planes arriving must be visible on radar before hand-off, just with symbol and nose line, but without label.
+[x] Planes arriving must be visible on radar before hand-off, just with symbol and nose line, but without label.
 
-* In communication history, replace seconds with time UTC. Remove any info under the command (i.e. "Success: instructions applied ....")
+[x] In communication history, replace seconds with time UTC. Remove any info under the command (i.e. "Success: instructions applied ....").
 
-* Don't read back invalid commands.
+[x] Don't read back invalid commands.
 
-* Add a second option to read aloud also the ATC commands, with a different voice.
+[x] Add a second option to read aloud also the ATC commands, with a different voice.
 
 ## Implemented behavior
 
@@ -69,20 +69,36 @@ expanded lists, cross-window clearing and exact viewport restoration. See
   ambiguous points cannot silently send a clearance.
 - Strips use exclusive Arrivals / Departures / All buttons instead of a sort selector.
 - Aircraft command results generate server-owned textual pilot readbacks in Communications.
-  Partial commands acknowledge only applied actions; rejected commands produce an unable
-  response where the aircraft can be identified. Readbacks acknowledge instructions rather
+  Partial commands acknowledge only applied actions; invalid/rejected instructions produce
+  no pilot readback. Readbacks acknowledge instructions rather
   than claiming that maneuvers have completed. Radio history holds 100 ATC/pilot entries.
-- Communications offers **Voice pilot readbacks**, off by default. A provider-independent
+- Communications offers independent **Voice pilot readbacks** and **Voice ATC commands**
+  options, both off by default. A provider-independent
   output interface currently uses browser speech synthesis. One window owns playback per
   workspace; disabling, disconnecting or resetting cancels queued speech. Restored history
   is never replayed. Browser/OS voices determine actual audio availability. Speech recognition
   and push-to-talk remain planned.
-- Scheduled aircraft appear during the existing three-minute preview window as symbol/tail
+- Scheduled arrivals appear during the existing three-minute preview window as symbol/nose-line
   tracks without aircraft labels or command targets. Arrivals approach their STAR entry at
-  a synthetic 240 kt; departures wait at their synthetic holding point. The backend supplies
+  a synthetic 240 kt; scheduled departures remain off radar until handoff. The backend supplies
   these positions, and handoff replaces the preview with the active, controllable aircraft.
   This is synthetic pre-handoff geometry, not upstream-sector/taxi simulation.
 
 Additional validation covers staged command completion, local/detached waypoint picking,
 strip filtering, readback linkage, optional speech with a fake browser output, exclusive
 playback ownership and pre-handoff tracks. Actual audible OS voice output is not automated.
+
+## Radio and arrival preview updates
+
+- Radio history shows server-recorded UTC time (`HH:mm:ssZ`) for both ATC commands and
+  pilot replies. It displays only the timestamp, speaker and message. Command validation
+  feedback remains beside the input; it is no longer repeated below each history message.
+- Invalid or fully rejected commands generate no pilot reply. A partially applied command
+  reads back only its applied actions, without repeating the invalid remainder.
+- Pilot and ATC speech can be enabled independently in Communications and share one ordered
+  playback queue and one speaking workspace window. Invalid commands and simulation controls
+  are not spoken. Original ATC commands are spoken only after complete successful application.
+  The browser adapter chooses distinct English voices when installed; when only one is
+  available, pitch/rate distinguish ATC from pilots. Both roles remain off by default.
+- Pre-handoff radar tracks are arrivals only. Their heading line extends forward from the
+  aircraft symbol; no aircraft label or command target is created before handoff.

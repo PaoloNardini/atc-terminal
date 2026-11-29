@@ -393,10 +393,16 @@ Aircraft command application produces ordered ATC and pilot radio events; pilot 
 reference their originating ATC event and acknowledge only applied actions. Communications
 always displays text. The optional `SpeechOutput` interface currently has a browser synthesis
 adapter, managed once per window by `WorkspaceSpeech`. Web Locks elect one playback window
-per workspace. Only new pilot events enter a bounded queue; disconnect/reset cancels it and
+per workspace. Only new enabled ATC/pilot events enter a bounded queue; disconnect/reset cancels it and
 snapshot history does not trigger playback. Recognition and push-to-talk remain future work.
 
 Traffic snapshots include optional `pendingTracks`, calculated on the server during the
 three-minute preview window. Arrivals approach their assigned STAR entry using synthetic
-geometry; departures wait at the holding point. Pixi renders these as non-interactive symbols
-and tails without labels; they never enter the active plane registry before handoff.
+geometry; departures have no pre-handoff radar track. Pixi renders arrivals as non-interactive symbols
+and forward nose lines without labels; they never enter the active plane registry before handoff.
+
+Radio events include optional server `recordedAt` ISO UTC timestamps for history display.
+Fully rejected commands create no pilot event; partial replies contain only applied actions.
+`SpeechOutput.speak` accepts a pilot/ATC role. Independent role toggles share the workspace
+playback lock and queue, using separate browser voices when available and distinct pitch/rate
+otherwise. ATC audio excludes controls, rejected commands and partially applied original text.

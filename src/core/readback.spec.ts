@@ -18,7 +18,7 @@ it('reads back the applied clearance without claiming maneuver completion', () =
     'TST1, turn left heading 270; maintain 240 knots; descend to flight level 100; direct FIX.'
   )
 })
-it('acknowledges partial actions and refuses unsuccessful instructions', () => {
+it('acknowledges only applied partial actions and stays silent for invalid instructions', () => {
   expect(
     pilotReadback(
       { callsign: 'TST1', altitude: 10000 },
@@ -29,14 +29,12 @@ it('acknowledges partial actions and refuses unsuccessful instructions', () => {
         appliedActions: ['S240'],
       }
     )
-  ).toContain(
-    'maintain 240 knots; unable to comply with remaining instructions: Waypoint missing'
-  )
+  ).toBe('TST1, maintain 240 knots.')
   expect(
     pilotReadback({ callsign: 'TST1', altitude: 0 }, [], {
       status: 'error',
       message: 'Departure runway closed',
       appliedActions: [],
     })
-  ).toBe('TST1, unable: Departure runway closed. Request revised instructions.')
+  ).toBe('')
 })

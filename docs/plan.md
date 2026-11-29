@@ -598,6 +598,12 @@ exclusive strip traffic filters and readable aircraft labels. Pilot text readbac
 from command results, with optional browser TTS behind a replaceable output interface and
 one speaking window per workspace. Reconnect does not replay historical audio. This delivers
 the initial speech-output slice of Phase 8; recognition, push-to-talk, aviation pronunciation
-and the remaining pilot/safety/scoring phases are still pending. Scheduled aircraft now have
-server-derived, unlabeled symbol/tail tracks for the three minutes before handoff. See
+and the remaining pilot/safety/scoring phases are still pending. Scheduled arrivals now have
+server-derived, unlabeled symbol/nose-line tracks for the three minutes before handoff. See
 [improve1](improve1.md) for behavior and validation details.
+
+The follow-up improve1 radio changes add server-recorded UTC timestamps, a clean message-only
+history, silence for invalid commands, and a separate ATC audio option sharing the same queue
+and playback owner. Partial pilot replies acknowledge applied instructions only; original
+partially rejected ATC text is not spoken. The browser adapter uses separate English voices
+when available, otherwise distinct pitch/rate. Pre-handoff tracks apply to arrivals only.

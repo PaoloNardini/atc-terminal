@@ -28,7 +28,12 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
     simulationId: 'sim',
     generation: 1,
     synchronized: true,
-    communications: [] as { id: string; speaker: string; text: string }[],
+    communications: [] as {
+      id: string
+      speaker: string
+      text: string
+      result: { status: string; appliedActions: string[] }
+    }[],
   }
   let listener: (change: string) => void = () => {}
   const connection = {
@@ -62,7 +67,12 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
     output
   )
   try {
-    state.communications.push({ id: 'old', speaker: 'pilot', text: 'History' })
+    state.communications.push({
+      id: 'old',
+      speaker: 'pilot',
+      text: 'History',
+      result: { status: 'success', appliedActions: ['H180'] },
+    })
     listener('snapshot')
     await first.enable()
     await second.enable()
@@ -73,11 +83,35 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
       id: 'new',
       speaker: 'pilot',
       text: 'Maintain heading',
+      result: { status: 'success', appliedActions: ['H180'] },
     })
     listener('radio')
     listener('radio')
     await Promise.resolve()
     expect(speak).toHaveBeenCalledTimes(1)
+    expect(speak).toHaveBeenLastCalledWith('Maintain heading', 'pilot')
+    await first.enable('atc')
+    state.communications.push({
+      id: 'atc',
+      speaker: 'atc',
+      text: 'TST1 H180',
+      result: { status: 'success', appliedActions: ['H180'] },
+    })
+    listener('radio')
+    await Promise.resolve()
+    expect(speak).toHaveBeenLastCalledWith('TST1 H180', 'atc')
+    const before = speak.mock.calls.length
+    state.communications.push({
+      id: 'invalid',
+      speaker: 'atc',
+      text: 'TST1 BAD',
+      result: { status: 'error', appliedActions: [] },
+    })
+    listener('radio')
+    expect(speak).toHaveBeenCalledTimes(before)
+    first.disable('pilot')
+    expect(first.enabled).toBe(false)
+    expect(first.atcEnabled).toBe(true)
     state.generation++
     listener('snapshot')
     expect(cancel).toHaveBeenCalled()
@@ -90,5 +124,58 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
     second.dispose()
     if (original) Object.defineProperty(globalThis, 'navigator', original)
     else Reflect.deleteProperty(globalThis, 'navigator')
+  }
+})
+
+it('uses different installed English voices for ATC and pilots', async () => {
+  const names = [
+    'window',
+    'speechSynthesis',
+    'SpeechSynthesisUtterance',
+  ] as const
+  const originals = names.map((name) =>
+    Object.getOwnPropertyDescriptor(globalThis, name)
+  )
+  const voices = [
+    { lang: 'en-GB', name: 'Pilot' },
+    { lang: 'en-US', name: 'Controller' },
+  ]
+  const spoken: { voice?: unknown; onend?: () => void }[] = []
+  class Utterance {
+    constructor(readonly text: string) {}
+  }
+  const synthesis = {
+    getVoices: () => voices,
+    cancel: () => {},
+    speak: (utterance: (typeof spoken)[number]) => {
+      spoken.push(utterance)
+      utterance.onend?.()
+    },
+  }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { speechSynthesis: synthesis, SpeechSynthesisUtterance: Utterance },
+  })
+  Object.defineProperty(globalThis, 'speechSynthesis', {
+    configurable: true,
+    value: synthesis,
+  })
+  Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', {
+    configurable: true,
+    value: Utterance,
+  })
+  try {
+    const { BrowserSpeechOutput } = await import('./speech')
+    const output = new BrowserSpeechOutput()
+    await output.speak('ATC clearance', 'atc')
+    await output.speak('Pilot readback', 'pilot')
+    expect(spoken[0].voice).toBe(voices[1])
+    expect(spoken[1].voice).toBe(voices[0])
+  } finally {
+    names.forEach((name, index) => {
+      if (originals[index])
+        Object.defineProperty(globalThis, name, originals[index]!)
+      else Reflect.deleteProperty(globalThis, name)
+    })
   }
 })

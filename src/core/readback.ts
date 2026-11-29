@@ -7,6 +7,7 @@ export const pilotReadback = (
   actions: AircraftAction[],
   result: CommandResult
 ): string => {
+  if (result.status === 'error' || !actions.length) return ''
   const phrases = actions.map((action) => {
     switch (action.type) {
       case 'heading':
@@ -27,9 +28,5 @@ export const pilotReadback = (
         return `cleared for takeoff${plane.runway ? ` runway ${plane.runway}` : ''}`
     }
   })
-  if (result.status !== 'success')
-    phrases.push(
-      `unable${result.status === 'partial' ? ' to comply with remaining instructions' : ''}: ${result.message}. Request revised instructions`
-    )
   return `${plane.callsign}, ${phrases.join('; ')}.`
 }

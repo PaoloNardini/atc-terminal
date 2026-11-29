@@ -676,11 +676,11 @@ export class Canvas implements RadarDisplay {
       this.pendingTracks
         .rect(p.x, p.y, 6, 6)
         .stroke({ color: 0x80a090, width: 1, alpha: 0.7 })
-      const tail = new LatLon(track.latitude, track.longitude).destinationPoint(
+      const nose = new LatLon(track.latitude, track.longitude).destinationPoint(
         (Math.max(track.speed, 20) / 60) * 1852,
-        (track.heading + 180) % 360
+        track.heading
       )
-      const q = project(tail.lat, tail.lon, this.parameters)
+      const q = project(nose.lat, nose.lon, this.parameters)
       this.pendingTracks
         .moveTo(p.x + 3, p.y + 3)
         .lineTo(q.x, q.y)

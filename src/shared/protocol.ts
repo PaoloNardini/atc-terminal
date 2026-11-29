@@ -275,6 +275,7 @@ export const Communication = t.intersection([
     speaker: t.keyof({ atc: null, pilot: null }),
     callsign: t.string,
     replyTo: t.string,
+    recordedAt: t.string,
   }),
 ])
 export type Communication = t.TypeOf<typeof Communication>

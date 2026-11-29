@@ -74,6 +74,7 @@ export const createApplication = (
       id: randomUUID(),
       generation: context.generation,
       elapsedSeconds: context.elapsedSeconds,
+      recordedAt: new Date().toISOString(),
       text,
       result,
       speaker: 'atc' as const,
@@ -87,7 +88,11 @@ export const createApplication = (
       payload: { type: 'COMMUNICATION', entry },
     })
     const parsed = parseRadio(text, config.PARAMS.talk_general_prefix)
-    if (parsed.type === 'aircraft') {
+    if (
+      parsed.type === 'aircraft' &&
+      result.status !== 'error' &&
+      result.appliedActions.length > 0
+    ) {
       const exact = context.planes.filter((p) =>
         metadata?.planeId
           ? p.id === metadata.planeId && p.callsign === parsed.callsign
@@ -105,6 +110,7 @@ export const createApplication = (
           id: randomUUID(),
           generation: context.generation,
           elapsedSeconds: context.elapsedSeconds,
+          recordedAt: entry.recordedAt,
           panelId: metadata?.panelId,
           planeId: plane.id,
           speaker: 'pilot' as const,

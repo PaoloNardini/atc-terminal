@@ -1,8 +1,9 @@
+export type SpeechRole = 'pilot' | 'atc'
 import type { Connection } from '../socket'
 
 export interface SpeechOutput {
   readonly supported: boolean
-  speak(text: string): Promise<void>
+  speak(text: string, role?: SpeechRole): Promise<void>
   cancel(): void
   dispose(): void
 }
@@ -11,15 +12,18 @@ export class BrowserSpeechOutput implements SpeechOutput {
     typeof window.speechSynthesis !== 'undefined' &&
     typeof window.SpeechSynthesisUtterance !== 'undefined'
   private finish?: () => void
-  speak(text: string): Promise<void> {
+  speak(text: string, role: SpeechRole = 'pilot'): Promise<void> {
     return new Promise((resolve, reject) => {
       const utterance = new SpeechSynthesisUtterance(text)
       utterance.lang = 'en-GB'
-      utterance.rate = 1
-      const voice = speechSynthesis
+      const voices = speechSynthesis
         .getVoices()
-        .find((voice) => voice.lang.toLowerCase().startsWith('en'))
+        .filter((voice) => voice.lang.toLowerCase().startsWith('en'))
+      const voice = voices[role === 'atc' && voices.length > 1 ? 1 : 0]
       if (voice) utterance.voice = voice
+      // Preserve an audible distinction on systems offering only one English voice.
+      utterance.pitch = role === 'atc' ? 0.8 : 1.1
+      utterance.rate = role === 'atc' ? 0.95 : 1
       this.finish = resolve
       utterance.onend = () => {
         this.finish = undefined
@@ -44,13 +48,18 @@ export class BrowserSpeechOutput implements SpeechOutput {
   }
 }
 
-/** One user-activated output endpoint per workspace. Only new pilot radio events are spoken. */
+/** One user-activated output endpoint per workspace. Only new valid aircraft radio events are spoken. */
 export class WorkspaceSpeech {
-  enabled = false
+  private owner = false
+  private pilot = false
+  atcEnabled = false
+  get enabled() {
+    return this.owner && this.pilot
+  }
   pending = false
   readonly supported: boolean
   private release?: () => void
-  private queue: string[] = []
+  private queue: { text: string; role: SpeechRole }[] = []
   private speaking = false
   private disposed = false
   private generation = ''
@@ -72,25 +81,42 @@ export class WorkspaceSpeech {
         this.cancel()
         this.seen.clear()
       }
-      if (change !== 'radio') return
+      if (change !== 'radio' || !state.synchronized) return
       const entry = state.communications[state.communications.length - 1]
-      if (!entry || entry.speaker !== 'pilot' || this.seen.has(entry.id)) return
+      if (!entry || !entry.speaker || this.seen.has(entry.id)) return
       this.seen.add(entry.id)
       if (this.seen.size > 200)
         this.seen.delete(this.seen.values().next().value!)
-      if (!this.enabled) return
+      if (
+        !this.owner ||
+        (entry.speaker === 'pilot' ? !this.pilot : !this.atcEnabled)
+      )
+        return
+      if (
+        entry.result.status === 'error' ||
+        (entry.speaker === 'atc' && entry.result.status !== 'success') ||
+        !entry.result.appliedActions.length ||
+        entry.text.trim().startsWith('!')
+      )
+        return
       if (this.queue.length >= 20) {
         this.notice(
           'Voice queue is full. Pilot replies remain available in Communications.'
         )
         return
       }
-      this.queue.push(entry.text)
+      this.queue.push({ text: entry.text, role: entry.speaker })
       void this.pump()
     })
   }
-  enable(): Promise<void> {
-    if (this.enabled || this.pending || this.disposed) return Promise.resolve()
+  enable(role: SpeechRole = 'pilot'): Promise<void> {
+    if (this.pending || this.disposed) return Promise.resolve()
+    if (this.owner) {
+      if (role === 'pilot') this.pilot = true
+      else this.atcEnabled = true
+      this.changed()
+      return Promise.resolve()
+    }
     if (!this.supported) {
       this.notice(
         'Speech synthesis is not supported in this browser. Text readbacks remain available.'
@@ -117,7 +143,9 @@ export class WorkspaceSpeech {
             }
             await new Promise<void>((release) => {
               this.release = release
-              this.enabled = true
+              this.owner = true
+              if (role === 'pilot') this.pilot = true
+              else this.atcEnabled = true
               this.changed()
               resolve()
             })
@@ -131,9 +159,15 @@ export class WorkspaceSpeech {
         })
     })
   }
-  disable() {
-    this.enabled = false
+  disable(role?: SpeechRole) {
+    if (!role || role === 'pilot') this.pilot = false
+    if (!role || role === 'atc') this.atcEnabled = false
     this.cancel()
+    if (this.pilot || this.atcEnabled) {
+      this.changed()
+      return
+    }
+    this.owner = false
     this.release?.()
     this.release = undefined
     this.changed()
@@ -146,10 +180,10 @@ export class WorkspaceSpeech {
     if (this.speaking) return
     this.speaking = true
     try {
-      while (this.enabled && this.queue.length && !this.disposed) {
-        const text = this.queue.shift()!
+      while (this.owner && this.queue.length && !this.disposed) {
+        const item = this.queue.shift()!
         try {
-          await this.output.speak(text)
+          await this.output.speak(item.text, item.role)
         } catch (error) {
           this.notice(String(error))
           this.disable()

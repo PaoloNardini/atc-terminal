@@ -108,6 +108,7 @@ export class PanelRenderer implements IContentRenderer {
   private sdkDisposables: { dispose: () => void }[] = []
   private input?: HTMLInputElement
   private composer?: CommandComposer
+  private atcVoice?: HTMLInputElement
   private voice?: HTMLInputElement
   private result?: HTMLElement
   private body?: HTMLElement
@@ -526,14 +527,33 @@ export class PanelRenderer implements IContentRenderer {
     this.voice.setAttribute('aria-label', 'Voice pilot readbacks')
     this.voice.addEventListener('change', () => {
       if (this.voice!.checked) void this.host.speech.enable()
-      else this.host.speech.disable()
+      else this.host.speech.disable('pilot')
     })
     label.append(this.voice, document.createTextNode(' Voice pilot readbacks'))
-    controls.append(label)
+    const atcLabel = element('label')
+    this.atcVoice = element('input')
+    this.atcVoice.type = 'checkbox'
+    this.atcVoice.setAttribute('aria-label', 'Voice ATC commands')
+    this.atcVoice.addEventListener('change', () => {
+      if (this.atcVoice!.checked) void this.host.speech.enable('atc')
+      else this.host.speech.disable('atc')
+    })
+    atcLabel.append(
+      this.atcVoice,
+      document.createTextNode(' Voice ATC commands')
+    )
+    controls.append(label, atcLabel)
     this.element.insertBefore(controls, this.body!)
     this.speechChanged()
   }
   speechChanged() {
+    if (this.atcVoice) {
+      this.atcVoice.checked = this.host.speech.atcEnabled
+      this.atcVoice.disabled =
+        !this.host.speech.supported || this.host.speech.pending
+      this.atcVoice.title =
+        'Different English voice when installed; distinct pitch otherwise'
+    }
     if (this.voice) {
       this.voice.checked = this.host.speech.enabled || this.host.speech.pending
       this.voice.disabled =
@@ -820,10 +840,14 @@ export class PanelRenderer implements IContentRenderer {
       for (const entry of state.communications) {
         const row = element('p', `radio-entry ${entry.result.status}`)
         row.dataset.eventId = entry.id
-        row.textContent =
-          entry.speaker === 'pilot'
-            ? `${entry.elapsedSeconds.toFixed(1)}s · PILOT · ${entry.text}`
-            : `${entry.elapsedSeconds.toFixed(1)}s · ATC · ${entry.text}\n${entry.result.status}: ${entry.result.message}${entry.result.appliedActions.length ? ' · ' + entry.result.appliedActions.join('; ') : ''}`
+        const timestamp = entry.recordedAt
+          ? new Date(entry.recordedAt)
+          : undefined
+        const utc =
+          timestamp && Number.isFinite(timestamp.getTime())
+            ? `${timestamp.toISOString().slice(11, 19)}Z`
+            : '— UTC'
+        row.textContent = `${utc} · ${entry.speaker === 'pilot' ? 'PILOT' : 'ATC'} · ${entry.text}`
         fragment.append(row)
       }
       if (!state.communications.length)
