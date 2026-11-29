@@ -115,3 +115,14 @@ it('keeps multiple radar views independent, prunes obsolete detached geometry an
   )
   expect(reset.revision).toBe(layout.revision + 1)
 })
+
+it('restores an explicitly saved preference with fresh fencing versions', () => {
+  const saved = defaultLayout()
+  saved.panels[0].hidden = true
+  const current = { ...defaultLayout(), epoch: 4, revision: 30 }
+  const restored = reduceLayout(current, { type: 'restore', layout: saved })
+  expect(restored.panels[0].hidden).toBe(true)
+  expect(restored.epoch).toBe(5)
+  expect(restored.revision).toBe(31)
+  expect(saved.epoch).toBe(0)
+})

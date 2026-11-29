@@ -202,7 +202,7 @@ Hidden radar panels stop rendering; inactive HTML panels rebuild from current di
 The framework-free public `dockview` package (8.10.0) handles in-window docking, tabs,
 splits and divider resizing. The application owns detached-window lifecycle rather than
 relaying simulation traffic through a library popup. The registry offers radar, live strips, communications, simulation controls, Schedule, METAR and Runways. Each instance has a stable ID, title, location,
-hidden flag and settings. Filters, sort order, selected aircraft, command drafts and radar
+hidden flag and settings. Radar filters, strip sort order, selected aircraft, command drafts and radar
 view settings are panel-local. Strips project current/target flight values and available
 route/airport metadata, ETA/ETD and pending scheduled handoffs grouped into arrivals and departures.
 
@@ -215,6 +215,14 @@ other windows send acknowledged requests. Origin checks fence settings/visibilit
 to the owning window, and epoch checks reject edits from a superseded layout. Writer
 failure permits lock-based takeover. Heartbeats inform the panel list but do not justify
 stealing a live panel lock. Corrupt or obsolete saved data falls back to a usable layout.
+
+Normal operating mode hides layout toolbars, sidebar and Dockview headers and locks drag/resize
+operations. A per-window Layout toggle enables them. Save Layout creates an explicit validated
+localStorage preference alongside the coordinated working layout. It is restored by a fresh
+main-window startup (when no detached windows hold leases) or by a successful Start/Reset
+command from the workspace. Preference restoration advances layout epoch/revision to fence
+stale actions; it never opens saved popups automatically. Removed non-radar filter settings
+are ignored so old preferences cannot silently hide traffic or airport information.
 
 [`workspace.ts`](../resources/js/workspace/workspace.ts) opens a popup only after an explicit
 action and waits for its initialized, synchronized connection before transferring ownership.

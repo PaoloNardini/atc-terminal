@@ -43,6 +43,7 @@ export class Workspace implements PanelHost {
   private epoch = -1
   private unsubscribe?: () => void
   private readySent = false
+  private layoutMode = false
   readonly notice = (text: string) => {
     if (!this.disposed) {
       const label = document.getElementById('workspace-status')
@@ -72,7 +73,28 @@ export class Workspace implements PanelHost {
       return
     }
     if (this.disposed) return
-    const toolbar = document.getElementById('workspace-tools')!
+    const topbar = document.getElementById('workspace-tools')!
+    const toggle = button(
+      'Layout',
+      () => {
+        this.layoutMode = !this.layoutMode
+        toggle.setAttribute('aria-pressed', String(this.layoutMode))
+        document.body.classList.toggle('layout-mode', this.layoutMode)
+        this.api?.updateOptions({
+          disableDnd: !this.layoutMode,
+          locked: !this.layoutMode,
+        })
+        this.applyLayoutMode()
+      },
+      this.notice
+    )
+    toggle.setAttribute('aria-pressed', 'false')
+    const toolbar = element('div', 'layout-tools')
+    topbar.append(
+      toggle,
+      button('Save Layout', () => this.savePreference(), this.notice),
+      toolbar
+    )
     for (const type of panelTypes)
       toolbar.append(
         button(`Add ${titles[type]}`, () => this.add(type), this.notice)
@@ -101,13 +123,18 @@ export class Workspace implements PanelHost {
     this.api = createDockview(this.dockHost, {
       theme: themeDark,
       disableFloatingGroups: true,
+      disableDnd: true,
+      locked: true,
       keyboardNavigation: true,
       getTabContextMenuItems: () => [],
       createComponent: () => new PanelRendererProxy(this),
       defaultRenderer: 'always',
     })
     this.listeners.push(
-      this.api.onDidLayoutChange(() => this.scheduleSave()),
+      this.api.onDidLayoutChange(() => {
+        this.applyLayoutMode()
+        this.scheduleSave()
+      }),
       this.api.onDidRemovePanel((panel) => {
         queueMicrotask(() => {
           if (this.disposed || this.mutating || this.api?.getPanel(panel.id))
@@ -131,6 +158,33 @@ export class Workspace implements PanelHost {
       if (this.pending.has('main'))
         this.store.post({ type: 'check-ready', target: 'main' })
     }, 2000)
+  }
+  restoreSavedLayout = async () => {
+    try {
+      await this.store.restorePreference()
+    } catch {
+      this.notice(
+        'Saved layout could not be restored; current layout retained.'
+      )
+    }
+  }
+  private applyLayoutMode() {
+    for (const group of this.api?.groups ?? [])
+      if (group.model.header.hidden !== !this.layoutMode)
+        group.model.header.hidden = !this.layoutMode
+  }
+  private async savePreference() {
+    for (const renderer of this.renderers.values()) await renderer.flush()
+    if (this.api?.panels.length)
+      await this.store.act({
+        type: 'dock',
+        location: this.token,
+        dock: this.api.toJSON(),
+      })
+    this.store.savePreference()
+    this.notice(
+      'Layout saved. It will be restored when this workspace is opened again.'
+    )
   }
   private newWorkspaceButton() {
     return button(
@@ -228,6 +282,7 @@ export class Workspace implements PanelHost {
     } finally {
       this.mutating = false
     }
+    this.applyLayoutMode()
     this.scheduleSave()
   }
   private restoreDock(dock: unknown) {
@@ -538,6 +593,7 @@ export class Workspace implements PanelHost {
       })
     this.unsubscribe?.()
     for (const d of this.listeners) d.dispose()
+    document.body.classList.remove('layout-mode')
     this.api?.dispose()
     this.store.dispose()
   }

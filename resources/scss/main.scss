@@ -389,3 +389,20 @@ summary:focus-visible {
   margin: 4px 0;
   font-size: 11px;
 }
+.layout-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+body:not(.layout-mode) .workspace-sidebar,
+body:not(.layout-mode) .panel-toolbar,
+body:not(.layout-mode) .layout-tools {
+  display: none;
+}
+body:not(.layout-mode) #workspace-status:empty {
+  display: none;
+}
+#workspace-tools > button[aria-pressed='true'] {
+  background: #46636c;
+  border-color: #9fe4ff;
+}

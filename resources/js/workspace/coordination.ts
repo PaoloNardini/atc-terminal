@@ -39,6 +39,17 @@ export class WorkspaceStore {
   get key() {
     return `atc-workspace:${this.workspace}:v1`
   }
+  savePreference() {
+    localStorage.setItem(
+      `${this.key}:saved`,
+      JSON.stringify(readLayout(this.layout))
+    )
+  }
+  async restorePreference() {
+    const saved = localStorage.getItem(`${this.key}:saved`)
+    if (saved)
+      await this.act({ type: 'restore', layout: readLayout(JSON.parse(saved)) })
+  }
   get isWriter() {
     return this.leader
   }
@@ -51,6 +62,32 @@ export class WorkspaceStore {
       this.releaseWindow = release
     })
     if (!owned) return false
+    if (this.token === 'main') {
+      const locks = await navigator.locks.query()
+      const otherWindow = locks.held?.some(
+        (lock) =>
+          lock.name?.startsWith(`atc:${this.workspace}:window:`) &&
+          lock.name !== `atc:${this.workspace}:window:main`
+      )
+      if (!otherWindow) {
+        try {
+          const saved = localStorage.getItem(`${this.key}:saved`)
+          if (saved) {
+            const preference = readLayout(JSON.parse(saved))
+            this.layout = {
+              ...preference,
+              epoch: this.layout.epoch + 1,
+              revision: this.layout.revision + 1,
+            }
+            localStorage.setItem(this.key, JSON.stringify(this.layout))
+          }
+        } catch {
+          this.notice(
+            'Saved preference was invalid or unavailable; current layout retained.'
+          )
+        }
+      }
+    }
     this.heartbeat()
     this.timer = setInterval(() => this.heartbeat(), 2000)
     this.post({ type: 'hello' })

@@ -185,9 +185,16 @@ export type Action =
   | { type: 'move'; id: string; location: string }
   | { type: 'hide'; id: string; hidden: boolean }
   | { type: 'dock'; location: string; dock: unknown }
+  | { type: 'restore'; layout: Layout }
   | { type: 'reset' }
 export const reduceLayout = (layout: Layout, action: Action): Layout => {
   const next = readLayout(JSON.parse(JSON.stringify(layout)))
+  if (action.type === 'restore')
+    return {
+      ...readLayout(action.layout),
+      epoch: layout.epoch + 1,
+      revision: layout.revision + 1,
+    }
   if (action.type === 'reset')
     return {
       ...defaultLayout(),

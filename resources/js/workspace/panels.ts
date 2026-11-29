@@ -72,6 +72,7 @@ export const button = (
   return b
 }
 export type PanelHost = {
+  restoreSavedLayout: () => Promise<void>
   store: WorkspaceStore
   connection: Connection
   getPanel: (id: string) => Panel | undefined
@@ -354,6 +355,8 @@ export class PanelRenderer implements IContentRenderer {
         this.settings.draft = ''
         this.persist()
       }
+      if (reply.status === 'success' && reply.appliedActions.includes('START'))
+        await this.host.restoreSavedLayout()
     } finally {
       this.busy = false
       this.updateEnabled()
@@ -429,16 +432,7 @@ export class PanelRenderer implements IContentRenderer {
   }
   private mountStrips() {
     const tools = element('div', 'strip-tools'),
-      filter = element('input'),
       sort = element('select')
-    filter.placeholder = 'Filter callsign'
-    filter.value = this.settings.filter
-    filter.setAttribute('aria-label', 'Strip callsign filter')
-    filter.addEventListener('input', () => {
-      this.settings.filter = filter.value.slice(0, 128)
-      this.persist()
-      this.refresh('plane')
-    })
     for (const value of ['callsign', 'altitude']) {
       const option = element(
         'option',
@@ -455,7 +449,7 @@ export class PanelRenderer implements IContentRenderer {
       this.persist()
       this.refresh('plane')
     })
-    tools.append(filter, sort)
+    tools.append(sort)
     this.body!.append(tools, element('div', 'strips-list'))
   }
   private complexitySelect() {
@@ -503,17 +497,9 @@ export class PanelRenderer implements IContentRenderer {
       this.body!.append(tools)
       this.element.append(this.result)
     }
-    const filter = element('input')
-    filter.placeholder = 'Filter airport / callsign'
-    filter.setAttribute('aria-label', `${this.panel.title} filter`)
-    filter.value = this.settings.filter
-    filter.addEventListener('input', () => {
-      this.settings.filter = filter.value.slice(0, 128)
-      this.persist()
-      this.refresh('snapshot')
-    })
-    this.body!.append(filter, element('div', 'operations-content'))
+    this.body!.append(element('div', 'operations-content'))
   }
+
   private mountControls() {
     this.result = element('div', 'command-result')
     this.result.setAttribute('role', 'status')
@@ -566,7 +552,7 @@ export class PanelRenderer implements IContentRenderer {
         this.body!.querySelector('.operations-content')!,
         this.panel.type,
         state,
-        this.settings.filter,
+        '',
         (icao, runway) => {
           void this.send(`!RWY ${icao} ${runway}`).catch((e) =>
             this.host.notice(String(e))
@@ -586,15 +572,11 @@ export class PanelRenderer implements IContentRenderer {
       (change === 'plane' || change === 'snapshot' || change === 'time')
     ) {
       const list = this.body!.querySelector('.strips-list')!
-      const planes = [...state.planes.values()]
-        .filter((p) =>
-          p.callsign.toUpperCase().includes(this.settings.filter.toUpperCase())
-        )
-        .sort((a, b) =>
-          this.settings.sort === 'altitude'
-            ? a.fl - b.fl
-            : a.callsign.localeCompare(b.callsign)
-        )
+      const planes = [...state.planes.values()].sort((a, b) =>
+        this.settings.sort === 'altitude'
+          ? a.fl - b.fl
+          : a.callsign.localeCompare(b.callsign)
+      )
       const ids = new Set(planes.map((p) => p.id))
       for (const [id, row] of this.rows)
         if (!ids.has(id)) {
@@ -649,8 +631,7 @@ export class PanelRenderer implements IContentRenderer {
         (f) =>
           f.status === 'scheduled' &&
           f.handoffSeconds - state.time.elapsedSeconds <=
-            state.traffic.previewSeconds &&
-          f.callsign.toUpperCase().includes(this.settings.filter.toUpperCase())
+            state.traffic.previewSeconds
       )
       for (const flight of upcoming) {
         const row = element(

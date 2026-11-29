@@ -58,13 +58,17 @@ const until = async (test, description, timeout = 15000) => {
   }
   throw Error(`Timed out: ${description}`)
 }
-const connected = (page) =>
-  page.waitForFunction(
+const connected = async (page) => {
+  await page.waitForFunction(
     () =>
       document.getElementById('connection-status')?.textContent === 'Connected',
     {},
     { polling: 100 }
   )
+  const toggle = page.getByRole('button', { name: 'Layout', exact: true })
+  if ((await toggle.getAttribute('aria-pressed')) === 'false')
+    await toggle.click()
+}
 const command = async (page, id, text) => {
   const root = panel(page, id),
     input = root.locator('.command-form input')
@@ -199,9 +203,6 @@ try {
     .getByLabel('Strip sort', { exact: true })
     .selectOption('altitude')
   await panel(main, 'strips-main')
-    .getByLabel('Strip callsign filter', { exact: true })
-    .fill('PLANE')
-  await panel(main, 'strips-main')
     .locator('.command-form input')
     .fill('PLANE0 H90')
   let popup = await detach(main, 'strips-main')
@@ -210,12 +211,6 @@ try {
       .getByLabel('Strip sort', { exact: true })
       .inputValue(),
     'altitude'
-  )
-  assert.equal(
-    await panel(popup, 'strips-main')
-      .getByLabel('Strip callsign filter', { exact: true })
-      .inputValue(),
-    'PLANE'
   )
   assert.equal(
     await panel(popup, 'strips-main')
@@ -268,12 +263,6 @@ try {
     }
   )
   assert.match(String(staleError), /stale update ignored/)
-  assert.equal(
-    await panel(popup, 'strips-main')
-      .getByLabel('Strip callsign filter', { exact: true })
-      .inputValue(),
-    'PLANE'
-  )
   checks.push('retired window settings are fenced after ownership handoff')
   await command(popup, 'strips-main', 'PLANE0 H90')
   assert.equal(app.context.planes[0].heading_target, 90)

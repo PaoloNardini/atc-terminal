@@ -35,8 +35,7 @@ To each arriving scheduled flight assign a runway for landing and a correspondin
 Schedule, METAR and Runways are standard workspace panel types: dock, resize, hide, detach,
 reload and reattach them like the existing panels. New default layouts list them as hidden
 so the existing four-panel arrangement remains usable; select Show in the sidebar. Existing
-saved layouts can add them using Add Schedule, Add METAR and Add Runways. Each panel has its
-own local filter. The Schedule filter accepts airport identifiers or callsigns.
+saved layouts can add them using Add Schedule, Add METAR and Add Runways. These operational panels show all traffic/airports; only radar panels retain a local callsign filter.
 
 Load ROME, choose a complexity in Schedule or Simulation controls, then select
 **Start/Reset simulation**. Text equivalents are `!START 1` … `!START 5`; `!RESET` restarts
@@ -117,3 +116,24 @@ retain their assignments; a pending handoff becomes blocked if its required oper
 closed, and a waiting departure cannot take off from a runway without DEP enabled.
 Changing runway status does not reset time, aircraft, weather or simulation generation.
 Scenario reload regenerates wind-based defaults; Start/Reset retains manual selections.
+
+## Layout mode and saved preferences
+
+The top-bar **Layout** button toggles arrangement controls for its window. Normal mode
+hides the Panels sidebar, add/reset workspace tools, panel move/detach/hide/size toolbars,
+and all drag/close tabs. Dragging and divider resizing are disabled. Simulation controls,
+runway status buttons, radar interaction and command entry remain usable. Enable Layout
+to switch tabs or arrange panels, then disable it for a clean operating view.
+
+**Save Layout** records the current workspace preference in localStorage, separately from
+its continuously coordinated working state. Starting a simulation through Start/Reset
+restores that saved preference across the workspace. Reopening the main workspace also
+restores it when no detached windows are still running; active windows retain their current
+shared layout. Layout mode starts disabled. Saved detached windows require explicit Reopen
+window actions because browsers restrict automatic popup creation. Saving/reopening a layout
+does not reset the backend simulation. Unsaved changes do not replace an explicitly saved
+preference. Without a saved preference, existing working-layout restoration remains available.
+
+Airport/callsign filter inputs have been removed from Schedule, METAR, Runways and Strips.
+These views show all applicable traffic/airports regardless of old saved filter settings.
+Strip sorting and the independent radar filter remain available.

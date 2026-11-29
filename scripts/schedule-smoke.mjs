@@ -34,6 +34,33 @@ try {
     () =>
       document.getElementById('connection-status')?.textContent === 'Connected'
   )
+  const enableLayout = async (window) => {
+    const toggle = window.getByRole('button', { name: 'Layout', exact: true })
+    await toggle.waitFor()
+    if ((await toggle.getAttribute('aria-pressed')) === 'false')
+      await toggle.click()
+  }
+  assert.equal(await page.locator('.workspace-sidebar').isVisible(), false)
+  assert.equal(await page.locator('.panel-toolbar').first().isVisible(), false)
+  assert.equal(
+    await page.locator('.dv-tabs-and-actions-container').first().isVisible(),
+    false
+  )
+  assert.equal(
+    await page.getByPlaceholder('Filter airport / callsign').count(),
+    0
+  )
+  await enableLayout(page)
+  assert.equal(await page.locator('.workspace-sidebar').isVisible(), true)
+  assert.equal(await page.locator('.panel-toolbar').first().isVisible(), true)
+  await page.getByRole('button', { name: 'Layout', exact: true }).click()
+  assert.equal(await page.locator('.workspace-sidebar').isVisible(), false)
+  assert.equal(await page.locator('.panel-toolbar').first().isVisible(), false)
+  assert.equal(
+    await page.locator('.dv-tabs-and-actions-container').first().isVisible(),
+    false
+  )
+  await enableLayout(page)
   const panel = (window, id) =>
     window.locator(`section.panel[data-panel-id="${id}"]`)
   const controls = panel(page, 'controls-main')
@@ -109,6 +136,7 @@ try {
   await schedule.getByRole('button', { name: 'Detach', exact: true }).click()
   const popup = await opened
   await popup.bringToFront()
+  await enableLayout(popup)
   const detached = panel(popup, 'schedule-main')
   await detached.locator('.schedule-flight').first().waitFor()
   await popup.screenshot({ path: 'docs/validation/schedule-panel.png' })
@@ -119,6 +147,7 @@ try {
     path: 'docs/validation/runways-panel.png',
   })
   await popup.reload()
+  await enableLayout(popup)
   await detached.locator('.schedule-flight').first().waitFor()
   assert.equal(
     await detached
@@ -188,6 +217,7 @@ try {
   })
   const peer = await context.newPage()
   await peer.goto(`http://127.0.0.1:${address.port}/?workspace=runway-peer`)
+  await enableLayout(peer)
   await peer
     .locator('.panel-list-row[data-panel-id="runways-main"]')
     .getByRole('button', { name: 'Show', exact: true })
@@ -200,12 +230,57 @@ try {
     2
   )
   await peer.close()
+  await panel(page, 'controls-main')
+    .getByRole('button', { name: 'Hide', exact: true })
+    .click()
+  await page.getByRole('button', { name: 'Save Layout', exact: true }).click()
+  await page.waitForFunction(() =>
+    document
+      .getElementById('workspace-status')
+      ?.textContent.includes('Layout saved')
+  )
+  await page
+    .locator('.panel-list-row[data-panel-id="controls-main"]')
+    .getByRole('button', { name: 'Show', exact: true })
+    .click()
+  await panel(page, 'controls-main').waitFor()
+  await panel(page, 'schedule-main')
+    .getByRole('button', { name: 'Start/Reset simulation', exact: true })
+    .click()
+  await panel(page, 'controls-main').waitFor({ state: 'detached' })
+  await page.close()
+  const restored = await context.newPage()
+  await restored.goto(
+    `http://127.0.0.1:${address.port}/?workspace=schedule-test`
+  )
+  await restored.waitForFunction(
+    () =>
+      document.getElementById('connection-status')?.textContent === 'Connected'
+  )
+  assert.equal(await panel(restored, 'controls-main').count(), 0)
+  assert.equal(await restored.locator('.workspace-sidebar').isVisible(), false)
+  assert.equal(
+    await restored.locator('.panel-toolbar').first().isVisible(),
+    false
+  )
+  assert.equal(
+    await restored.getByPlaceholder('Filter airport / callsign').count(),
+    0
+  )
+  assert.equal(
+    await restored.getByLabel('Strip callsign filter', { exact: true }).count(),
+    0
+  )
+  await restored.screenshot({ path: 'docs/validation/layout-clean.png' })
+  await enableLayout(restored)
+  await restored.screenshot({ path: 'docs/validation/layout-editing.png' })
   assert.deepEqual(errors, [])
   const report = {
     date: new Date().toISOString(),
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
+      'clean default mode, layout toggle, removed filters, explicit saved preference restored over unsaved changes',
       'clickable four-state runway cycle, red reciprocal/wind warnings and cross-window synchronization',
       'five-level schedule start/reset and both traffic directions',
       'inactive strips three simulation minutes before handoff, stable automatic activation',

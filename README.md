@@ -92,10 +92,13 @@ scenario reload. See [schedule behavior and limits](docs/schedule.md).
 
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
 aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.
+The workspace starts in clean operating mode. Press Layout in the top bar to reveal the
+Panels sidebar, tabs and arrangement controls; press it again to hide them. Save Layout
+records your preference for the next simulation start or workspace reopening.
+
 The workspace starts with Radar, Strips, Communications and Controls panels. Drag tabs to
 rearrange or split groups; resize dividers, or use each panel's Move and Size controls.
-Add more panel instances from the sidebar. Filters, radar settings and command drafts
-belong to each panel. Selecting a strip or radar symbol targets its stable aircraft ID.
+Add more panel instances from the sidebar. Radar filters, radar settings and command drafts belong to each panel. Selecting a strip or radar symbol targets its stable aircraft ID.
 
 Detach opens a separate window through a user action. Move that window to another monitor;
 Attach back returns its panel to the main window. Each window has its own Socket.IO
