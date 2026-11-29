@@ -1,9 +1,9 @@
 {
-  "date": "2026-11-29T11:31:43.071Z",
+  "date": "2026-11-29T11:41:13.423Z",
   "browser": "157.0.8103.78",
   "checks": [
     "three panel types, shared synthetic METAR and all runway statuses",
-    "hold-to-preview from strips, schedule and radar; release clears the route",
+    "hold-to-preview from strips, schedule and radar; full-route auto-fit, floating waypoint details and exact viewport restoration on release",
     "independent radar map-category checkboxes and saved visibility restored on restart/reload",
     "clean default mode, layout toggle, removed filters, explicit saved preference restored over unsaved changes",
     "clickable four-state runway cycle, red reciprocal/wind warnings and cross-window synchronization",

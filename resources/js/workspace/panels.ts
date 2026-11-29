@@ -103,6 +103,8 @@ export class PanelRenderer implements IContentRenderer {
   private result?: HTMLElement
   private body?: HTMLElement
   private radarHost?: HTMLElement
+  private routeDetails?: HTMLElement
+  private routeDetailsSignature = ''
   private rows = new Map<string, HTMLButtonElement>()
   private busy = false
   private initReady = false
@@ -408,7 +410,10 @@ export class PanelRenderer implements IContentRenderer {
     this.radarHost = element('div', 'radar-host')
     this.radarHost.setAttribute('aria-busy', 'true')
     const canvas = element('canvas')
-    this.radarHost.append(canvas)
+    this.routeDetails = element('aside', 'route-details')
+    this.routeDetails.hidden = true
+    this.routeDetails.setAttribute('aria-label', 'Route details')
+    this.radarHost.append(canvas, this.routeDetails)
     this.body!.append(controls, this.radarHost)
     const graphic = new Canvas({
       element: canvas,
@@ -710,6 +715,65 @@ export class PanelRenderer implements IContentRenderer {
       state.scenario
     )
     this.canvas.showRoutePreview(preview?.segments ?? [], preview?.callsign)
+    if (!this.routeDetails) return
+    this.routeDetails.hidden = !preview
+    const signature = JSON.stringify(
+      preview
+        ? [
+            preview.callsign,
+            preview.routeName,
+            preview.mode,
+            preview.airport,
+            preview.runway,
+            preview.legs,
+          ]
+        : null
+    )
+    if (signature === this.routeDetailsSignature) return
+    this.routeDetailsSignature = signature
+    this.routeDetails.replaceChildren()
+    if (!preview) return
+    this.routeDetails.append(
+      element('strong', '', `${preview.callsign} · ${preview.routeName}`),
+      element(
+        'p',
+        '',
+        `${preview.mode}${preview.airport ? ` · ${preview.airport}` : ''}${preview.runway ? ` · RWY ${preview.runway}` : ''}`
+      )
+    )
+    const list = element('ol')
+    for (const leg of preview.legs) {
+      const parts = [
+        `${leg.identifier || 'Unnamed leg'} · ${leg.type ?? 'Unknown'}`,
+      ]
+      if (leg.heading !== undefined) parts.push(`course ${leg.heading}°`)
+      if (leg.distance !== undefined) parts.push(`${leg.distance} NM`)
+      if (leg.altitude_1 !== undefined || leg.altitude_2 !== undefined)
+        parts.push(
+          `altitude ${[leg.altitude_1, leg.altitude_2].filter((n) => n !== undefined).join(' / ')} ft (constraint ${leg.altitude_constraint ?? 'unspecified'})`
+        )
+      if (leg.speed_1 !== undefined || leg.speed_2 !== undefined)
+        parts.push(
+          `speed ${[leg.speed_1, leg.speed_2].filter((n) => n !== undefined).join(' / ')} kt (constraint ${leg.speed_constraint ?? 'unspecified'})`
+        )
+      if (leg.coordinate)
+        parts.push(
+          `${leg.coordinate.latitude.toFixed(4)}, ${leg.coordinate.longitude.toFixed(4)}`
+        )
+      list.append(element('li', '', parts.join(' · ')))
+    }
+    this.routeDetails.append(list)
+    if (!preview.legs.length)
+      this.routeDetails.append(
+        element('p', '', 'No waypoint legs for the current clearance.')
+      )
+    this.routeDetails.append(
+      element(
+        'small',
+        '',
+        'Schematic geometry; non-geographic legs break the drawn route.'
+      )
+    )
   }
   focus() {
     ;(

@@ -4,6 +4,7 @@ import {
   zoomAt,
   waypointCategory,
   waypointNameGroup,
+  fitRoutePreview,
 } from './view'
 
 it('retains the geographic projection and handles zero coordinates', () => {
@@ -50,4 +51,33 @@ it('separates alphabetic and digit-bearing waypoint labels', () => {
     expect(waypointNameGroup(label)).toBe('waypoints1')
   for (const label of ['RF428', 'D117P', '01ABC', 'ABC1', '12345'])
     expect(waypointNameGroup(label)).toBe('waypoints2')
+})
+
+it('fits full preview bounds with padding and overlay space without zooming in', () => {
+  const points = [
+    { x: -3000, y: -2000 },
+    { x: 5000, y: 4000 },
+  ]
+  const viewport = { width: 600, height: 500 },
+    original = { x: 100, y: 80, scale: 1 }
+  const fit = fitRoutePreview(points, viewport, original)
+  expect(fit.scale).toBeLessThan(original.scale)
+  for (const point of points) {
+    expect(point.x * fit.scale + fit.x).toBeGreaterThanOrEqual(24 - 1e-9)
+    expect(point.x * fit.scale + fit.x).toBeLessThanOrEqual(576 + 1e-9)
+    expect(point.y * fit.scale + fit.y).toBeGreaterThanOrEqual(24 - 1e-9)
+    expect(point.y * fit.scale + fit.y).toBeLessThanOrEqual(289 + 1e-9)
+  }
+  expect(fitRoutePreview(points, viewport, fit)).toEqual(fit)
+  expect(fitRoutePreview([], viewport, original)).toBe(original)
+  expect(
+    fitRoutePreview(
+      [
+        { x: 40, y: 40 },
+        { x: 60, y: 60 },
+      ],
+      viewport,
+      original
+    )
+  ).toBe(original)
 })

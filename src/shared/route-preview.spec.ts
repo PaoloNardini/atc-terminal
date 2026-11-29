@@ -45,6 +45,14 @@ it('projects active clearance geometry and drops old procedure previews after a 
         snapshot.scenario
       )?.segments
     ).toHaveLength(1)
+    const preview = resolveRoutePreview(
+      { planeId: plane.id },
+      new Map(snapshot.planes.map((p) => [p.id, p])),
+      [],
+      snapshot.scenario
+    )
+    expect(preview?.routeName).toBe('TEST')
+    expect(preview?.legs.map((leg) => leg.identifier)).toEqual(['A', 'B'])
     simulation.applyCommand({
       planeId: plane.id,
       action: { type: 'heading', heading: 180 },

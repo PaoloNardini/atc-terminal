@@ -46,6 +46,30 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
     legIndex: p.navigation.index,
     completed: p.navigation.completed,
     issue: p.navigation.issue,
+    previewLegs:
+      p.navigation.mode === 'procedure'
+        ? p.navigation.steps.map((step) => ({
+            identifier: step.identifier,
+            type: step.type,
+            coordinate: coordinate(step.coordinate),
+            heading: step.heading,
+            distance: step.distance,
+            altitude_constraint: step.altitude_constraint,
+            altitude_1: step.altitude_1,
+            altitude_2: step.altitude_2,
+            speed_constraint: step.speed_constraint,
+            speed_1: step.speed_1,
+            speed_2: step.speed_2,
+          }))
+        : p.navigation.mode === 'direct' && p.navigation.target
+          ? [
+              {
+                identifier: 'Direct-to target',
+                type: 'DF',
+                coordinate: { ...p.navigation.target },
+              },
+            ]
+          : [],
     previewSegments:
       p.navigation.mode === 'procedure'
         ? procedureSegments(

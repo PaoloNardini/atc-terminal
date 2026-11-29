@@ -3,6 +3,7 @@ import type {
   PlaneSnapshot,
   ScenarioSnapshot,
   ScheduledFlight,
+  RoutePreviewLeg,
 } from './protocol'
 import type * as t from 'io-ts'
 export type RoutePoint = t.TypeOf<typeof CoordinateSnapshot>
@@ -30,7 +31,17 @@ export const resolveRoutePreview = (
   planes: Map<string, PlaneSnapshot>,
   flights: ScheduledFlight[],
   scenario: ScenarioSnapshot | null
-): { callsign: string; segments: RoutePoint[][] } | undefined => {
+):
+  | {
+      callsign: string
+      segments: RoutePoint[][]
+      routeName: string
+      legs: t.TypeOf<typeof RoutePreviewLeg>[]
+      airport?: string
+      runway?: string
+      mode: string
+    }
+  | undefined => {
   if (!target) return
   const flight = target.flightId
     ? flights.find((f) => f.id === target.flightId)
@@ -39,6 +50,14 @@ export const resolveRoutePreview = (
   if (plane)
     return {
       callsign: plane.callsign,
+      routeName:
+        plane.navigation?.mode === 'procedure'
+          ? (plane.procedure ?? 'Procedure')
+          : (plane.navigation?.mode ?? 'No assigned route'),
+      legs: plane.navigation?.previewLegs ?? [],
+      airport: plane.schedule?.airport,
+      runway: plane.runway,
+      mode: plane.navigation?.mode ?? 'unassigned',
       segments: plane.navigation?.previewSegments ?? [],
     }
   if (target.planeId || !flight || flight.status !== 'scheduled') return
@@ -49,6 +68,11 @@ export const resolveRoutePreview = (
   )
   return {
     callsign: flight.callsign,
+    routeName: flight.procedure,
+    legs: route?.legs ?? [],
+    airport: flight.airport,
+    runway: flight.runway,
+    mode: 'scheduled procedure',
     segments: route ? procedureSegments(route.legs) : [],
   }
 }

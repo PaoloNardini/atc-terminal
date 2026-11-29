@@ -18,6 +18,7 @@ import {
   ViewParameters,
   zoomAt,
   project,
+  fitRoutePreview,
   defaultRadarSettings,
   type RadarSettings,
 } from './view'
@@ -56,6 +57,8 @@ export class Canvas implements RadarDisplay {
   private selectedId?: string
   private suppressSelection = false
   private visible = true
+  private previewView?: { zoom: number; centerX: number; centerY: number }
+  private previewPoints: { x: number; y: number }[] = []
   private filters = defaultRadarSettings()
   constructor(
     private readonly options: {
@@ -74,6 +77,7 @@ export class Canvas implements RadarDisplay {
   }
   getSettings(): RadarSettings {
     if (!this.ready) return { ...this.filters }
+    if (this.previewView) return { ...this.filters, ...this.previewView }
     return {
       ...this.filters,
       zoom: this.mainContainer.scale.x,
@@ -299,6 +303,7 @@ export class Canvas implements RadarDisplay {
     this.mainContainer.y += dy
     this.app.renderer.resize(width, height, window.devicePixelRatio || 1)
     this.app.stage.hitArea = new Rectangle(0, 0, width, height)
+    if (this.previewView) this.fitPreview()
     this.invalidate()
   }
   invalidate = () => {
@@ -319,6 +324,28 @@ export class Canvas implements RadarDisplay {
     callsign?: string
   ) {
     if (!this.ready || this.disposed) return
+    if (callsign && segments.some((segment) => segment.length)) {
+      if (!this.previewView) {
+        const { zoom, centerX, centerY } = this.getSettings()
+        this.previewView = { zoom, centerX, centerY }
+      }
+      this.previewPoints = segments
+        .flat()
+        .map((point) =>
+          project(point.latitude, point.longitude, this.parameters)
+        )
+      this.fitPreview()
+    } else if (this.previewView) {
+      const saved = this.previewView
+      this.previewView = undefined
+      this.previewPoints = []
+      this.mainContainer.scale.set(saved.zoom)
+      this.parameters.currentScale = saved.zoom
+      this.mainContainer.position.set(
+        this.app.screen.width / 2 - saved.centerX * saved.zoom,
+        this.app.screen.height / 2 - saved.centerY * saved.zoom
+      )
+    }
     this.routePreview.clear()
     let count = 0
     for (const segment of segments) {
@@ -329,19 +356,37 @@ export class Canvas implements RadarDisplay {
         count++
       }
     }
-    this.routePreview.stroke({ width: 2, color: 0xffd166, alpha: 0.95 })
+    this.routePreview.stroke({
+      width: 2 / this.mainContainer.scale.x,
+      color: 0xffd166,
+      alpha: 0.95,
+    })
     for (const point of segments.flat()) {
       const p = project(point.latitude, point.longitude, this.parameters)
-      this.routePreview.circle(p.x, p.y, 3)
+      this.routePreview.circle(p.x, p.y, 3 / this.mainContainer.scale.x)
     }
-    this.routePreview.stroke({ width: 1, color: 0xffd166, alpha: 0.95 })
+    this.routePreview.stroke({
+      width: 1 / this.mainContainer.scale.x,
+      color: 0xffd166,
+      alpha: 0.95,
+    })
     this.app.canvas.setAttribute(
       'aria-description',
       callsign
-        ? `${callsign}: ${count ? 'Assigned route preview' : 'No geographic route assigned'}`
+        ? `${callsign}: ${count ? `Assigned route preview; zoom ${this.mainContainer.scale.x.toFixed(4)}` : 'No geographic route assigned'}`
         : ''
     )
     this.invalidate()
+  }
+  private fitPreview() {
+    const next = fitRoutePreview(this.previewPoints, this.app.screen, {
+      x: this.mainContainer.x,
+      y: this.mainContainer.y,
+      scale: this.mainContainer.scale.x,
+    })
+    this.mainContainer.position.set(next.x, next.y)
+    this.mainContainer.scale.set(next.scale)
+    this.parameters.currentScale = next.scale
   }
   addRunway = (runway: RunwaySnapshot) => {
     this.navigation.addChild(new RunwayGraphic(runway, this.parameters))

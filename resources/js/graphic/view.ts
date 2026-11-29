@@ -104,3 +104,44 @@ export const waypointCategory = (
 /** Use the displayed identifier, never coordinate-qualified internal dictionary keys. */
 export const waypointNameGroup = (label: string) =>
   /[0-9]/.test(label) ? 'waypoints2' : 'waypoints1'
+
+/** Temporary fit only: never zoom in; reserve room below the route for its details overlay. */
+export const fitRoutePreview = (
+  points: { x: number; y: number }[],
+  viewport: { width: number; height: number },
+  current: { x: number; y: number; scale: number }
+) => {
+  if (!points.length) return current
+  const padding = Math.min(24, viewport.width / 8, viewport.height / 8)
+  const width = Math.max(1, viewport.width - padding * 2)
+  const height = Math.max(
+    1,
+    viewport.height - padding * 2 - Math.min(220, viewport.height * 0.35) - 12
+  )
+  if (
+    points.every(
+      (p) =>
+        p.x * current.scale + current.x >= padding &&
+        p.x * current.scale + current.x <= padding + width &&
+        p.y * current.scale + current.y >= padding &&
+        p.y * current.scale + current.y <= padding + height
+    )
+  )
+    return current
+  const xs = points.map((p) => p.x),
+    ys = points.map((p) => p.y)
+  const minX = Math.min(...xs),
+    maxX = Math.max(...xs),
+    minY = Math.min(...ys),
+    maxY = Math.max(...ys)
+  const scale = Math.min(
+    current.scale,
+    width / Math.max(1, maxX - minX),
+    height / Math.max(1, maxY - minY)
+  )
+  return {
+    scale,
+    x: padding + width / 2 - ((minX + maxX) / 2) * scale,
+    y: padding + height / 2 - ((minY + maxY) / 2) * scale,
+  }
+}

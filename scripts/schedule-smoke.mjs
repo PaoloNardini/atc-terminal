@@ -191,11 +191,28 @@ try {
     panel(page, 'strips-main').locator(`[data-plane-id="${plane.id}"]`),
     panel(page, 'schedule-main').locator(`[data-flight-id="${pending.id}"]`),
   ]) {
+    const originalPixels = await radarCanvas.screenshot()
     await source.hover()
     await page.mouse.down()
     await waitPreview(true)
+    await panel(page, 'radar-main')
+      .locator('.route-details:not([hidden])')
+      .waitFor()
+    assert.ok(
+      (await panel(page, 'radar-main').locator('.route-details li').count()) > 0
+    )
+    assert.match(await radarCanvas.getAttribute('aria-description'), /zoom 0\./)
     await page.mouse.up()
     await waitPreview(false)
+    assert.equal(
+      await panel(page, 'radar-main').locator('.route-details').isVisible(),
+      false
+    )
+    assert.deepEqual(
+      await radarCanvas.screenshot(),
+      originalPixels,
+      'release restores exact previous radar pixels'
+    )
   }
   // Center the aircraft using the same world projection as the saved radar view.
   const box = await radarCanvas.boundingBox()
@@ -236,7 +253,9 @@ try {
   await page.mouse.move(box.x + box.width / 2 + 3, box.y + box.height / 2 + 3)
   await page.mouse.down()
   await waitPreview(true)
-  await radarCanvas.screenshot({ path: 'docs/validation/route-preview.png' })
+  await panel(page, 'radar-main').screenshot({
+    path: 'docs/validation/route-preview.png',
+  })
   await page.mouse.up()
   await waitPreview(false)
   assert.deepEqual(app.context.scenario.weather, weather)
@@ -404,7 +423,7 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
-      'hold-to-preview from strips, schedule and radar; release clears the route',
+      'hold-to-preview from strips, schedule and radar; full-route auto-fit, floating waypoint details and exact viewport restoration on release',
       'independent radar map-category checkboxes and saved visibility restored on restart/reload',
       'clean default mode, layout toggle, removed filters, explicit saved preference restored over unsaved changes',
       'clickable four-state runway cycle, red reciprocal/wind warnings and cross-window synchronization',

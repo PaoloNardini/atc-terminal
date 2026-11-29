@@ -99,6 +99,29 @@ export const TrafficSnapshot = t.type({
   issues: t.array(t.string),
 })
 export type TrafficSnapshot = t.TypeOf<typeof TrafficSnapshot>
+export const RoutePreviewLeg = t.intersection([
+  t.type({ identifier: t.string }),
+  t.partial({
+    type: t.string,
+    coordinate: CoordinateSnapshot,
+    heading: finite,
+    distance: finite,
+    navaid_id: t.string,
+    turn_direction: t.string,
+    track_bearing: finite,
+    track_distance: finite,
+    altitude_constraint: finite,
+    altitude_1: finite,
+    altitude_2: finite,
+    speed_constraint: finite,
+    speed_1: finite,
+    speed_2: finite,
+    overfly: finite,
+    leg_distance: finite,
+    change_flight_status: t.string,
+    inbound: t.boolean,
+  }),
+])
 export const PlaneSnapshot = t.intersection([
   t.type({
     id: t.string,
@@ -135,6 +158,7 @@ export const PlaneSnapshot = t.intersection([
       t.partial({
         issue: t.string,
         previewSegments: t.array(t.array(CoordinateSnapshot)),
+        previewLegs: t.array(RoutePreviewLeg),
       }),
     ]),
   }),
@@ -171,29 +195,7 @@ export const WaypointSnapshot = t.intersection([
   t.partial({ navaidType: finite }),
 ])
 export type WaypointSnapshot = t.TypeOf<typeof WaypointSnapshot>
-const StepSnapshot = t.intersection([
-  t.type({ identifier: t.string }),
-  t.partial({
-    type: t.string,
-    coordinate: CoordinateSnapshot,
-    heading: finite,
-    distance: finite,
-    navaid_id: t.string,
-    turn_direction: t.string,
-    track_bearing: finite,
-    track_distance: finite,
-    altitude_constraint: finite,
-    altitude_1: finite,
-    altitude_2: finite,
-    speed_constraint: finite,
-    speed_1: finite,
-    speed_2: finite,
-    overfly: finite,
-    leg_distance: finite,
-    change_flight_status: t.string,
-    inbound: t.boolean,
-  }),
-])
+const StepSnapshot = RoutePreviewLeg
 const RouteSnapshot = t.intersection([
   t.type({ name: t.string, name2: t.string, legs: t.array(StepSnapshot) }),
   t.partial({
