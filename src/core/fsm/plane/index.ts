@@ -55,6 +55,8 @@ export type AirplaneEvents =
   | { type: 'Reached target FL' }
   | { type: 'Reached target HDG' }
   | { type: 'Reached target KTS' }
+  | { type: 'Schedule Departure' }
+  | { type: 'Schedule Arrival' }
   | { type: 'Clear to Taxi' }
   | { type: 'Hold position' }
   | { type: 'Clear to Take-Off'; TARGET_KTS: number }
@@ -428,7 +430,20 @@ export const machine = setup({
     },
     FlightPhase: {
       initial: 'Rest',
+      on: {
+        'Schedule Departure': { target: '.ScheduledHold' },
+        'Schedule Arrival': { target: '.STAR' },
+      },
       states: {
+        ScheduledHold: {
+          entry: 'setPhaseHold',
+          on: {
+            'Clear to Take-Off': {
+              target: 'Take-Off-Run',
+              guard: 'canTakeOffRun',
+            },
+          },
+        },
         Rest: {
           entry: 'setPhaseRest',
           on: {

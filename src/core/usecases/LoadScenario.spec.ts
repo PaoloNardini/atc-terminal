@@ -147,7 +147,22 @@ it('loads bundled ROME with valid references, stable route counts, and publishes
       context: app.context,
       useCases: app.useCases,
     })
-    expect(scenarioSnapshot(app.context.scenario)).toEqual(first)
+    const reloaded = scenarioSnapshot(app.context.scenario)
+    // Navigation is stable; synthetic weather and operational runway selection regenerate on load.
+    expect({ ...reloaded, weather: [], runways: [] }).toEqual({
+      ...first,
+      weather: [],
+      runways: [],
+    })
+    expect(
+      reloaded.runways.map(
+        ({ active, takeoff, landing, status, ...runway }) => runway
+      )
+    ).toEqual(
+      first.runways.map(
+        ({ active, takeoff, landing, status, ...runway }) => runway
+      )
+    )
     expect(app.context.generation).toBe(2)
   } finally {
     await app.close()

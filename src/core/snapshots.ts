@@ -35,6 +35,9 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   departure: p.airp_dep,
   destination: p.airp_dest,
   procedure: p.navigation.route?.name,
+  runway: p.runway?.name,
+  scheduleId: p.scheduleId,
+  schedule: p.schedule ? { ...p.schedule } : undefined,
   phase: p.motion.PHASE,
   ground: p.motion.GROUND,
   navigation: {
@@ -80,6 +83,7 @@ const routeSnapshot = (r: AtsRoute) => ({
 })
 export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
   name: s.name,
+  weather: s.weather.map((w) => ({ ...w })),
   latitudeCenter: s.latitudeCenter,
   longitudeCenter: s.longitudeCenter,
   airports: s.airports.map((a) => ({
@@ -92,6 +96,7 @@ export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
     name: r.name,
     label1: r.label1,
     label2: r.label2,
+    status: r.status,
     active: r.active,
     takeoff: r.takeoff,
     landing: r.landing,
@@ -141,6 +146,7 @@ export const simulationSnapshot = (
 ): SimulationSnapshot => ({
   ...stateHeader(context),
   type: 'SNAPSHOT',
+  traffic: trafficSnapshot(context),
   subscriptions,
   scenario: subscriptions.includes('scenario')
     ? scenarioSnapshot(context.scenario)
@@ -151,4 +157,10 @@ export const simulationSnapshot = (
   planes: subscriptions.includes('planes')
     ? context.planes.map(planeSnapshot)
     : [],
+})
+
+export const trafficSnapshot = (context: Context) => ({
+  ...context.traffic,
+  flights: context.traffic.flights.map((f) => ({ ...f })),
+  issues: [...context.traffic.issues],
 })

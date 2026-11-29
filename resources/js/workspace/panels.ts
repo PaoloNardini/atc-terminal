@@ -1,3 +1,4 @@
+import { renderOperations, flightTime, flightTiming } from './operations'
 import type { GroupPanelPartInitParameters, IContentRenderer } from 'dockview'
 import { Canvas } from '../graphic/canvas'
 import { defaultRadarSettings } from '../graphic/view'
@@ -22,6 +23,21 @@ export const registry = {
     title: titles.communications,
     aircraftCommands: true,
     simulationCommands: true,
+  },
+  schedule: {
+    title: titles.schedule,
+    aircraftCommands: false,
+    simulationCommands: true,
+  },
+  metar: {
+    title: titles.metar,
+    aircraftCommands: false,
+    simulationCommands: false,
+  },
+  runways: {
+    title: titles.runways,
+    aircraftCommands: false,
+    simulationCommands: false,
   },
   controls: {
     title: titles.controls,
@@ -224,6 +240,8 @@ export class PanelRenderer implements IContentRenderer {
     this.body = element('div', `panel-body ${this.panel.type}-body`)
     this.element.append(this.body)
     if (this.panel.type === 'controls') this.mountControls()
+    else if (['schedule', 'metar', 'runways'].includes(this.panel.type))
+      this.mountOperations()
     else {
       this.mountCommand()
       if (this.panel.type === 'radar') void this.mountRadar()
@@ -440,6 +458,57 @@ export class PanelRenderer implements IContentRenderer {
     tools.append(filter, sort)
     this.body!.append(tools, element('div', 'strips-list'))
   }
+  private complexitySelect() {
+    const select = element('select')
+    select.setAttribute('aria-label', 'Simulation complexity')
+    for (const [index, title] of [
+      '1 · Easy',
+      '2 · Relaxed',
+      '3 · Moderate',
+      '4 · Busy',
+      '5 · Difficult',
+    ].entries()) {
+      const option = element('option', '', title)
+      option.value = String(index + 1)
+      select.append(option)
+    }
+    select.value = String(
+      this.settings.complexity ?? this.host.connection.state.traffic.complexity
+    )
+    select.addEventListener('change', () => {
+      this.settings.complexity = Number(select.value)
+      this.persist()
+    })
+    return select
+  }
+  private mountOperations() {
+    if (this.panel.type === 'schedule') {
+      this.result = element('div', 'command-result')
+      this.result.setAttribute('role', 'status')
+      const tools = element('div', 'control-buttons')
+      const complexity = this.complexitySelect()
+      tools.append(
+        complexity,
+        button(
+          'Start/Reset simulation',
+          () => this.send(`!START ${complexity.value}`),
+          this.host.notice
+        )
+      )
+      this.body!.append(tools)
+      this.element.append(this.result)
+    }
+    const filter = element('input')
+    filter.placeholder = 'Filter airport / callsign'
+    filter.setAttribute('aria-label', `${this.panel.title} filter`)
+    filter.value = this.settings.filter
+    filter.addEventListener('input', () => {
+      this.settings.filter = filter.value.slice(0, 128)
+      this.persist()
+      this.refresh('snapshot')
+    })
+    this.body!.append(filter, element('div', 'operations-content'))
+  }
   private mountControls() {
     this.result = element('div', 'command-result')
     this.result.setAttribute('role', 'status')
@@ -451,9 +520,17 @@ export class PanelRenderer implements IContentRenderer {
       ['Resume', '!RESUME'],
       ['×1', '!X1'],
       ['×2', '!X2'],
-      ['Reset simulation', '!RESET'],
     ])
       actions.append(button(label, () => this.send(text), this.host.notice))
+    const complexity = this.complexitySelect()
+    actions.append(
+      complexity,
+      button(
+        'Start/Reset simulation',
+        () => this.send(`!START ${complexity.value}`),
+        this.host.notice
+      )
+    )
     this.body!.append(
       element('p', 'control-clock'),
       actions,
@@ -479,7 +556,14 @@ export class PanelRenderer implements IContentRenderer {
       !state.planes.has(this.settings.selectedPlaneId)
     )
       this.settings.selectedPlaneId = undefined
-    if (this.panel.type === 'radar' && this.canvas && this.initReady) {
+    if (['schedule', 'metar', 'runways'].includes(this.panel.type)) {
+      renderOperations(
+        this.body!.querySelector('.operations-content')!,
+        this.panel.type,
+        state,
+        this.settings.filter
+      )
+    } else if (this.panel.type === 'radar' && this.canvas && this.initReady) {
       if (change === 'snapshot')
         this.canvas.replaceState(state.scenario, [...state.planes.values()])
       else if (change === 'plane' && planeId) {
@@ -488,7 +572,7 @@ export class PanelRenderer implements IContentRenderer {
       }
     } else if (
       this.panel.type === 'strips' &&
-      (change === 'plane' || change === 'snapshot')
+      (change === 'plane' || change === 'snapshot' || change === 'time')
     ) {
       const list = this.body!.querySelector('.strips-list')!
       const planes = [...state.planes.values()]
@@ -506,7 +590,14 @@ export class PanelRenderer implements IContentRenderer {
           row.remove()
           this.rows.delete(id)
         }
-      for (const [index, plane] of planes.entries()) {
+      const arrivals = element('div', 'strip-group')
+      arrivals.append(element('h3', '', 'Arrivals'))
+      const departures = element('div', 'strip-group')
+      departures.append(element('h3', '', 'Departures'))
+      const other = element('div', 'strip-group')
+      other.append(element('h3', '', 'Other traffic'))
+      list.replaceChildren(arrivals, departures, other)
+      for (const plane of planes) {
         let row = this.rows.get(plane.id)
         if (!row) {
           row = element('button', 'flight-strip')
@@ -523,10 +614,45 @@ export class PanelRenderer implements IContentRenderer {
           'aria-pressed',
           String(plane.id === this.settings.selectedPlaneId)
         )
-        if (list.children[index] !== row)
-          list.insertBefore(row, list.children[index] ?? null)
+        const flight =
+          plane.schedule ??
+          state.traffic.flights.find((f) => f.id === plane.scheduleId)
+        if (flight)
+          row.textContent += `\n${flightTiming(flight, state.time.elapsedSeconds)} · RWY ${flight.runway}`
+        const group =
+          flight?.direction === 'arrival' ||
+          (!flight &&
+            plane.destination &&
+            state.scenario?.airports.some((a) => a.icao === plane.destination))
+            ? arrivals
+            : flight?.direction === 'departure' ||
+                (plane.departure &&
+                  state.scenario?.airports.some(
+                    (a) => a.icao === plane.departure
+                  ))
+              ? departures
+              : other
+        group.append(row)
       }
-      if (!planes.length) {
+      const upcoming = state.traffic.flights.filter(
+        (f) =>
+          f.status === 'scheduled' &&
+          f.handoffSeconds - state.time.elapsedSeconds <=
+            state.traffic.previewSeconds &&
+          f.callsign.toUpperCase().includes(this.settings.filter.toUpperCase())
+      )
+      for (const flight of upcoming) {
+        const row = element(
+          'div',
+          'flight-strip inactive-strip',
+          `${flight.callsign}  ${flight.aircraft}  · Pending handoff\n${flight.departure} → ${flight.destination}  · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)} · handoff ${flightTime(flight.handoffSeconds)}`
+        )
+        row.dataset.flightId = flight.id
+        ;(flight.direction === 'arrival' ? arrivals : departures).append(row)
+      }
+      for (const group of [arrivals, departures, other])
+        if (group.children.length === 1) group.remove()
+      if (!planes.length && !upcoming.length) {
         if (!list.querySelector('.empty'))
           list.append(element('p', 'empty', 'No aircraft match this view.'))
       } else list.querySelector('.empty')?.remove()

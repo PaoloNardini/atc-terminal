@@ -16,7 +16,8 @@
     "dev:server": "APP_VERSION=$npm_package_version nodemon --exec ts-node --files --project tsconfig.json src/start.ts",
     "dev:client": "vite --config vite.config.mts",
     "typecheck:client": "tsc --project tsconfig-browser.json",
-    "test:workspace": "node scripts/workspace-smoke.mjs"
+    "test:workspace": "node scripts/workspace-smoke.mjs",
+    "test:schedule": "node scripts/schedule-smoke.mjs"
   },
   "devDependencies": {
     "@splidejs/splide": "^2.4.21",

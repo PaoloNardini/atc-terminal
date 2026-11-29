@@ -1,4 +1,5 @@
 export type AircraftAction =
+  | { type: 'takeoff' }
   | { type: 'heading'; heading: number; direction?: 'L' | 'R' }
   | { type: 'speed'; knots: number }
   | { type: 'altitude'; feet: number }
@@ -43,6 +44,7 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
         remaining.match(
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
+        remaining.match(/^(TAKEOFF)()(?=\s|$)/) ||
         remaining.match(/^(PROC|TO)\s*([A-Z0-9]{1,10})(?=\s|$)/) ||
         remaining.match(
           /^(RAD)\s+(\d{1,3})\s+(TO|FROM)\s+([A-Z0-9]{1,10})(?=\s|$)/
@@ -53,6 +55,9 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
       const [text, alias, a, b, c] = match
       let action: AircraftAction
       switch (alias) {
+        case 'TAKEOFF':
+          action = { type: 'takeoff' }
+          break
         case 'H':
         case 'HDG':
           action = { type: 'heading', heading: number(a, 360) % 360 }

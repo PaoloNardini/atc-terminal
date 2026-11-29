@@ -65,6 +65,40 @@ export const CoordinateSnapshot = t.type({
   latitude: finite,
   longitude: finite,
 })
+export const ScheduledFlight = t.intersection([
+  t.type({
+    id: t.string,
+    callsign: t.string,
+    aircraft: t.string,
+    direction: t.keyof({ arrival: null, departure: null }),
+    airport: t.string,
+    departure: t.string,
+    destination: t.string,
+    runway: t.string,
+    procedure: t.string,
+    routeKey: t.string,
+    scheduledSeconds: finite,
+    estimatedSeconds: finite,
+    handoffSeconds: finite,
+    delaySeconds: finite,
+    stand: t.string,
+    status: t.keyof({ scheduled: null, active: null, blocked: null }),
+  }),
+  t.partial({
+    planeId: t.string,
+    actualHandoffSeconds: finite,
+    issue: t.string,
+  }),
+])
+export type ScheduledFlight = t.TypeOf<typeof ScheduledFlight>
+export const TrafficSnapshot = t.type({
+  running: t.boolean,
+  complexity: finite,
+  previewSeconds: finite,
+  flights: t.array(ScheduledFlight),
+  issues: t.array(t.string),
+})
+export type TrafficSnapshot = t.TypeOf<typeof TrafficSnapshot>
 export const PlaneSnapshot = t.intersection([
   t.type({
     id: t.string,
@@ -91,6 +125,9 @@ export const PlaneSnapshot = t.intersection([
     departure: t.string,
     destination: t.string,
     procedure: t.string,
+    scheduleId: t.string,
+    schedule: ScheduledFlight,
+    runway: t.string,
     phase: t.string,
     ground: t.boolean,
     navigation: t.intersection([
@@ -112,6 +149,7 @@ export const RunwaySnapshot = t.intersection([
     heading: t.type({ degrees: finite }),
     strip_length: finite,
     strip_width: finite,
+    status: t.string,
   }),
 ])
 export type RunwaySnapshot = t.TypeOf<typeof RunwaySnapshot>
@@ -165,6 +203,19 @@ const RouteSnapshot = t.intersection([
     mapFixPos: finite,
   }),
 ])
+export const WeatherReport = t.type({
+  icao: t.string,
+  windDirection: finite,
+  windSpeed: finite,
+  temperature: finite,
+  dewpoint: finite,
+  qnh: finite,
+  visibility: finite,
+  condition: t.string,
+  observedSeconds: finite,
+  metar: t.string,
+})
+export type WeatherReport = t.TypeOf<typeof WeatherReport>
 export const ScenarioSnapshot = t.type({
   name: t.string,
   latitudeCenter: finite,
@@ -180,6 +231,7 @@ export const ScenarioSnapshot = t.type({
   waypoints: t.record(t.string, WaypointSnapshot),
   atsRoutes: t.array(RouteSnapshot),
   procedures: t.array(RouteSnapshot),
+  weather: t.array(WeatherReport),
 })
 export type ScenarioSnapshot = t.TypeOf<typeof ScenarioSnapshot>
 export const StateHeader = t.type({
@@ -212,7 +264,10 @@ export const SimulationSnapshot = t.intersection([
     scenario: t.union([ScenarioSnapshot, t.null]),
     planes: t.array(PlaneSnapshot),
   }),
-  t.partial({ communications: t.array(Communication) }),
+  t.partial({
+    communications: t.array(Communication),
+    traffic: TrafficSnapshot,
+  }),
 ])
 export type SimulationSnapshot = t.TypeOf<typeof SimulationSnapshot>
 export const ScenarioMessage = t.intersection([
@@ -231,6 +286,7 @@ export type PlaneMessage = t.TypeOf<typeof PlaneMessage>
 export const TimeMessage = t.intersection([
   StateHeader,
   t.type({ type: t.literal('TIME') }),
+  t.partial({ traffic: TrafficSnapshot }),
 ])
 export type TimeMessage = t.TypeOf<typeof TimeMessage>
 export const RadioMessage = t.intersection([

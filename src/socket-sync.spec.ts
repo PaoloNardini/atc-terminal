@@ -221,7 +221,7 @@ it('shares bounded communications and fences strip commands against stale aircra
       panelId: 'strips-main',
       text: 'PLANE0 H180 S240 F120',
     })
-    await request(a, 'TALK', '!RESET')
+    await request(a, 'GEN', { type: 'RESET', requestId: 'clear-history-test' })
     await request(a, 'TALK', '!P+')
     const replacement = app.context.planes[0]
     const before = replacement.heading_target

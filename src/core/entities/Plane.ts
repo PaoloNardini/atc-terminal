@@ -1,3 +1,4 @@
+import type { ScheduledFlight } from '../../shared/protocol'
 import { randomUUID } from 'crypto'
 import { createActor, type ActorOptions, type ActorRefFrom } from 'xstate'
 import type { Airline } from './Airline'
@@ -34,6 +35,8 @@ export class Plane {
   private readonly clock: AircraftClock
   private readonly delayed = new Set<unknown>()
   navigation = newNavigation()
+  scheduleId?: string
+  schedule?: ScheduledFlight
   label = ''
   airline?: Airline
   callsign?: string
@@ -334,6 +337,8 @@ export const planeMove = (plane: Plane, elapsedSeconds: number): void => {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0)
     throw new Error('Elapsed seconds must be finite and nonnegative')
   if (elapsedSeconds === 0) return
+  if (plane.actor.getSnapshot().matches({ FlightPhase: 'ScheduledHold' }))
+    return
   planeAdvance2NextStep(plane)
   updateGuidance(plane)
   const previous = plane.getLatLon()

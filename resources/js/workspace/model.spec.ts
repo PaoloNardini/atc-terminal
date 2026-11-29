@@ -109,6 +109,9 @@ it('keeps multiple radar views independent, prunes obsolete detached geometry an
   expect(layout.docks.away).toBeUndefined()
   const reset = reduceLayout(layout, { type: 'reset' })
   expect(reset.epoch).toBe(layout.epoch + 1)
-  expect(reset.panels).toHaveLength(4)
+  expect(reset.panels.filter((p) => !p.hidden)).toHaveLength(4)
+  expect(reset.panels.map((p) => p.type)).toEqual(
+    expect.arrayContaining(['schedule', 'metar', 'runways'])
+  )
   expect(reset.revision).toBe(layout.revision + 1)
 })

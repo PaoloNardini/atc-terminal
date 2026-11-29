@@ -1,4 +1,5 @@
 import type {
+  TrafficSnapshot,
   TimeMessage,
   RadioMessage,
   Communication,
@@ -21,6 +22,13 @@ export class DisplayState {
     paused: false,
     discardedSeconds: 0,
   }
+  traffic: TrafficSnapshot = {
+    running: false,
+    complexity: 1,
+    previewSeconds: 180,
+    flights: [],
+    issues: [],
+  }
   communications: Communication[] = []
   scenario: ScenarioSnapshot | null = null
   planes = new Map<string, PlaneSnapshot>()
@@ -41,6 +49,13 @@ export class DisplayState {
         return false
       this.simulationId = message.simulationId
       this.generation = message.generation
+      this.traffic = message.traffic ?? {
+        running: false,
+        complexity: 1,
+        previewSeconds: 180,
+        flights: [],
+        issues: [],
+      }
       this.scenario = message.scenario
       this.communications = message.communications ?? []
       this.planes = new Map(message.planes.map((p) => [p.id, p]))
@@ -62,6 +77,8 @@ export class DisplayState {
       else if (message.type !== 'TIME')
         this.planes.set(message.plane.id, message.plane)
     }
+    if (message.type === 'TIME' && message.traffic)
+      this.traffic = message.traffic
     this.time = message.time
     this.revision = message.revision
     return true

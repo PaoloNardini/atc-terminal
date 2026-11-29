@@ -27,7 +27,7 @@ export const benchmarkPlane = (i: number, count = 20): PlaneSnapshot => ({
   status: '',
 })
 const canvas = new Canvas()
-const scenario: ScenarioSnapshot = baseline
+const scenario: ScenarioSnapshot = { ...baseline, weather: [] }
 const run = async (count: number) => {
   const planes = Array.from({ length: count }, (_, i) =>
     benchmarkPlane(i, count)

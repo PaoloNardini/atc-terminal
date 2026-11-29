@@ -159,7 +159,7 @@ Simulation commands use the configured prefix, default `!`:
 - `!LS` / `!LOADSCENARIO`: await loading the hard-coded `ROME` scenario and broadcast its data.
 - `!P+` / `!ADDPLANE`: create a randomized test plane and broadcast its display data.
 - `!PAUSE` / `!RESUME` and `!X1` / `!X2`: control the shared simulation clock and publish timing state.
-- `!RESET`: stop aircraft actors, clear aircraft/scenario, replace parameters and timing, increment the reset generation, and synchronize all views.
+- `!START 1` … `!START 5` / `!RESET [1–5]`: restart scheduled traffic in the loaded scenario, preserve weather/runways, reset actors/time/history, increment generation and synchronize all views. The low-level `GEN RESET` request retains its legacy clear-only behavior.
 
 Pure [`parseRadio`](../src/core/commands.ts) converts text into validated domain actions before application, while the application layer resolves aircraft and returns partial results. Aircraft action aliases remain heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), flight level (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). Basic syntax bounds are heading/radial 0–360, speed 0–999 knots, and flight level 0–999 (converted to feet). These bounds do not implement aircraft-performance or traffic safety policy; those checks belong to later plan phases. The README's larger legacy command list is not the active parser contract.
 
@@ -201,11 +201,10 @@ Hidden radar panels stop rendering; inactive HTML panels rebuild from current di
 
 The framework-free public `dockview` package (8.10.0) handles in-window docking, tabs,
 splits and divider resizing. The application owns detached-window lifecycle rather than
-relaying simulation traffic through a library popup. The registry offers radar, live strips,
-communications and simulation controls. Each instance has a stable ID, title, location,
+relaying simulation traffic through a library popup. The registry offers radar, live strips, communications, simulation controls, Schedule, METAR and Runways. Each instance has a stable ID, title, location,
 hidden flag and settings. Filters, sort order, selected aircraft, command drafts and radar
 view settings are panel-local. Strips project current/target flight values and available
-route/airport metadata; ETA/ETD and scheduled traffic are not yet modeled.
+route/airport metadata, ETA/ETD and pending scheduled handoffs grouped into arrivals and departures.
 
 [`model.ts`](../resources/js/workspace/model.ts) validates version-1 layouts with bounded
 panel/settings data, an epoch and revision, and Dockview arrangements per window.
@@ -237,6 +236,36 @@ storage. Separate origins/profiles do not share layouts. Workspace names separat
 not backend simulations or authorization. Monitor placement is manual; no screen-placement
 permission is requested. See [Phase 7 validation](validation/phase-7.md) for browser evidence.
 
+## Scheduled traffic and synthetic weather
+
+[`weather.ts`](../src/core/weather.ts) generates one synthetic METAR-style report per airport
+on scenario installation. The server keeps reports in Scenario and publishes them in plain
+scenario snapshots. The policy selects headwind runways with at most 15 kt crosswind and
+replaces scenery operation flags, including CLOSED flags, as confirmed for this feature.
+Generated winds are 0–25 kt. Reports are fixed until scenario reload, explicitly marked as
+simulation day 01 / 00:00Z; there is no external weather service or ATIS integration.
+
+[`traffic.ts`](../src/core/traffic.ts) defines five slot intervals, signed timing variation,
+a small synthetic remote-airport network and geographic procedure selection. Only procedures
+accepted by existing guidance and matching airport/runway are eligible. Direction compatibility
+uses the remote-airport bearing and route entry/exit geometry; missing operations are reported
+rather than replaced by fabricated guidance.
+
+Simulation owns a rolling-hour schedule and advances handoffs on virtual time. Pause stops
+handoffs; acceleration applies to countdowns and activation. Scheduled entries have stable
+IDs, planned/estimated times, separate handoff times, assignments and lifecycle status.
+Inactive strips appear three minutes before handoff. Departures spawn at synthetic holding
+points, remain stationary in an explicit untimed actor state and require `TAKEOFF` to begin
+the simplified speed/climb model. Arrivals spawn at their STAR entry. Active aircraft retain
+plain scheduling metadata for strips independently of recent schedule-row retention.
+
+Full snapshots and ordered TIME messages carry scheduling state; the existing one-connection
+per-window path distributes it without a second timer or browser-owned aircraft generation.
+The three additional panels use HTML/CSS and the existing ownership/disposal mechanisms.
+See [schedule.md](schedule.md) for confirmed decisions, lead times, command semantics,
+screenshots and limits. Taxi/line-up behavior, complete takeoff/landing performance, automatic
+active-aircraft retirement, dynamic weather, ATC delay attribution and scoring remain future work.
+
 ## HTTP and configuration
 
 [`src/gateways/http/index.ts`](../src/gateways/http/index.ts) exposes:
@@ -267,6 +296,7 @@ The repository uses pnpm 10.11.0 with a single `pnpm-lock.yaml`, imported from t
 | `pnpm build:assets` | Builds frontend HTML and assets into `dist-client/` using Vite |
 | `pnpm test` | Runs Jest with ts-jest in a Node environment |
 | `pnpm build` | Cleans both outputs, checks browser types, builds both outputs in parallel, then tests |
+| `pnpm test:schedule` | Runs isolated Chrome schedule, weather, runway and panel handoff checks |
 | `pnpm test:workspace` | Runs an isolated backend and installed Chrome for multi-window lifecycle regression |
 | `pnpm start` | Runs `dist/start.js` with configuration from environment/dotenv |
 
@@ -274,7 +304,7 @@ The server uses its existing CommonJS compiler configuration. `tsconfig-browser.
 
 The frontend imports workspace SCSS and Dockview CSS. Dockview is a separate vendor chunk. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
-Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transitions, legacy callbacks, catch-up bounds, reset/disposal, and timer ordering without HTTP, navigation files, or real sleeps. Scheduler tests cover queue failures, pulse coalescing, and reset generations. Aircraft regressions additionally cover retargeting, exact capture and modes, forced/circular turns, short-sample fractions, direct-to crossings, basic procedure/radial/holding guidance, route replacement, and rejection without losing the current clearance. Other tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
+Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transitions, legacy callbacks, catch-up bounds, reset/disposal, and timer ordering without HTTP, navigation files, or real sleeps. Scheduler tests cover queue failures, pulse coalescing, and reset generations. Aircraft regressions additionally cover retargeting, exact capture and modes, forced/circular turns, short-sample fractions, direct-to crossings, basic procedure/radial/holding guidance, route replacement, and rejection without losing the current clearance. Other tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness. Schedule/weather regressions additionally cover generated wind bounds, runway selection, slot density/variation, pause, rolling replenishment, one-time activation and explicit departure release.
 
 ## Architectural constraints
 
@@ -284,7 +314,7 @@ The current architecture is suitable for understanding a single shared simulatio
 - Simulation state is lost on restart. Scenario file reads are asynchronous; CPU parsing still uses the server event loop.
 - The supported guidance subset does not cover all bundled RNAV leg types or a complete altitude/speed-constraint engine. Unsupported procedures are rejected, and operational phase/safety behavior remains future work.
 - Acknowledgment timeout means the outcome is unknown; automatic replay/deduplication of aircraft commands is not implemented. Review the synchronized state before retrying.
-- Placeholder HTTP APIs and the SQLite adapter remain inactive. Full pilot behavior, speech, safety scoring and schedule-driven strips remain later phases.
+- Placeholder HTTP APIs and the SQLite adapter remain inactive. Full pilot behavior, speech and safety scoring remain later phases.
 - Build output and lifecycle checks now cover the Phase 1 migration. Deployment image scripts still reference an absent `docker/Prod.dockerfile`; no deployment pipeline has been created or activated.
 
 For changes, follow the active chain from `src/start.ts` through use cases and adapters, then inspect the matching browser consumer. Root-level legacy code and the FSM design notes provide historical context, but do not by themselves establish active behavior.

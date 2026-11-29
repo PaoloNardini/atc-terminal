@@ -98,6 +98,22 @@ The active radar now imports pinned PixiJS 8.23.0 through Vite and explicitly pe
 
 Validation includes fixture success/failure and ordered-load tests, repeated ROME validation, server/socket integration, two real browser views, fixed-scene visual/performance comparisons, high-DPI rendering, viewport interactions, rapid replacements and repeated application disposal. Measurements, exact renderer limits and reproduction instructions are in [Phase 5–6 validation](validation/phase-5-6.md). The WebGL representative scene meets the recorded frame-submission target; stress capacity is documented rather than generalized to all hardware. Phase 7 is implemented (see below). Safety/pilot behavior, full RNAV constraints and ETA/ETD scheduling remain later phases.
 
+### Scheduled traffic and weather implementation
+
+The user-requested [Schedule/METAR/Runways scope](schedule.md) is implemented ahead of the
+remaining speech/pilot phases. The backend owns a rolling-hour schedule, five complexity
+levels, signed timing variation, ETA/ETD, pending-strip preview and one-time aircraft
+handoffs. Synthetic METAR reports and headwind/crosswind runway selection are generated
+on scenario load; scenery operational flags may be replaced, as confirmed. Start/Reset
+retains the loaded scenario and weather and creates a fresh run. Geographic SID/STAR
+selection uses only the guidance subset already executable by the simulation.
+
+Schedule, METAR and Runways are regular detachable workspace panels. Scheduled departures
+wait for explicit TAKEOFF; the existing simplified flight dynamics remain. Full clearance
+logic, schedule-driven pilot requests, landing/departure completion, ATC delay attribution
+and scoring are still required in later phases. The schedule document records the exact
+implemented behavior and browser validation, avoiding a claim that Phase 12 is complete.
+
 ### Phase 7 implementation
 
 Implemented the panel workspace using the public Dockview 8.10.0 vanilla package: stable

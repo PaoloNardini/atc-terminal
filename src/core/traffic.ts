@@ -1,0 +1,141 @@
+import type { Scenario } from './entities/Scenario'
+import { Plane } from './entities/Plane'
+import { AtsRoute, RouteType } from './entities/AtsRoute'
+import { LatLon } from '../helpers/latlon'
+import type { ScheduledFlight } from '../shared/protocol'
+
+// Coordinates from bundled cycle 1712 Airports.txt; synthetic traffic, not published timetables.
+const network = [
+  ['EDDF', 50.033306, 8.570456],
+  ['EGLL', 51.4775, -0.461389],
+  ['EHAM', 52.308056, 4.764167],
+  ['LEBL', 41.296944, 2.078333],
+  ['LFPG', 49.009722, 2.547778],
+  ['LOWW', 48.110278, 16.569722],
+  ['LSZH', 47.458056, 8.548056],
+] as const
+export const SLOT_INTERVALS = [360, 240, 180, 120, 60] as const
+export const PREVIEW_SECONDS = 180
+export const routeKey = (r: AtsRoute) =>
+  [r.icao, r.type, r.name, r.name2, r.type_number].join('/')
+export type FlightOption = {
+  airport: string
+  remote: string
+  direction: 'arrival' | 'departure'
+  runway: string
+  route: AtsRoute
+}
+const difference = (a: number, b: number) =>
+  Math.abs(((a - b + 540) % 360) - 180)
+
+export const flightOptions = (scenario: Scenario): FlightOption[] => {
+  const probe = new Plane()
+  const executable = scenario.atsRoutes.filter((route) => {
+    if (route.type !== RouteType.SID && route.type !== RouteType.STAR)
+      return false
+    try {
+      probe.followProcedure(route, scenario.waypoints)
+      return true
+    } catch {
+      return false
+    }
+  })
+  probe.dispose()
+  const options: FlightOption[] = []
+  for (const runway of scenario.runways) {
+    const airport = scenario.airports.find((a) => a.icao === runway.icao)
+    if (!airport?.coordinate || !runway.name) continue
+    const origin = new LatLon(
+      airport.coordinate.getLatitude(),
+      airport.coordinate.getLongitude()
+    )
+    for (const direction of ['departure', 'arrival'] as const) {
+      if (!(direction === 'departure' ? runway.takeoff : runway.landing))
+        continue
+      const routes = executable.filter(
+        (r) =>
+          r.icao === airport.icao &&
+          r.type ===
+            (direction === 'departure' ? RouteType.SID : RouteType.STAR) &&
+          (!r.runwayName ||
+            r.runwayName === 'ALL' ||
+            r.runwayName === runway.name)
+      )
+      for (const [remote, latitude, longitude] of network) {
+        if (scenario.airports.some((a) => a.icao === remote)) continue
+        const bearing = origin.bearingTo(new LatLon(latitude, longitude))
+        const candidates = routes
+          .flatMap((route) => {
+            const legs =
+              direction === 'departure' ? [...route.legs].reverse() : route.legs
+            const point = legs.find((s) => s.coordinate)?.coordinate
+            if (
+              !point ||
+              origin.distanceTo(
+                new LatLon(point.getLatitude(), point.getLongitude())
+              ) < 1852
+            )
+              return []
+            const error = difference(
+              bearing,
+              origin.bearingTo(
+                new LatLon(point.getLatitude(), point.getLongitude())
+              )
+            )
+            return error <= 90 ? [{ route, error }] : []
+          })
+          .sort(
+            (a, b) =>
+              a.error - b.error ||
+              routeKey(a.route).localeCompare(routeKey(b.route))
+          )
+        if (candidates[0])
+          options.push({
+            airport: airport.icao!,
+            remote,
+            direction,
+            runway: runway.name,
+            route: candidates[0].route,
+          })
+      }
+    }
+  }
+  return options
+}
+export const makeFlight = (
+  option: FlightOption,
+  sequence: number,
+  generation: number,
+  slot: number,
+  complexity: number,
+  random: () => number
+): ScheduledFlight => {
+  const delaySeconds = Math.round(
+    (random() * 2 - 1) * [30, 45, 60, 90, 120][complexity - 1]
+  )
+  const departure =
+    option.direction === 'departure' ? option.airport : option.remote
+  const destination =
+    option.direction === 'arrival' ? option.airport : option.remote
+  return {
+    id: `flight-${generation}-${sequence}`,
+    callsign: `${['AZA', 'DLH', 'BAW', 'AFR', 'KLM'][sequence % 5]}${100 + sequence}`,
+    aircraft: 'B738',
+    direction: option.direction,
+    airport: option.airport,
+    departure,
+    destination,
+    runway: option.runway,
+    procedure: option.route.name,
+    routeKey: routeKey(option.route),
+    scheduledSeconds: slot,
+    estimatedSeconds: Math.max(0, slot + delaySeconds),
+    delaySeconds,
+    handoffSeconds: Math.max(
+      0,
+      slot + delaySeconds - (option.direction === 'arrival' ? 600 : 120)
+    ),
+    status: 'scheduled',
+    stand: `${option.direction === 'arrival' ? 'GATE' : 'STAND'} ${1 + (sequence % 80)}`,
+  }
+}

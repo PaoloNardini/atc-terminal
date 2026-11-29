@@ -1,3 +1,12 @@
+import {
+  flightOptions,
+  makeFlight,
+  routeKey,
+  SLOT_INTERVALS,
+  type FlightOption,
+} from './traffic'
+import { LatLon } from '../helpers/latlon'
+import { generateWeather, selectRunways } from './weather'
 import { Context } from './entities/Context'
 import { validateScenario } from './scenario'
 import { Parameters } from './entities/Parameters'
@@ -30,6 +39,9 @@ export class Simulation {
   private readonly random: () => number
   private disposed = false
   private aircraftSequence = 0
+  private flightSequence = 0
+  private nextSlot = 600
+  private options: FlightOption[] = []
 
   constructor(options: { simulationId?: string; random?: () => number } = {}) {
     this.context = new Context(options.simulationId)
@@ -102,7 +114,27 @@ export class Simulation {
       if (!fix) throw new Error(`Waypoint ${name} not found`)
       return fix
     }
+    const holding = plane.actor
+      .getSnapshot()
+      .matches({ FlightPhase: 'ScheduledHold' })
+    if (holding && action.type !== 'takeoff')
+      throw Error(
+        'Aircraft is at the holding point; issue TAKEOFF before flight instructions'
+      )
     switch (action.type) {
+      case 'takeoff': {
+        if (!holding || !plane.runway?.takeoff)
+          throw Error(
+            'Aircraft is not awaiting takeoff on an available departure runway'
+          )
+        plane.actor.send({
+          type: 'Clear to Take-Off',
+          TARGET_KTS: plane.motion.V2,
+        })
+        plane.setSpeedKts(180)
+        plane.setTargetAltitudeFeet(5000)
+        break
+      }
       case 'heading':
         plane.vectorToHeading(
           number(action.heading, 360) % 360,
@@ -167,6 +199,8 @@ export class Simulation {
       for (const plane of this.context.planes)
         planeMove(plane, milliseconds / 1000)
       this.clock.advance(milliseconds)
+      this.context.elapsedSeconds = this.clock.now / 1000
+      this.advanceTraffic()
       remainingMs -= milliseconds
     }
     this.context.elapsedSeconds = this.clock.now / 1000
@@ -184,6 +218,16 @@ export class Simulation {
     for (const plane of this.context.planes) plane.dispose()
     this.context.planes = []
     this.context.communications = []
+    this.context.traffic = {
+      running: false,
+      complexity: 1,
+      previewSeconds: 180,
+      flights: [],
+      issues: [],
+    }
+    this.options = []
+    this.flightSequence = 0
+    this.nextSlot = 600
     this.context.scenario = new Scenario()
     this.context.parameters = new Parameters()
     this.context.mainTimer = this.context.lastTimer = 0
@@ -194,10 +238,143 @@ export class Simulation {
     this.aircraftSequence = 0
     this.clock.reset()
   }
+  startTraffic(complexity: number) {
+    this.assertActive()
+    if (!Number.isInteger(complexity) || complexity < 1 || complexity > 5)
+      throw Error('Complexity must be an integer from 1 to 5')
+    if (!this.context.scenario.name)
+      throw Error('Load a scenario before starting scheduled traffic')
+    const scenario = this.context.scenario
+    const options = flightOptions(scenario)
+    if (!options.length)
+      throw Error(
+        'No executable SID/STAR with compatible runway, wind and remote direction; load another scenario'
+      )
+    this.reset()
+    this.context.scenario = scenario
+    Object.assign(this.context.parameters, {
+      minCoordinates: scenario.minCoordinates,
+      maxCoordinates: scenario.maxCoordinates,
+      latitudeCenter: scenario.latitudeCenter,
+      longitudeCenter: scenario.longitudeCenter,
+    })
+    this.options = options
+    this.context.traffic.running = true
+    this.context.traffic.complexity = complexity
+    for (const airport of scenario.airports)
+      for (const direction of ['arrival', 'departure'] as const)
+        if (
+          !options.some(
+            (o) => o.airport === airport.icao && o.direction === direction
+          )
+        )
+          this.context.traffic.issues.push(
+            `${airport.icao}: no compatible executable ${direction === 'arrival' ? 'STAR/ARR' : 'SID/DEP'}; flights omitted`
+          )
+    this.advanceTraffic()
+  }
+  private advanceTraffic() {
+    const traffic = this.context.traffic
+    if (!traffic.running) return
+    const now = this.context.elapsedSeconds
+    // Keep the upcoming hour plus a bounded recent history. Aircraft remain owned by the simulation.
+    traffic.flights = traffic.flights.filter(
+      (f) => f.status === 'scheduled' || f.handoffSeconds >= now - 900
+    )
+    while (this.nextSlot <= now + 3600) {
+      const option =
+        this.options[
+          Math.min(
+            this.options.length - 1,
+            Math.floor(this.random() * this.options.length)
+          )
+        ]
+      traffic.flights.push(
+        makeFlight(
+          option,
+          this.flightSequence++,
+          this.context.generation,
+          this.nextSlot,
+          traffic.complexity,
+          this.random
+        )
+      )
+      this.nextSlot += SLOT_INTERVALS[traffic.complexity - 1]
+    }
+    for (const flight of traffic.flights) {
+      if (flight.status !== 'scheduled' || flight.handoffSeconds > now) continue
+      const runway = this.context.scenario.runways.find(
+        (r) => r.icao === flight.airport && r.name === flight.runway
+      )
+      const route = this.context.scenario.atsRoutes.find(
+        (r) => routeKey(r) === flight.routeKey
+      )
+      const plane = new Plane({
+        id: `${this.context.simulationId}:${this.context.generation}:scheduled:${flight.id}`,
+        clock: this.clock,
+        random: this.random,
+      })
+      try {
+        if (!runway?.coordinate1 || !route)
+          throw Error('Assigned runway/procedure unavailable')
+        plane.callsign = plane.completeCallsign = flight.callsign
+        plane.scheduleId = flight.id
+        plane.schedule = flight
+        plane.airp_dep = flight.departure
+        plane.airp_dest = flight.destination
+        plane.runway = runway
+        plane.followProcedure(route, this.context.scenario.waypoints)
+        if (flight.direction === 'departure') {
+          if (!runway.takeoff) throw Error('Departure runway closed')
+          // Synthetic holding point 0.1 NM behind the threshold; not a modeled taxiway.
+          const point = new LatLon(
+            runway.coordinate1.getLatitude(),
+            runway.coordinate1.getLongitude()
+          ).destinationPoint(185.2, (runway.heading!.degrees! + 180) % 360)
+          plane.setCoordinate(new Coordinate(point.lat, point.lon))
+          plane.setCurrentHeadingDegrees(runway.heading!.degrees!)
+          plane.setCurrentSpeedKts(0)
+          plane.setCurrentAltitudeFeet(0)
+          plane.actor.send({ type: 'Schedule Departure' })
+        } else {
+          if (!runway.landing) throw Error('Arrival runway closed')
+          const entry = plane.navigation.steps.find(
+            (step) => step.coordinate
+          )?.coordinate
+          if (!entry) throw Error('STAR has no entry geometry')
+          plane.setCoordinate(
+            new Coordinate(entry.getLatitude(), entry.getLongitude())
+          )
+          plane.setCurrentAltitudeFeet(12000)
+          plane.setCurrentSpeedKts(240)
+          plane.setCurrentHeadingDegrees(
+            new LatLon(entry.getLatitude(), entry.getLongitude()).bearingTo(
+              new LatLon(
+                runway.coordinate1.getLatitude(),
+                runway.coordinate1.getLongitude()
+              )
+            )
+          )
+          plane.actor.send({ type: 'Schedule Arrival' })
+        }
+        flight.planeId = plane.id
+        flight.actualHandoffSeconds = now
+        flight.status = 'active'
+        this.context.planes.push(plane)
+      } catch (error) {
+        plane.dispose()
+        flight.status = 'blocked'
+        flight.issue =
+          error instanceof Error ? error.message : 'Handoff unavailable'
+      }
+    }
+  }
   installScenario(scenario: Scenario) {
     this.assertActive()
     validateScenario(scenario)
     this.reset()
+    scenario.weather = generateWeather(scenario, this.random)
+    selectRunways(scenario, scenario.weather)
     this.context.scenario = scenario
     Object.assign(this.context.parameters, {
       minCoordinates: scenario.minCoordinates,

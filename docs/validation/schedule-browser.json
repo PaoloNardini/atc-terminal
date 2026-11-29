@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-29T10:10:19.385Z",
+  "browser": "157.0.8103.78",
+  "checks": [
+    "three panel types, shared synthetic METAR and all runway statuses",
+    "five-level schedule start/reset and both traffic directions",
+    "inactive strips three simulation minutes before handoff, stable automatic activation",
+    "weather retained across traffic reset",
+    "schedule detach, reload, settings preservation and attach-back without duplicate aircraft"
+  ],
+  "errors": []
+}

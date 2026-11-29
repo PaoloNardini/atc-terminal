@@ -4,6 +4,9 @@ export const panelTypes = [
   'strips',
   'communications',
   'controls',
+  'schedule',
+  'metar',
+  'runways',
 ] as const
 export type PanelType = (typeof panelTypes)[number]
 export type PanelSettings = {
@@ -11,6 +14,7 @@ export type PanelSettings = {
   filter: string
   sort: 'callsign' | 'altitude'
   selectedPlaneId?: string
+  complexity?: number
   radar?: RadarSettings
 }
 export type Panel = {
@@ -33,6 +37,9 @@ export const titles: Record<PanelType, string> = {
   strips: 'Flight strips',
   communications: 'Communications',
   controls: 'Simulation controls',
+  schedule: 'Schedule',
+  metar: 'METAR',
+  runways: 'Runways',
 }
 export const settings = (): PanelSettings => ({
   draft: '',
@@ -48,7 +55,7 @@ export const defaultLayout = (): Layout => ({
     type,
     title: titles[type],
     location: 'main',
-    hidden: false,
+    hidden: ['schedule', 'metar', 'runways'].includes(type),
     settings: settings(),
   })),
   docks: {},
@@ -71,6 +78,15 @@ export const readSettings = (value: unknown): PanelSettings => {
     draft: value.draft,
     filter: value.filter,
     sort: value.sort as PanelSettings['sort'],
+  }
+  if (value.complexity !== undefined) {
+    if (
+      !Number.isInteger(value.complexity) ||
+      Number(value.complexity) < 1 ||
+      Number(value.complexity) > 5
+    )
+      throw Error('Invalid complexity')
+    result.complexity = Number(value.complexity)
   }
   if (value.selectedPlaneId !== undefined) {
     if (

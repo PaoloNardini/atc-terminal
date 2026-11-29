@@ -55,7 +55,7 @@ export const createUseCase =
       const [control, ...arguments_] = parsed.action.split(' ')
       if (
         arguments_.length &&
-        (!['LS', 'LOADSCENARIO'].includes(control) ||
+        (!['LS', 'LOADSCENARIO', 'START', 'RESET'].includes(control) ||
           arguments_.length !== 1 ||
           !/^[A-Z0-9_-]{1,32}$/.test(arguments_[0]))
       )
@@ -69,8 +69,23 @@ export const createUseCase =
         }
       try {
         switch (control) {
+          case 'START':
           case 'RESET':
-            return { context, result: await reset() }
+            simulation.startTraffic(
+              Number(arguments_[0] ?? context.traffic.complexity)
+            )
+            await useCases.dispatch({
+              context,
+              msgType: SocketMsgType.MSG_GENERAL,
+              payload: { type: 'SNAPSHOT' },
+            })
+            return {
+              context,
+              result: success('Scheduled simulation started', [
+                'RESET',
+                'START',
+              ]),
+            }
           case 'LS':
           case 'LOADSCENARIO':
             await useCases.loadScenario({
@@ -112,12 +127,15 @@ export const createUseCase =
               },
             }
         }
-      } catch {
+      } catch (error) {
         return {
           context,
           result: {
             status: 'error',
-            message: 'Simulation command failed; no completion acknowledged',
+            message:
+              ['START', 'RESET'].includes(control) && error instanceof Error
+                ? error.message
+                : 'Simulation command failed; no completion acknowledged',
             appliedActions: [],
           },
         }

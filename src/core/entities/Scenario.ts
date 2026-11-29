@@ -1,3 +1,4 @@
+import type { WeatherReport } from '../../shared/protocol'
 import { Airport, Plane } from '.'
 import { Coordinate } from '../valueObjects'
 import { AtsRoute } from './AtsRoute'
@@ -5,6 +6,7 @@ import { Runway } from './Runway'
 import { Waypoint } from './Waypoint'
 
 export class Scenario {
+  weather: WeatherReport[] = []
   name: string = ''
   minCoordinates?: Coordinate
   maxCoordinates?: Coordinate

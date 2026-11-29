@@ -1,4 +1,4 @@
-import type { Communication } from '../../shared/protocol'
+import type { Communication, TrafficSnapshot } from '../../shared/protocol'
 import { randomUUID } from 'crypto'
 import { AtsRoute } from './AtsRoute'
 import { Parameters } from './Parameters'
@@ -15,6 +15,13 @@ export class Context {
   rate: 1 | 2 = 1
   constructor(simulationId: string = randomUUID()) {
     this.simulationId = simulationId
+  }
+  traffic: TrafficSnapshot = {
+    running: false,
+    complexity: 1,
+    previewSeconds: 180,
+    flights: [],
+    issues: [],
   }
   communications: Communication[] = []
   generation = 0

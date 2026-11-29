@@ -9,6 +9,7 @@ import {
   scenarioSnapshot,
   simulationSnapshot,
   stateHeader,
+  trafficSnapshot,
 } from '../snapshots'
 
 export const useCaseName = 'dispatch'
@@ -45,6 +46,7 @@ export const createUseCase =
         await transportGateway.sendMessage('TIME', {
           ...stateHeader(context),
           type: 'TIME',
+          traffic: trafficSnapshot(context),
         })
         break
       case SocketMsgType.MSG_GENERAL:

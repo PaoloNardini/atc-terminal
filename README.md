@@ -65,8 +65,8 @@ Socket.IO's browser client is also imported through Vite.
 Dockview 8.10.0 manages the panel layout; workspace styles live in `resources/scss/main.scss`. Do not use generated `public/` output from the former Webpack build.
 
 Enter `!LS` (or `!LS ROME`) to load the ROME scenario and `!P+` to add a test aircraft in any panel command form, or use the Controls panel. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
-simulation. Use `!RESET` explicitly to clear aircraft, scenario, and simulation timing
-for every connected browser. A successful scenario load also clears aircraft and resets time;
+simulation. Use Start/Reset simulation (or `!START 1` through `!START 5`) to create scheduled traffic
+in the loaded scenario. `!RESET` restarts traffic at the current complexity, preserving weather. A successful scenario load also clears aircraft and resets time;
 a failed load preserves the running state. `!LS NAME` selects a configured scenery.
 Command results appear beside the originating form and in Communications; partial
 results list instructions already applied, so review state before resubmitting. Aircraft commands
@@ -81,6 +81,14 @@ previous lateral guidance; speed/altitude changes preserve it. Procedure guidanc
 currently supports IF/TF/DF/CF/CA/VA/VM/HM; unsupported legs or missing required
 geometry return an error without replacing the active route. Full RNAV constraints
 and pilot requests remain planned work.
+
+Schedule, METAR and Runways panels are available through the Add buttons (or Show in a new
+layout's sidebar). Schedule creates rolling arrivals/departures with ETA/ETD; inactive strips
+appear three simulation minutes before handoff. Select complexity 1–5 before Start/Reset.
+Departures wait at holding points for `CALLSIGN TAKEOFF`; arrivals follow assigned STARs.
+Synthetic weather is generated per airport on scenario load, with winds up to 25 kt.
+Wind-based DEP/ARR/CLSD selection replaces scenery runway flags. Weather stays fixed until
+scenario reload. See [schedule behavior and limits](docs/schedule.md).
 
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
 aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.
@@ -100,7 +108,7 @@ browser profile. Local layout storage is independent of server simulation state.
 `?workspace=NAME` layouts still control the same backend simulation. Reset workspace resets
 only the layout; Reset simulation affects every connected browser.
 
-Run `pnpm test:workspace` after building to exercise the isolated multi-window browser smoke
+Run `pnpm test:schedule` for schedule/weather checks or `pnpm test:workspace` after building to exercise the isolated multi-window browser smoke
 test using installed Google Chrome (`CHROME_BIN` can select another Chrome executable).
 See [Phase 7 validation](docs/validation/phase-7.md) for coverage and screenshots.
 

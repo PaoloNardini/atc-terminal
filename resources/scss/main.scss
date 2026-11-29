@@ -282,3 +282,97 @@ summary:focus-visible {
 .panel-size input {
   width: 80px;
 }
+
+.operations-content {
+  color: #9fbbb0;
+  font: 12px/1.5 monospace;
+}
+.schedule-body > input,
+.metar-body > input,
+.runways-body > input {
+  margin: 8px;
+}
+.operations-note {
+  padding: 0 10px;
+  color: #78958c;
+}
+.operations-warning {
+  padding: 8px;
+  color: #e2b36e;
+}
+.schedule-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(230px, 1fr));
+}
+.schedule-column {
+  min-width: 0;
+  border-right: 1px solid #34483f;
+}
+.schedule-column h3,
+.strip-group h3,
+.metar-report h3,
+.runway-airport h3 {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 5px 8px;
+  margin: 0;
+  border-bottom: 1px solid #34483f;
+}
+.schedule-flight {
+  padding: 7px 9px;
+  border-bottom: 1px solid #23382f;
+}
+.schedule-flight:nth-child(even) {
+  background: #15221f;
+}
+.flight-identity {
+  font-weight: bold;
+}
+.flight-times {
+  color: #67bba0;
+}
+.flight-assignment,
+.flight-handoff {
+  font-size: 11px;
+  color: #7a968a;
+}
+.schedule-flight.blocked {
+  border-left: 3px solid #e2b36e;
+}
+.inactive-strip {
+  opacity: 0.6;
+  border-left: 3px solid #75978c;
+  cursor: default;
+}
+.metar-report,
+.runway-airport {
+  margin: 10px;
+  border: 1px solid #34483f;
+  background: #101c18;
+}
+.metar-report p,
+.wind-heading,
+.runway-row {
+  padding: 6px 10px;
+  margin: 0;
+}
+.wind-heading {
+  font-size: 17px;
+  font-weight: bold;
+}
+.metar-raw,
+.runways-in-use {
+  border-top: 1px solid #34483f;
+}
+.runway-row.in-use {
+  color: #85d2b0;
+}
+.runway-row.closed {
+  color: #89978f;
+}
+.strip-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}

@@ -1,0 +1,185 @@
+import { Simulation } from './Simulation'
+import { seededRandom } from './SimulationClock'
+import { makeScenarioGateway } from '../infrastructure/navdata/plainTextGateway/Scenario'
+import { generateWeather, selectRunways } from './weather'
+import { flightOptions, makeFlight, SLOT_INTERVALS } from './traffic'
+import { DisplayState } from '../shared/display-state'
+import { SimulationSnapshot, TimeMessage } from '../shared/protocol'
+import { stateHeader, trafficSnapshot } from './snapshots'
+
+jest.setTimeout(20000)
+const advance = (simulation: Simulation, seconds: number) => {
+  for (let time = 0; time < seconds; time += 2)
+    simulation.tick(Math.min(2, seconds - time))
+}
+it('generates bounded reproducible weather and selects headwind/crosswind runways and replaces scenery operation flags', async () => {
+  const scenario = await makeScenarioGateway().loadScenarioByName('ROME')
+  expect(generateWeather(scenario, seededRandom(9))).toEqual(
+    generateWeather(scenario, seededRandom(9))
+  )
+  const originallyClosed = new Set(
+    scenario.runways.filter((r) => r.status === 'CLOSED')
+  )
+  let reopened = false
+  for (let direction = 0; direction < 360; direction += 10) {
+    const weather = generateWeather(scenario, () => direction / 360)
+    for (const w of weather) {
+      w.windDirection = direction
+      w.windSpeed = 25
+    }
+    selectRunways(scenario, weather)
+    for (const r of scenario.runways.filter((r) => r.active)) {
+      if (originallyClosed.has(r)) reopened = true
+      expect(r.status).not.toBe('CLOSED')
+      const angle = ((r.heading!.degrees! - direction) * Math.PI) / 180
+      expect(25 * Math.cos(angle)).toBeGreaterThanOrEqual(-0.01)
+      expect(Math.abs(25 * Math.sin(angle))).toBeLessThanOrEqual(15)
+      if (r.status === 'ARRIVAL') expect(r.takeoff).toBe(false)
+      if (r.status === 'DEPARTURE') expect(r.landing).toBe(false)
+    }
+    expect(weather.every((w) => w.windSpeed >= 0 && w.windSpeed <= 25)).toBe(
+      true
+    )
+  }
+  expect(reopened).toBe(true)
+})
+it('starts a rolling deterministic schedule, releases each handoff once, pauses, and preserves scenario weather on restart', async () => {
+  const simulation = new Simulation({
+    simulationId: 'schedule',
+    random: seededRandom(42),
+  })
+  try {
+    simulation.installScenario(
+      await makeScenarioGateway().loadScenarioByName('ROME')
+    )
+    // Ensure the ROME south-facing, configured open runway set is usable for both directions.
+    for (const weather of simulation.context.scenario.weather) {
+      weather.windDirection = 180
+      weather.windSpeed = 5
+    }
+    selectRunways(
+      simulation.context.scenario,
+      simulation.context.scenario.weather
+    )
+    expect(
+      flightOptions(simulation.context.scenario).some(
+        (o) => o.direction === 'arrival'
+      )
+    ).toBe(true)
+    expect(
+      flightOptions(simulation.context.scenario).some(
+        (o) => o.direction === 'departure'
+      )
+    ).toBe(true)
+    simulation.startTraffic(5)
+    const { traffic } = simulation.context
+    expect(traffic.flights.length).toBeGreaterThan(40)
+    expect(
+      traffic.flights[1].scheduledSeconds - traffic.flights[0].scheduledSeconds
+    ).toBe(SLOT_INTERVALS[4])
+    const before = JSON.stringify(traffic)
+    simulation.setPaused(true)
+    advance(simulation, 60)
+    expect(JSON.stringify(traffic)).toBe(before)
+    simulation.setPaused(false)
+    advance(simulation, 1200)
+    expect(traffic.flights.some((f) => f.status === 'active')).toBe(true)
+    expect(new Set(simulation.context.planes.map((p) => p.id)).size).toBe(
+      simulation.context.planes.length
+    )
+    expect(
+      Math.max(...traffic.flights.map((f) => f.scheduledSeconds))
+    ).toBeGreaterThan(3600)
+    const departure = simulation.context.planes.find(
+      (p) => p.motion.PHASE === 'Hold'
+    )!
+    expect(departure).toBeDefined()
+    const position = [departure.latitude, departure.longitude]
+    advance(simulation, 120)
+    expect([departure.latitude, departure.longitude]).toEqual(position)
+    expect(departure.speed).toBe(0)
+    expect(() =>
+      simulation.applyCommand({
+        planeId: departure.id,
+        action: { type: 'speed', knots: 250 },
+      })
+    ).toThrow('holding point')
+    simulation.applyCommand({
+      planeId: departure.id,
+      action: { type: 'takeoff' },
+    })
+    advance(simulation, 20)
+    expect(departure.speed).toBeGreaterThan(0)
+    expect(departure.navigation.route?.type).toBe('SID')
+    const snapshot = simulation.snapshot()
+    expect(SimulationSnapshot.is(JSON.parse(JSON.stringify(snapshot)))).toBe(
+      true
+    )
+    const display = new DisplayState()
+    display.apply(snapshot)
+    const update = {
+      ...stateHeader(simulation.context),
+      revision: snapshot.revision + 1,
+      type: 'TIME' as const,
+      traffic: trafficSnapshot(simulation.context),
+    }
+    expect(TimeMessage.is(update)).toBe(true)
+    display.apply(update)
+    expect(display.traffic).toEqual(traffic)
+    const weather = simulation.context.scenario.weather
+    const oldId = departure.id
+    simulation.startTraffic(1)
+    expect(simulation.context.scenario.weather).toEqual(weather)
+    expect(simulation.context.planes.some((p) => p.id === oldId)).toBe(false)
+    expect(simulation.context.elapsedSeconds).toBe(0)
+    expect(() => simulation.startTraffic(6)).toThrow('Complexity')
+  } finally {
+    simulation.dispose()
+  }
+})
+it('does not invent procedures or clear a running scenario when no compatible traffic can be generated', async () => {
+  const simulation = new Simulation({ random: () => 0.5 })
+  try {
+    simulation.installScenario(
+      await makeScenarioGateway().loadScenarioByName('ROME')
+    )
+    simulation.context.scenario.atsRoutes = []
+    simulation.createPlane()
+    const before = simulation.snapshot()
+    expect(() => simulation.startTraffic(3)).toThrow('No executable')
+    expect(simulation.snapshot()).toEqual(before)
+  } finally {
+    simulation.dispose()
+  }
+})
+
+it('uses five decreasing slot intervals with increasing signed timing variation', async () => {
+  const simulation = new Simulation({ random: () => 0.5 })
+  try {
+    simulation.installScenario(
+      await makeScenarioGateway().loadScenarioByName('ROME')
+    )
+    const counts: number[] = []
+    for (let complexity = 1; complexity <= 5; complexity++) {
+      simulation.startTraffic(complexity)
+      const flights = simulation.context.traffic.flights
+      counts.push(flights.length)
+      expect(flights[1].scheduledSeconds - flights[0].scheduledSeconds).toBe(
+        SLOT_INTERVALS[complexity - 1]
+      )
+      const option = flightOptions(simulation.context.scenario)[0]
+      const early = makeFlight(option, 0, 1, 600, complexity, () => 0)
+      const late = makeFlight(option, 0, 1, 600, complexity, () => 1)
+      expect(early.delaySeconds).toBe(-[30, 45, 60, 90, 120][complexity - 1])
+      expect(late.delaySeconds).toBe([30, 45, 60, 90, 120][complexity - 1])
+      expect(early.estimatedSeconds).toBe(
+        early.scheduledSeconds + early.delaySeconds
+      )
+    }
+    expect(
+      counts.every((n, index) => index === 0 || n > counts[index - 1])
+    ).toBe(true)
+  } finally {
+    simulation.dispose()
+  }
+})

@@ -552,8 +552,9 @@ try {
   checks.push(
     'detached operation, writer takeover, reload and attach-back after main closure'
   )
-  await control(newMain, 'Reset simulation')
-  assert.equal(app.context.planes.length, 0)
+  await control(newMain, 'Start/Reset simulation')
+  assert.equal(app.context.traffic.running, true)
+  assert.ok(app.context.traffic.flights.length > 0)
   await control(newMain, 'Load ROME')
   assert.equal(app.context.scenario.name, 'ROME')
   await control(newMain, 'Add aircraft')

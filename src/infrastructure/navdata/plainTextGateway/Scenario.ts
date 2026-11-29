@@ -87,7 +87,7 @@ export const makeScenarioGateway = (
       )
         throw new Error(`Invalid runway status ${status.icao}/${status.name}`)
       runway.status = status.status
-      // Rendering/status policy is preserved; operational use is deferred to pilot/safety work.
+      // Source flags are validated here; installation selects operational use from generated wind.
     }
     scenario.waypoints = parseWaypoints(await read('Waypoints.txt'), bounds)
     parseNavaids(await read('Navaids.txt'), bounds, scenario.waypoints)

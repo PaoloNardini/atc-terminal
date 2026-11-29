@@ -1,0 +1,179 @@
+/** Builds required. Uses a private application and installed Chrome, never a user server. */
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { chromium } from 'playwright-core'
+process.env.APP_ENV = 'qa'
+const require = createRequire(import.meta.url)
+const { createApplication } = require('../dist/start.js')
+const { seededRandom } = require('../dist/core/SimulationClock.js')
+const app = createApplication({ random: seededRandom(42), now: () => 0 })
+const address = await app.listen(0)
+let browser
+const errors = []
+try {
+  browser = await chromium.launch({
+    ...(process.env.CHROME_BIN
+      ? { executablePath: process.env.CHROME_BIN }
+      : { channel: 'chrome' }),
+    headless: process.env.HEADLESS === '1',
+    args:
+      process.platform === 'linux' && process.env.HEADLESS !== '1'
+        ? ['--ozone-platform=x11']
+        : [],
+  })
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1200 },
+  })
+  context.on('page', (page) =>
+    page.on('pageerror', (e) => errors.push(e.message))
+  )
+  const page = await context.newPage()
+  await page.goto(`http://127.0.0.1:${address.port}/?workspace=schedule-test`)
+  await page.waitForFunction(
+    () =>
+      document.getElementById('connection-status')?.textContent === 'Connected'
+  )
+  const panel = (window, id) =>
+    window.locator(`section.panel[data-panel-id="${id}"]`)
+  const controls = panel(page, 'controls-main')
+  await controls.getByRole('button', { name: 'Load ROME', exact: true }).click()
+  await page.waitForFunction(() =>
+    document.querySelector('.scenario-label')?.textContent.includes('ROME')
+  )
+  // Focus the new types from the default panel list; existing saved layouts use Add buttons.
+  for (const title of ['Schedule', 'METAR', 'Runways']) {
+    const row = page.locator('.panel-list > div').filter({
+      has: page.locator('span', { hasText: new RegExp(`^${title}$`) }),
+    })
+    await row.getByRole('button', { name: 'Show', exact: true }).click()
+  }
+  const schedule = panel(page, 'schedule-main')
+  await schedule
+    .getByLabel('Simulation complexity', { exact: true })
+    .selectOption('5')
+  await schedule
+    .getByRole('button', { name: 'Start/Reset simulation', exact: true })
+    .click()
+  await schedule.locator('.schedule-flight').first().waitFor()
+  assert.equal(app.context.traffic.running, true)
+  assert.equal(app.context.traffic.complexity, 5)
+  assert.ok(app.context.traffic.flights.some((f) => f.direction === 'arrival'))
+  assert.ok(
+    app.context.traffic.flights.some((f) => f.direction === 'departure')
+  )
+  const weather = structuredClone(app.context.scenario.weather)
+  assert.equal(
+    await panel(page, 'metar-main').locator('.metar-report').count(),
+    3
+  )
+  assert.equal(
+    await panel(page, 'runways-main').locator('.runway-row').count(),
+    12
+  )
+  const sync = () =>
+    app.useCases.dispatch({
+      context: app.context,
+      msgType: 'GEN',
+      payload: { type: 'SNAPSHOT' },
+    })
+  const advanceTo = async (seconds) => {
+    while (app.context.elapsedSeconds < seconds)
+      app.simulation.tick(Math.min(2, seconds - app.context.elapsedSeconds))
+    await sync()
+  }
+  const pending = app.context.traffic.flights.find(
+    (f) => f.status === 'scheduled' && f.handoffSeconds > 200
+  )
+  assert.ok(pending)
+  await advanceTo(pending.handoffSeconds - 179)
+  const inactive = panel(page, 'strips-main').locator(
+    `.inactive-strip[data-flight-id="${pending.id}"]`
+  )
+  await inactive.waitFor()
+  assert.equal(
+    app.context.planes.some((p) => p.scheduleId === pending.id),
+    false
+  )
+  await advanceTo(pending.handoffSeconds + 2)
+  await inactive.waitFor({ state: 'detached' })
+  const plane = app.context.planes.find((p) => p.scheduleId === pending.id)
+  assert.ok(plane)
+  await panel(page, 'strips-main')
+    .locator(`[data-plane-id="${plane.id}"]`)
+    .waitFor()
+  assert.deepEqual(app.context.scenario.weather, weather)
+  await mkdir('docs/validation', { recursive: true })
+  // Put the wide schedule in a separate window to inspect both columns at a useful width.
+  const opened = context.waitForEvent('page')
+  await schedule.getByRole('button', { name: 'Detach', exact: true }).click()
+  const popup = await opened
+  await popup.bringToFront()
+  const detached = panel(popup, 'schedule-main')
+  await detached.locator('.schedule-flight').first().waitFor()
+  await popup.screenshot({ path: 'docs/validation/schedule-panel.png' })
+  await panel(page, 'metar-main').screenshot({
+    path: 'docs/validation/metar-panel.png',
+  })
+  await panel(page, 'runways-main').screenshot({
+    path: 'docs/validation/runways-panel.png',
+  })
+  await popup.reload()
+  await detached.locator('.schedule-flight').first().waitFor()
+  assert.equal(
+    await detached
+      .getByLabel('Simulation complexity', { exact: true })
+      .inputValue(),
+    '5'
+  )
+  assert.equal(app.context.traffic.complexity, 5)
+  assert.equal(
+    app.context.planes.filter((p) => p.scheduleId === pending.id).length,
+    1
+  )
+  await detached
+    .getByRole('button', { name: 'Attach back', exact: true })
+    .click()
+  await schedule.locator('.schedule-flight').first().waitFor()
+  await popup.close()
+  const generation = app.context.generation
+  await schedule
+    .getByLabel('Simulation complexity', { exact: true })
+    .selectOption('1')
+  await schedule
+    .getByRole('button', { name: 'Start/Reset simulation', exact: true })
+    .click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.schedule-body .operations-note')
+      ?.textContent.includes('Complexity 1/5')
+  )
+  assert.equal(app.context.generation, generation + 1)
+  assert.equal(app.context.elapsedSeconds, 0)
+  assert.deepEqual(app.context.scenario.weather, weather)
+  assert.equal(
+    app.context.planes.some((p) => p.id === plane.id),
+    false
+  )
+  assert.deepEqual(errors, [])
+  const report = {
+    date: new Date().toISOString(),
+    browser: browser.version(),
+    checks: [
+      'three panel types, shared synthetic METAR and all runway statuses',
+      'five-level schedule start/reset and both traffic directions',
+      'inactive strips three simulation minutes before handoff, stable automatic activation',
+      'weather retained across traffic reset',
+      'schedule detach, reload, settings preservation and attach-back without duplicate aircraft',
+    ],
+    errors,
+  }
+  await writeFile(
+    'docs/validation/schedule-browser.json',
+    JSON.stringify(report, null, 2) + '\n'
+  )
+  console.log(JSON.stringify(report, null, 2))
+} finally {
+  await browser?.close()
+  await app.close()
+}
