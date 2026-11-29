@@ -50,6 +50,49 @@ export const commandSuggestions = (
       rank,
       step: 'ready',
     })
+  if (plane.control && plane.control !== 'local') {
+    add(
+      'REL',
+      'Accept release',
+      'Aircraft is on another frequency. Accept its return before issuing instructions.',
+      120
+    )
+    return result.filter((option) =>
+      option.text.slice(prefix.length).startsWith(partial)
+    )
+  }
+  add(
+    'ID',
+    'Squawk ident',
+    'Highlight this aircraft for 18 simulation seconds.',
+    30
+  )
+  if (!plane.navigation?.completed && !plane.navigation?.issue)
+    add(
+      'CAI',
+      'Continue as instructed',
+      'Keep the current route and altitude/speed targets.',
+      25
+    )
+  add(
+    'CH TWR',
+    'Contact tower',
+    'Transfer radio control to tower; aircraft keeps its clearance.',
+    15
+  )
+  add(
+    'CH ATC',
+    'Contact ATC',
+    'Transfer radio control to enroute ATC; aircraft keeps its clearance.',
+    10
+  )
+  if (plane.squack)
+    add(
+      `SQ ${plane.squack}`,
+      `Squawk ${plane.squack}`,
+      'Current assigned transponder code. Type any four octal digits to change it.',
+      20
+    )
   const ground = plane.ground === true || plane.fl === 0
   const runway = scenario?.runways.find(
     (r) => r.icao === plane.departure && r.name === plane.runway
@@ -206,11 +249,11 @@ export const commandSuggestions = (
     for (const option of result) {
       const action = option.text.slice(prefix.length),
         kind = action.split(' ')[0]
-      const stub = kind.startsWith('F')
+      const stub = /^F\d/.test(kind)
         ? 'F'
-        : kind.startsWith('S')
+        : /^S\d/.test(kind)
           ? 'S'
-          : kind.startsWith('H') && kind !== 'HOLD'
+          : /^H\d/.test(kind)
             ? 'H'
             : kind === 'TO'
               ? 'TO '
@@ -241,8 +284,10 @@ export const commandSuggestions = (
           text: prefix + stub,
           label,
           rank,
-          step: 'action',
-          reason: option.reason + ' Choose the parameter next.',
+          step: stub === action ? option.step : 'action',
+          reason:
+            option.reason +
+            (stub === action ? '' : ' Choose the parameter next.'),
         })
     }
     return [...groups.values()]
@@ -279,6 +324,7 @@ export const requestedWaypoint = (
   )
   if (matches.length !== 1 || (selectedId && selectedId !== matches[0].id))
     return
+  if (matches[0].control && matches[0].control !== 'local') return
   const match = normalized.match(/\b(TO|HOLD)(?:\s+([A-Z0-9]*))?$/)
   if (!match || match.index === undefined) return
   const parameter = match[2] ?? ''

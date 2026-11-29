@@ -38,3 +38,25 @@ it('acknowledges only applied partial actions and stays silent for invalid instr
     })
   ).toBe('')
 })
+
+it('reads back release, handoff, squawk, IDENT and CAI acknowledgments', () => {
+  expect(
+    pilotReadback(
+      { callsign: 'TST1', altitude: 12000 },
+      [
+        { type: 'release' },
+        { type: 'squawk', code: '0042' },
+        { type: 'identify' },
+        { type: 'continue' },
+        { type: 'handoff', station: 'TWR' },
+      ],
+      {
+        status: 'success',
+        message: 'Applied',
+        appliedActions: ['REL', 'SQ 0042', 'ID', 'CAI', 'CH TWR'],
+      }
+    )
+  ).toBe(
+    'TST1, on your frequency, ready for instructions; squawk 0042; ident; continuing as instructed; contact tower.'
+  )
+})

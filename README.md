@@ -135,6 +135,43 @@ For the fixed renderer benchmark, open `/benchmark.html` on Vite and run
 `await window.radarBenchmark.run(20)` (or `500`) in the browser console. It has no
 simulation connection and is excluded from production. See [validation notes](docs/validation/phase-5-6.md).
 
+# Active aircraft command reference
+
+Use the full callsign, for example `AZA100 H270 S240 F120`. Compact and spaced
+numeric parameters are accepted. Multiple instructions execute left to right; a failure
+stops the remainder and reports the instructions already applied.
+
+| Command after callsign | Behavior |
+| --- | --- |
+| `H270`, `HDG270` | Fly heading 270; replaces lateral route guidance |
+| `L270`, `LEFT270`, `R270`, `RIGHT270` | Turn in the specified direction to the heading |
+| `S240`, `SPD240` | Set speed in knots |
+| `F120`, `FL120` | Set altitude to flight level × 100 feet: FL120 = 12,000 ft |
+| `TO FIX`, `C FIX` | Fly direct to a unique known waypoint |
+| `PROC NAME` | Follow a unique supported procedure; unsupported legs reject the change |
+| `TAKEOFF`, `C TO` | Depart from the scheduled holding point on an available departure runway |
+| `HOLD FIX 180` | Hold over the fix with inbound radial 180 (basic guidance) |
+| `RAD 180 TO FIX`, `RAD 180 FROM FIX` | Intercept/follow an inbound or outbound radial |
+| `REL` | Accept return of radio control from tower/enroute ATC |
+| `CH TWR`, `CH ATC` | Transfer radio control to tower/enroute ATC; preserve flight guidance |
+| `SQ 0042` | Assign a four-digit octal transponder code; leading zeroes are preserved |
+| `ID` | Show IDENT and highlight the aircraft for 18 simulation seconds |
+| `CAI` | Continue the current clearance without restarting its route or targets |
+
+Scheduled handoff automatically puts an aircraft on your frequency. After `CH TWR` or
+`CH ATC`, flight continues but further instructions require `REL`. This is shared control
+state, not a simulation of another controller's decisions or a real radio frequency.
+Administrative instructions are allowed at the holding point; flight instructions still
+require takeoff first. `CAI` rejects a completed or failed route needing new instructions.
+IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
+IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
+
+**Not implemented:** `C RUNWAY` final-approach clearance and `GA` standard missed approach.
+They return an explicit error without changing the clearance. The present guidance subset
+cannot execute complete published approaches, landing or missed-approach procedures. Use
+explicit vectors/altitudes and supported procedures; these are not automatic landing/go-around
+clearances. Squawk assignment does not yet detect duplicate codes or model emergency responses.
+
 # Legacy browser application
 
 The root `index.html`, JavaScript files, `assets/`, and root `config.js` belong to the
@@ -148,7 +185,7 @@ see [docs/architecture.md](docs/architecture.md) for active runtime boundaries a
 Recognized commands (enter in the upper-right box labelled "enter radio message"):
 
 - < plane > REL -> Accept plane release from TWR or ATC
-- < plane > F < flight level > -> climb or descent to the indicated flight level (in feet/1000). Example F 120 = 12,000 feet
+- < plane > F < flight level > -> climb or descent to the indicated flight level (flight level × 100 feet). Example F 120 = 12,000 feet
 - < plane > H < heading > -> set heading to magnetic coarse indicated
 - < plane > L < heading > -> turn left to heading
 - < plane > R < heading > -> turn right to headinf
@@ -165,7 +202,6 @@ Recognized commands (enter in the upper-right box labelled "enter radio message"
 - < plane > ID -> Squack Ident, i.e. identify the plane on the radar screen by its callsing instead of trasponder code (not used if AUTOIDENT = 1)
 - < plane > CAI -> Continue As Instructed , continue your own flight as cleared
 
-When typing < plane > callsign, enter only the numeric part and omit the airline code. To speed-up planes callsign typing, you can use TAB key to auto-complete the callsign after the first digits.
 
 Note: You can't interact and send instructions with a plane until you have accepted the release (REL command) from the tower or other ATC. Until a plane is released and identified only the transponder code and FL is showed on the radar.  
   

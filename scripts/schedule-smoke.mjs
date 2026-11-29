@@ -674,6 +674,38 @@ try {
   })
   await voice.click()
   await atcVoice.click()
+  const issue = async (text) => {
+    await readbackInput.fill(text)
+    await readbackInput.press('Enter')
+    await panel(page, 'communications-main')
+      .locator('.radio-entry')
+      .filter({ hasText: text })
+      .last()
+      .waitFor()
+  }
+  await issue(`${airborne.callsign} SQ 0042 ID CH TWR`)
+  assert.equal(airborne.squack, '0042')
+  assert.equal(airborne.identifying, true)
+  assert.equal(airborne.control, 'tower')
+  const controlledStrip = panel(page, 'strips-main').locator(
+    `[data-plane-id="${airborne.id}"]`
+  )
+  await controlledStrip
+    .filter({ hasText: 'TWR frequency · SQ 0042 · IDENT' })
+    .waitFor()
+  const headingBeforeHandoff = airborne.heading_target
+  await issue(`${airborne.callsign} H123`)
+  assert.equal(airborne.heading_target, headingBeforeHandoff)
+  await readbackInput.fill(`${airborne.callsign} `)
+  await page.getByRole('option', { name: /Accept release/ }).waitFor()
+  await issue(`${airborne.callsign} REL`)
+  assert.equal(airborne.control, 'local')
+  await controlledStrip
+    .filter({ hasText: 'On frequency · SQ 0042 · IDENT' })
+    .waitFor()
+  await panel(page, 'communications-main').screenshot({
+    path: 'docs/validation/legacy-commands.png',
+  })
   const generation = app.context.generation
   await schedule
     .getByLabel('Simulation complexity', { exact: true })
@@ -802,6 +834,7 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
+      'squawk leading zeroes, IDENT, handoff/REL command fencing and matching strips/readbacks',
       'UTC message-only history, silent invalid commands, linked pilot readbacks and independent ATC/pilot speech with distinct voice settings using fake browser output',
       'server-owned unlabeled arrival-only pre-handoff radar tracks, replaced by controllable aircraft at handoff',
       'mutually exclusive Arrivals/Departures/All strips filters replace sorting',

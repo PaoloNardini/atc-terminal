@@ -10,6 +10,19 @@ export const pilotReadback = (
   if (result.status === 'error' || !actions.length) return ''
   const phrases = actions.map((action) => {
     switch (action.type) {
+      case 'release':
+        return 'on your frequency, ready for instructions'
+      case 'handoff':
+        return `contact ${action.station === 'TWR' ? 'tower' : 'ATC'}`
+      case 'squawk':
+        return `squawk ${action.code}`
+      case 'identify':
+        return 'ident'
+      case 'continue':
+        return 'continuing as instructed'
+      case 'approach':
+      case 'goaround':
+        return '' // These instructions are rejected by the domain and cannot be applied.
       case 'heading':
         return `${action.direction === 'L' ? 'turn left ' : action.direction === 'R' ? 'turn right ' : ''}heading ${heading(action.heading)}`
       case 'speed':

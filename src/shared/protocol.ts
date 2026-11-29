@@ -156,6 +156,8 @@ export const PlaneSnapshot = t.intersection([
   }),
   t.partial({
     squack: t.string,
+    control: t.keyof({ local: null, tower: null, enroute: null }),
+    identifying: t.boolean,
     departure: t.string,
     destination: t.string,
     procedure: t.string,

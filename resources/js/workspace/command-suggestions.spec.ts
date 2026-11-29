@@ -82,7 +82,11 @@ it('requires current unambiguous identity and a takeoff-enabled runway at a hold
     departure: 'TEST',
     runway: '09',
   })
-  expect(commandSuggestions('TST1 ', planes, s)).toEqual([])
+  expect(
+    commandSuggestions('TST1 ', planes, s).some((item) =>
+      item.text.endsWith('TAKEOFF')
+    )
+  ).toBe(false)
   s.runways.push({
     icao: 'TEST',
     name: '09',
@@ -91,8 +95,8 @@ it('requires current unambiguous identity and a takeoff-enabled runway at a hold
     landing: false,
   })
   expect(
-    commandSuggestions('TST1 ', planes, s).map((item) => item.text)
-  ).toEqual(['TST1 TAKEOFF'])
+    commandSuggestions('TST1 ', planes, s).map((item) => item.text)[0]
+  ).toBe('TST1 TAKEOFF')
 })
 
 it('offers a second stage of known remaining route waypoints', () => {
@@ -147,4 +151,22 @@ it('requests graphical waypoint input only for an unfinished current aircraft dr
   expect(requestedWaypoint('TST1 TO FIX', planes, s)).toBeUndefined()
   expect(requestedWaypoint('TST1 TO ', planes, s, 'retired')).toBeUndefined()
   expect(requestedWaypoint('TST1 BOGUS TO ', planes, s)).toBeUndefined()
+})
+
+it('offers REL instead of flight commands on another frequency, and restores normal choices after release', () => {
+  const p = plane()
+  p.control = 'tower'
+  const planes = new Map([[p.id, p]])
+  expect(
+    commandSuggestions('TST1 ', planes, scenario()).map((item) => item.text)
+  ).toEqual(['TST1 REL'])
+  expect(commandSuggestions('TST1 H', planes, scenario())).toEqual([])
+  expect(requestedWaypoint('TST1 TO ', planes, scenario())).toBeUndefined()
+  p.control = 'local'
+  expect(commandSuggestions('TST1 ID', planes, scenario())[0].text).toBe(
+    'TST1 ID'
+  )
+  expect(
+    commandSuggestions('TST1 CH', planes, scenario()).map((item) => item.text)
+  ).toEqual(['TST1 CH TWR', 'TST1 CH ATC'])
 })

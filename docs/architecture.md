@@ -406,3 +406,23 @@ Fully rejected commands create no pilot event; partial replies contain only appl
 `SpeechOutput.speak` accepts a pilot/ATC role. Independent role toggles share the workspace
 playback lock and queue, using separate browser voices when available and distinct pitch/rate
 otherwise. ATC audio excludes controls, rejected commands and partially applied original text.
+
+### Legacy aircraft command compatibility
+
+The active parser accepts `C FIX` / `C TO` aliases, `REL`, `CH TWR`, `CH ATC`,
+`SQ dddd`, `ID` and `CAI` alongside the modern commands. `Plane.control` records
+local/tower/enroute radio ownership. Scheduled handoff starts local; changing frequency
+preserves guidance but the domain rejects further instructions until `REL`. This is
+shared simulation state, separate from workspace/panel ownership.
+
+Transponder assignment uses four octal digits with leading zeroes preserved. IDENT is an
+18-second simulation-clock indication; repeated IDENT renews it, and disposal clears its
+timers. Snapshots include control, squawk and identification state for reconnects and all
+windows. Radar/strips display the state and pilot readbacks acknowledge applied commands.
+`CAI` leaves route progress and motion targets intact and rejects exhausted/failed routes.
+Administrative commands remain usable at scheduled holding points.
+
+`C RUNWAY` and `GA` are recognized but return explicit unsupported-operation errors without
+changing the current clearance. Complete approach/landing and published missed-approach
+execution remain outside the supported navigation subset. No fabricated final or missed
+approach is acknowledged as executed.

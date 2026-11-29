@@ -607,3 +607,16 @@ history, silence for invalid commands, and a separate ATC audio option sharing t
 and playback owner. Partial pilot replies acknowledge applied instructions only; original
 partially rejected ATC text is not spoken. The browser adapter uses separate English voices
 when available, otherwise distinct pitch/rate. Pre-handoff tracks apply to arrivals only.
+
+### Active command compatibility delivery
+
+Implemented legacy `C FIX` / `C TO` aliases, radio control transfer (`REL`, `CH TWR`,
+`CH ATC`), octal squawk assignment (`SQ`), simulation-timed IDENT (`ID`) and continuation
+of the current clearance (`CAI`). Included shared snapshots/reconnect state, radar/strip
+indicators, command suggestions, readbacks and command validation. Existing automatic
+scheduled handoff remains unchanged. Handoff does not simulate another controller's decisions.
+
+Final-approach runway clearance (`C RUNWAY`) and standard go-around (`GA`) explicitly reject
+without changing guidance until complete approach/landing and published missed-approach
+execution are implemented. Full release coordination, transponder allocation/conflict checks
+and emergency-code behavior remain later pilot/safety work. See README's active command table.

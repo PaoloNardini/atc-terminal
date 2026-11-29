@@ -788,6 +788,7 @@ export class PanelRenderer implements IContentRenderer {
           this.rows.set(plane.id, row)
         }
         row.textContent = `${plane.callsign}  ${plane.aircraft}  ${plane.phase ?? ''}\nFL ${Math.floor(plane.fl / 100)} → ${Math.floor(plane.fl_target / 100)}  ·  ${Math.floor(plane.speed)} → ${Math.floor(plane.speed_target)} kt  ·  HDG ${Math.floor(plane.heading)} → ${Math.floor(plane.heading_target)}\n${plane.departure ?? '—'} → ${plane.destination ?? '—'}  ·  ${plane.procedure ?? plane.navigation?.mode ?? 'Vector'}`
+        row.textContent += `\n${plane.control === 'tower' ? 'TWR frequency' : plane.control === 'enroute' ? 'ATC frequency' : 'On frequency'}${plane.squack ? ` · SQ ${plane.squack}` : ''}${plane.identifying ? ' · IDENT' : ''}`
         row.setAttribute(
           'aria-pressed',
           String(plane.id === this.settings.selectedPlaneId)

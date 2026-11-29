@@ -45,6 +45,9 @@ export class Plane {
   vfr = false
   airp_dep?: string
   airp_dest?: string
+  control: 'local' | 'tower' | 'enroute' = 'local'
+  identifying = false
+  private identification = 0
   squack?: string
   squack_assigned?: string
   runway?: Runway
@@ -141,6 +144,13 @@ export class Plane {
       callback()
     }, milliseconds)
     this.delayed.add(id)
+  }
+  identify() {
+    const identification = ++this.identification
+    this.identifying = true
+    this.delay(() => {
+      if (this.identification === identification) this.identifying = false
+    }, 18000)
   }
   dispose() {
     for (const id of this.delayed) this.clock.clearTimeout(id)

@@ -244,6 +244,18 @@ it('shares bounded communications and fences strip commands against stale aircra
       app.context.communications.find((entry) => entry.id === readback.replyTo)
         ?.text
     ).toBe('PLANE0 H180 S240 F120')
+    const handoff = await request(a, 'TALK', 'PLANE0 SQ 0042 ID CH TWR')
+    expect(handoff.status).toBe('success')
+    b.disconnect()
+    const handoffSync = event<SimulationSnapshot>(b, 'GEN')
+    b.connect()
+    expect(
+      (await handoffSync).planes.find((plane) => plane.id === old.id)
+    ).toMatchObject({ squack: '0042', identifying: true, control: 'tower' })
+    const offFrequency = await request(a, 'TALK', 'PLANE0 H270')
+    expect(offFrequency.status).toBe('error')
+    await request(a, 'TALK', 'PLANE0 REL')
+    expect(old.control).toBe('local')
     await request(a, 'GEN', { type: 'RESET', requestId: 'clear-history-test' })
     await request(a, 'TALK', '!P+')
     const replacement = app.context.planes[0]

@@ -1,8 +1,9 @@
 {
-  "date": "2026-11-29T14:50:22.470Z",
+  "date": "2026-11-29T16:07:13.031Z",
   "browser": "157.0.8103.78",
   "checks": [
     "three panel types, shared synthetic METAR and all runway statuses",
+    "squawk leading zeroes, IDENT, handoff/REL command fencing and matching strips/readbacks",
     "UTC message-only history, silent invalid commands, linked pilot readbacks and independent ATC/pilot speech with distinct voice settings using fake browser output",
     "server-owned unlabeled arrival-only pre-handoff radar tracks, replaced by controllable aircraft at handoff",
     "mutually exclusive Arrivals/Departures/All strips filters replace sorting",

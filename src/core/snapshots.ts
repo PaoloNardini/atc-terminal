@@ -35,6 +35,8 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   turn: p.turn,
   status: p.status,
   squack: p.squack,
+  control: p.control,
+  identifying: p.identifying,
   departure: p.airp_dep,
   destination: p.airp_dest,
   procedure: p.navigation.route?.name,

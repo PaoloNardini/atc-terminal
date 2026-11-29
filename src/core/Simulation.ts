@@ -117,11 +117,53 @@ export class Simulation {
     const holding = plane.actor
       .getSnapshot()
       .matches({ FlightPhase: 'ScheduledHold' })
-    if (holding && action.type !== 'takeoff')
+    if (plane.control !== 'local' && action.type !== 'release')
+      throw Error(
+        'Aircraft is on another frequency; accept release with REL before issuing instructions'
+      )
+    const administrative = [
+      'release',
+      'handoff',
+      'squawk',
+      'identify',
+      'continue',
+    ].includes(action.type)
+    if (holding && action.type !== 'takeoff' && !administrative)
       throw Error(
         'Aircraft is at the holding point; issue TAKEOFF before flight instructions'
       )
     switch (action.type) {
+      case 'release':
+        plane.control = 'local'
+        break
+      case 'handoff':
+        if (!['TWR', 'ATC'].includes(action.station))
+          throw Error('Use CH TWR or CH ATC')
+        plane.control = action.station === 'TWR' ? 'tower' : 'enroute'
+        break
+      case 'squawk':
+        if (!/^[0-7]{4}$/.test(action.code))
+          throw Error('Squawk must be four octal digits (0–7)')
+        plane.squack = plane.squack_assigned = action.code
+        break
+      case 'identify':
+        plane.identify()
+        break
+      case 'continue':
+        if (plane.navigation.issue || plane.navigation.completed)
+          throw Error(
+            'No executable remaining clearance; issue new instructions'
+          )
+        // CAI acknowledges the current clearance without resetting route progress or targets.
+        break
+      case 'approach':
+        throw Error(
+          'Runway approach clearance is unavailable: final-approach and landing guidance are not implemented; use vectors or a supported PROC clearance'
+        )
+      case 'goaround':
+        throw Error(
+          'Standard go-around is unavailable: published missed-approach execution is not implemented; issue explicit heading and altitude instructions'
+        )
       case 'takeoff': {
         if (!holding || !plane.runway?.takeoff)
           throw Error(
