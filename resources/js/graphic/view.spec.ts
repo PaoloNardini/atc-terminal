@@ -1,4 +1,4 @@
-import { project, ViewParameters, zoomAt } from './view'
+import { project, ViewParameters, zoomAt, waypointCategory } from './view'
 
 it('retains the geographic projection and handles zero coordinates', () => {
   const view = Object.assign(new ViewParameters(), {
@@ -22,4 +22,19 @@ it('keeps the world point under the cursor anchored after panning and bounded zo
     expect(next.scale).toBeGreaterThanOrEqual(0.2)
     expect(next.scale).toBeLessThanOrEqual(5)
   }
+})
+
+it('classifies overlapping waypoint flags consistently with radar symbols', () => {
+  expect(waypointCategory({ isNavaid: true, isAts: true, isFix: true })).toBe(
+    'navaids'
+  )
+  expect(waypointCategory({ isNavaid: false, isAts: true, isFix: true })).toBe(
+    'atsPoints'
+  )
+  expect(waypointCategory({ isNavaid: false, isAts: false, isFix: true })).toBe(
+    'fixes'
+  )
+  expect(
+    waypointCategory({ isNavaid: false, isAts: false, isFix: false })
+  ).toBe('waypoints')
 })

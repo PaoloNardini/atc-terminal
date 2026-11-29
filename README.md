@@ -90,6 +90,10 @@ Synthetic weather is generated per airport on scenario load, with winds up to 25
 Wind-based DEP/ARR/CLSD selection replaces scenery runway flags. Weather stays fixed until
 scenario reload. See [schedule behavior and limits](docs/schedule.md).
 
+Radar checkboxes independently show/hide navaids, procedure fixes, ATS points, other
+waypoints, runway strips, extended centerlines, point labels and the grid. Selections belong
+to each radar panel and are included in Save Layout.
+
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
 aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.
 The workspace starts in clean operating mode. Press Layout in the top bar to reveal the

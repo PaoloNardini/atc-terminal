@@ -68,6 +68,34 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('.scenario-label')?.textContent.includes('ROME')
   )
+  const mapOptions = [
+    'Navaids',
+    'Procedure fixes',
+    'ATS points',
+    'Waypoints',
+    'Runways',
+    'Centerlines',
+    'Point labels',
+    'Grid',
+  ]
+  const radar = panel(page, 'radar-main')
+  for (const name of mapOptions) {
+    const checkbox = radar.getByRole('checkbox', { name, exact: true })
+    await checkbox.setChecked(name === 'Grid')
+  }
+  await page.getByRole('button', { name: 'Add Radar', exact: true }).click()
+  const radarPanels = page.locator('section.panel:has(canvas)')
+  const secondId = await radarPanels.last().getAttribute('data-panel-id')
+  assert.notEqual(secondId, 'radar-main')
+  assert.equal(
+    await panel(page, secondId)
+      .getByRole('checkbox', { name: 'Navaids', exact: true })
+      .isChecked(),
+    true
+  )
+  await panel(page, secondId)
+    .getByRole('button', { name: 'Hide', exact: true })
+    .click()
   // Focus the new types from the default panel list; existing saved layouts use Add buttons.
   for (const title of ['Schedule', 'METAR', 'Runways']) {
     const row = page.locator('.panel-list > div').filter({
@@ -271,6 +299,13 @@ try {
     await restored.getByLabel('Strip callsign filter', { exact: true }).count(),
     0
   )
+  for (const name of mapOptions)
+    assert.equal(
+      await panel(restored, 'radar-main')
+        .getByRole('checkbox', { name, exact: true })
+        .isChecked(),
+      name === 'Grid'
+    )
   await restored.screenshot({ path: 'docs/validation/layout-clean.png' })
   await enableLayout(restored)
   await restored.screenshot({ path: 'docs/validation/layout-editing.png' })
@@ -280,6 +315,7 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
+      'independent radar map-category checkboxes and saved visibility restored on restart/reload',
       'clean default mode, layout toggle, removed filters, explicit saved preference restored over unsaved changes',
       'clickable four-state runway cycle, red reciprocal/wind warnings and cross-window synchronization',
       'five-level schedule start/reset and both traffic directions',

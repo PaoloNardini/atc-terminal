@@ -1,7 +1,7 @@
 import { renderOperations, flightTime, flightTiming } from './operations'
 import type { GroupPanelPartInitParameters, IContentRenderer } from 'dockview'
 import { Canvas } from '../graphic/canvas'
-import { defaultRadarSettings } from '../graphic/view'
+import { defaultRadarSettings, mapLayerControls } from '../graphic/view'
 import type { Connection } from '../socket'
 import { SocketMsgType } from '../../../src/core/entities/SocketMsgType'
 import type { PlaneSnapshot } from '../../../src/shared/protocol'
@@ -374,16 +374,21 @@ export class PanelRenderer implements IContentRenderer {
   }
   private async mountRadar() {
     const controls = element('div', 'radar-filters')
-    const radar = this.settings.radar ?? defaultRadarSettings()
-    for (const key of ['navigation', 'labels', 'trails'] as const) {
+    const radar = { ...defaultRadarSettings(), ...this.settings.radar }
+    for (const [key, title] of [
+      ['navigation', 'Map'],
+      ...mapLayerControls,
+      ['labels', 'Aircraft labels'],
+      ['trails', 'Vectors'],
+    ] as const) {
       const label = element('label')
       const checkbox = element('input')
       checkbox.type = 'checkbox'
-      checkbox.checked = radar[key]
+      checkbox.checked = radar[key] ?? key !== 'grid'
       checkbox.addEventListener('change', () =>
         this.canvas?.setFilters({ [key]: checkbox.checked })
       )
-      label.append(checkbox, document.createTextNode(key))
+      label.append(checkbox, document.createTextNode(title))
       controls.append(label)
     }
     const search = element('input')

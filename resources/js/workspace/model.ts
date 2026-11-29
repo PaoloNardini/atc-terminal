@@ -1,4 +1,4 @@
-import type { RadarSettings } from '../graphic/view'
+import { mapLayerControls, type RadarSettings } from '../graphic/view'
 export const panelTypes = [
   'radar',
   'strips',
@@ -114,6 +114,9 @@ export const readSettings = (value: unknown): PanelSettings => {
       r.filter.length > 128
     )
       throw Error('Invalid radar settings')
+    for (const [key] of mapLayerControls)
+      if (r[key] !== undefined && typeof r[key] !== 'boolean')
+        throw Error('Invalid radar layer setting')
     result.radar = {
       zoom: Number(r.zoom),
       centerX: Number(r.centerX),
@@ -123,6 +126,9 @@ export const readSettings = (value: unknown): PanelSettings => {
       trails: r.trails,
       filter: r.filter,
     }
+    for (const [key] of mapLayerControls)
+      result.radar[key] =
+        r[key] === undefined ? key !== 'grid' : Boolean(r[key])
   }
   return result
 }

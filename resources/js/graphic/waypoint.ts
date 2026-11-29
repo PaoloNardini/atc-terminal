@@ -1,14 +1,17 @@
 import { BitmapText, Container, Graphics } from 'pixi.js'
 import type { WaypointSnapshot } from '../../../src/shared/protocol'
-import { color, project, ViewParameters } from './view'
+import { color, project, ViewParameters, waypointCategory } from './view'
 
 export class WaypointGraphic extends Container {
+  readonly category: ReturnType<typeof waypointCategory>
+  readonly annotation: BitmapText
   constructor(
     waypoint: WaypointSnapshot,
     view: ViewParameters,
     fontFamily: string
   ) {
     super()
+    this.category = waypointCategory(waypoint)
     this.eventMode = 'none'
     const p = project(waypoint.latitude, waypoint.longitude, view)
     this.position.set(p.x, p.y)
@@ -28,14 +31,14 @@ export class WaypointGraphic extends Container {
     } else if (waypoint.isAts) triangle(4, true)
     else if (waypoint.isFix) triangle(waypoint.useCounter > 4 ? 5 : 4)
     else triangle(3)
-    const label = new BitmapText({
+    const label = (this.annotation = new BitmapText({
       text: waypoint.label,
       style: {
         fontFamily,
         fontSize: 10,
         fill: waypoint.labelVisibleTemp ? 0xffff00 : color.fixText,
       },
-    })
+    }))
     // Stable label offsets replace the old random per-snapshot jitter.
     let hash = 0
     for (const ch of waypoint.name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0

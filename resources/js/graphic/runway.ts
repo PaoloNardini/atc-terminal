@@ -4,15 +4,18 @@ import { LatLon } from '../../../src/helpers/latlon'
 import { color, project, ViewParameters } from './view'
 
 export class RunwayGraphic extends Container {
+  readonly strip = new Graphics()
+  readonly centerline = new Graphics()
   constructor(runway: RunwaySnapshot, view: ViewParameters) {
     super()
     this.eventMode = 'none'
+    this.addChild(this.strip, this.centerline)
     const start = runway.coordinate1,
       end = runway.coordinate2
     if (!start) return
     const p = project(start.latitude, start.longitude, view)
     this.position.set(p.x, p.y)
-    const line = new Graphics()
+    const line = this.strip
     if (end) {
       const middle = new LatLon(start.latitude, start.longitude).midpointTo(
         new LatLon(end.latitude, end.longitude)
@@ -24,6 +27,7 @@ export class RunwayGraphic extends Container {
         .lineTo(q.x - p.x, q.y - p.y)
         .stroke({ width: 2, color: color.runway, alpha: 0.5 })
     }
+    const centerline = this.centerline
     const extension = new LatLon(
       start.latitude,
       start.longitude
@@ -33,13 +37,12 @@ export class RunwayGraphic extends Container {
       dy = q.y - p.y,
       length = Math.hypot(dx, dy)
     for (let d = 0; d < length; d += 10)
-      line
+      centerline
         .moveTo((dx * d) / length, (dy * d) / length)
         .lineTo(
           (dx * Math.min(d + 5, length)) / length,
           (dy * Math.min(d + 5, length)) / length
         )
-    line.stroke({ width: 1, color: color.landing, alpha: 0.5 })
-    this.addChild(line)
+    centerline.stroke({ width: 1, color: color.landing, alpha: 0.5 })
   }
 }

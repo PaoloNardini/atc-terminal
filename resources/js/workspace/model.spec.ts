@@ -126,3 +126,48 @@ it('restores an explicitly saved preference with fresh fencing versions', () => 
   expect(restored.revision).toBe(31)
   expect(saved.epoch).toBe(0)
 })
+
+it('upgrades old radar preferences and retains independent map-layer selections', () => {
+  const layout = defaultLayout()
+  const radar = {
+    zoom: 1,
+    centerX: 512,
+    centerY: 384,
+    navigation: true,
+    labels: true,
+    trails: true,
+    filter: '',
+  }
+  layout.panels[0].settings.radar = radar
+  const upgraded = readLayout(layout)
+  expect(upgraded.panels[0].settings.radar).toMatchObject({
+    navaids: true,
+    fixes: true,
+    atsPoints: true,
+    waypoints: true,
+    runways: true,
+    centerlines: true,
+    pointLabels: true,
+    grid: false,
+  })
+  upgraded.panels[0].settings.radar!.navaids = false
+  upgraded.panels[0].settings.radar!.grid = true
+  expect(readLayout(upgraded).panels[0].settings.radar).toMatchObject({
+    navaids: false,
+    grid: true,
+  })
+  expect(() =>
+    readLayout({
+      ...layout,
+      panels: [
+        {
+          ...layout.panels[0],
+          settings: {
+            ...layout.panels[0].settings,
+            radar: { ...radar, fixes: 'invalid' },
+          },
+        },
+      ],
+    })
+  ).toThrow('Invalid radar layer')
+})

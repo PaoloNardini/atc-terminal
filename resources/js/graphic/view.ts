@@ -1,3 +1,4 @@
+import type { WaypointSnapshot } from '../../../src/shared/protocol'
 /** Browser view state only. These values never change the server simulation. */
 export class ViewParameters {
   latitudeCenter = 41.7
@@ -43,6 +44,14 @@ export type RadarSettings = {
   zoom: number
   centerX: number
   centerY: number
+  navaids?: boolean
+  fixes?: boolean
+  atsPoints?: boolean
+  waypoints?: boolean
+  runways?: boolean
+  centerlines?: boolean
+  pointLabels?: boolean
+  grid?: boolean
   navigation: boolean
   labels: boolean
   trails: boolean
@@ -52,8 +61,38 @@ export const defaultRadarSettings = (): RadarSettings => ({
   zoom: 1,
   centerX: 512,
   centerY: 384,
+  navaids: true,
+  fixes: true,
+  atsPoints: true,
+  waypoints: true,
+  runways: true,
+  centerlines: true,
+  pointLabels: true,
+  grid: false,
   navigation: true,
   labels: true,
   trails: true,
   filter: '',
 })
+
+export const mapLayerControls = [
+  ['navaids', 'Navaids'],
+  ['fixes', 'Procedure fixes'],
+  ['atsPoints', 'ATS points'],
+  ['waypoints', 'Waypoints'],
+  ['runways', 'Runways'],
+  ['centerlines', 'Centerlines'],
+  ['pointLabels', 'Point labels'],
+  ['grid', 'Grid'],
+] as const
+// Match the renderer's symbol priority for points carrying more than one flag.
+export const waypointCategory = (
+  point: Pick<WaypointSnapshot, 'isNavaid' | 'isAts' | 'isFix'>
+) =>
+  point.isNavaid
+    ? 'navaids'
+    : point.isAts
+      ? 'atsPoints'
+      : point.isFix
+        ? 'fixes'
+        : 'waypoints'

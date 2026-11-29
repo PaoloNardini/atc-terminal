@@ -60,7 +60,8 @@ export class Canvas implements RadarDisplay {
     } = {}
   ) {
     this.selectedId = options.selectedId
-    if (options.settings) this.filters = { ...options.settings }
+    if (options.settings)
+      this.filters = { ...defaultRadarSettings(), ...options.settings }
   }
   getSettings(): RadarSettings {
     if (!this.ready) return { ...this.filters }
@@ -76,9 +77,7 @@ export class Canvas implements RadarDisplay {
     }
   }
   setFilters(
-    filters: Partial<
-      Pick<RadarSettings, 'navigation' | 'labels' | 'trails' | 'filter'>
-    >
+    filters: Partial<Omit<RadarSettings, 'zoom' | 'centerX' | 'centerY'>>
   ) {
     Object.assign(this.filters, filters)
     this.applyFilters()
@@ -97,6 +96,16 @@ export class Canvas implements RadarDisplay {
   }
   private applyFilters() {
     this.navigation.visible = this.filters.navigation
+    for (const child of this.navigation.children) {
+      if (child instanceof WaypointGraphic) {
+        child.visible = this.filters[child.category] !== false
+        child.annotation.visible = this.filters.pointLabels !== false
+      } else if (child instanceof RunwayGraphic) {
+        child.strip.visible = this.filters.runways !== false
+        child.centerline.visible = this.filters.centerlines !== false
+      } else if (child instanceof GridGraphic)
+        child.visible = this.filters.grid === true
+    }
     for (const g of this.planes.values()) this.filterGraphic(g)
     this.invalidate()
   }
@@ -319,6 +328,7 @@ export class Canvas implements RadarDisplay {
     if (scenario) {
       this.parameters.latitudeCenter = scenario.latitudeCenter
       this.parameters.longitudeCenter = scenario.longitudeCenter
+      this.addGrid()
       for (const runway of scenario.runways) this.addRunway(runway)
       for (const waypoint of Object.values(scenario.waypoints))
         this.addWaypoint(waypoint)

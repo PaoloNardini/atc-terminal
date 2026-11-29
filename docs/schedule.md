@@ -137,3 +137,19 @@ preference. Without a saved preference, existing working-layout restoration rema
 Airport/callsign filter inputs have been removed from Schedule, METAR, Runways and Strips.
 These views show all applicable traffic/airports regardless of old saved filter settings.
 Strip sorting and the independent radar filter remain available.
+
+## Radar map visibility
+
+Radar panels provide independent checkboxes for Map (master visibility), Navaids, Procedure
+fixes, ATS points, other Waypoints, Runways, Centerlines, Point labels and Grid. Aircraft
+labels and projected vectors are controlled separately. These controls remain usable in
+normal operating mode and affect only their own radar view, never simulation state.
+
+Point categories follow the existing symbol priority: navaid first, then ATS point, procedure
+fix, then other waypoint. A point carrying multiple database flags belongs to its highest
+priority category. Runways controls the physical runway strips; Centerlines controls their
+extended dashed approach lines independently. Point labels does not hide aircraft labels.
+Map can hide all geographic layers without losing the individual selections.
+
+Selections are retained through snapshots, panel movement, detach/attach and Save Layout.
+Old saved radar preferences default all existing map features to visible and Grid to hidden.
