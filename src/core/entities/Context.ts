@@ -23,6 +23,7 @@ export class Context {
     flights: [],
     issues: [],
   }
+  radioChannel: { waitingFor?: string; until: number } = { until: 0 }
   communications: Communication[] = []
   generation = 0
   revision = 0

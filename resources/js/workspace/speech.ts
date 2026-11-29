@@ -1,9 +1,15 @@
 export type SpeechRole = 'pilot' | 'atc'
+export type AircraftVoice = { key: string; index: number }
 import type { Connection } from '../socket'
 
 export interface SpeechOutput {
   readonly supported: boolean
-  speak(text: string, role?: SpeechRole): Promise<void>
+  speak(
+    text: string,
+    role?: SpeechRole,
+    aircraft?: AircraftVoice
+  ): Promise<void>
+  resetVoices?(): void
   cancel(): void
   dispose(): void
 }
@@ -11,19 +17,45 @@ export class BrowserSpeechOutput implements SpeechOutput {
   readonly supported =
     typeof window.speechSynthesis !== 'undefined' &&
     typeof window.SpeechSynthesisUtterance !== 'undefined'
+  private readonly voices = new Map<
+    string,
+    { voice?: string; pitch: number; rate: number }
+  >()
   private finish?: () => void
-  speak(text: string, role: SpeechRole = 'pilot'): Promise<void> {
+  speak(
+    text: string,
+    role: SpeechRole = 'pilot',
+    aircraft?: AircraftVoice
+  ): Promise<void> {
     return new Promise((resolve, reject) => {
       const utterance = new SpeechSynthesisUtterance(text)
       utterance.lang = 'en-GB'
       const voices = speechSynthesis
         .getVoices()
         .filter((voice) => voice.lang.toLowerCase().startsWith('en'))
-      const voice = voices[role === 'atc' && voices.length > 1 ? 1 : 0]
+        .sort((a, b) =>
+          (a.voiceURI || a.name).localeCompare(b.voiceURI || b.name)
+        )
+      const key = role === 'atc' ? 'atc' : (aircraft?.key ?? 'pilot-default')
+      let profile = this.voices.get(key)
+      if (!profile) {
+        const pool = voices.length > 1 ? voices.slice(1) : voices
+        const index = aircraft?.index ?? 0
+        const voice =
+          role === 'atc' ? voices[0] : pool[index % Math.max(1, pool.length)]
+        profile = {
+          voice: voice ? voice.voiceURI || voice.name : undefined,
+          pitch: role === 'atc' ? 0.8 : 1 + (index % 5) * 0.08,
+          rate: role === 'atc' ? 0.95 : 0.95 + (index % 3) * 0.04,
+        }
+        this.voices.set(key, profile)
+      }
+      const voice = voices.find(
+        (voice) => (voice.voiceURI || voice.name) === profile.voice
+      )
       if (voice) utterance.voice = voice
-      // Preserve an audible distinction on systems offering only one English voice.
-      utterance.pitch = role === 'atc' ? 0.8 : 1.1
-      utterance.rate = role === 'atc' ? 0.95 : 1
+      utterance.pitch = profile.pitch
+      utterance.rate = profile.rate
       this.finish = resolve
       utterance.onend = () => {
         this.finish = undefined
@@ -38,6 +70,9 @@ export class BrowserSpeechOutput implements SpeechOutput {
       speechSynthesis.speak(utterance)
     })
   }
+  resetVoices() {
+    this.voices.clear()
+  }
   cancel() {
     if (this.supported) speechSynthesis.cancel()
     this.finish?.()
@@ -45,6 +80,7 @@ export class BrowserSpeechOutput implements SpeechOutput {
   }
   dispose() {
     this.cancel()
+    this.voices.clear()
   }
 }
 
@@ -59,7 +95,11 @@ export class WorkspaceSpeech {
   pending = false
   readonly supported: boolean
   private release?: () => void
-  private queue: { text: string; role: SpeechRole }[] = []
+  private queue: {
+    text: string
+    role: SpeechRole
+    aircraft?: AircraftVoice
+  }[] = []
   private speaking = false
   private disposed = false
   private generation = ''
@@ -77,6 +117,7 @@ export class WorkspaceSpeech {
       const state = connection.state,
         generation = `${state.simulationId}/${state.generation}`
       if (generation !== this.generation || !state.synchronized) {
+        if (generation !== this.generation) this.output.resetVoices?.()
         this.generation = generation
         this.cancel()
         this.seen.clear()
@@ -114,6 +155,13 @@ export class WorkspaceSpeech {
       this.queue.push({
         text: entry.speechText ?? entry.text,
         role: entry.speaker,
+        aircraft:
+          entry.speaker === 'pilot' && entry.planeId
+            ? {
+                key: `${generation}/${entry.planeId}`,
+                index: entry.voiceIndex ?? 0,
+              }
+            : undefined,
       })
       void this.pump()
     })
@@ -192,7 +240,9 @@ export class WorkspaceSpeech {
       while (this.owner && this.queue.length && !this.disposed) {
         const item = this.queue.shift()!
         try {
-          await this.output.speak(item.text, item.role)
+          if (item.aircraft)
+            await this.output.speak(item.text, item.role, item.aircraft)
+          else await this.output.speak(item.text, item.role)
         } catch (error) {
           this.notice(String(error))
           this.disable()

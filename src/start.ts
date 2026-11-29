@@ -1,5 +1,5 @@
 import { atcRadioMessage, radioSpeech, timeGreeting } from './core/phraseology'
-import { stationName } from './core/pilot-radio'
+import { stationName, awaitPilotAnswer } from './core/pilot-radio'
 import { pilotReadback } from './core/readback'
 import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
@@ -132,7 +132,12 @@ export const createApplication = (
       payload: { type: 'COMMUNICATION', entry },
     })
     if (aircraft && plane && result.status !== 'error' && actions.length) {
-      const replyText = pilotReadback(aircraft, actions, result)
+      const checkIn = actions.length === 1 && actions[0].type === 'release'
+      const replyText = checkIn
+        ? `${aircraft.callsign}, ${aircraft.station}, with you, good ${aircraft.greeting}.`
+        : pilotReadback(aircraft, actions, result)
+      if (checkIn)
+        awaitPilotAnswer(context, plane, { kind: 'check-in', key: 'check-in' })
       const reply = {
         id: randomUUID(),
         generation: context.generation,
@@ -143,7 +148,8 @@ export const createApplication = (
         speaker: 'pilot' as const,
         callsign: aircraft.callsign,
         replyTo: entry.id,
-        kind: 'readback' as const,
+        kind: checkIn ? ('check-in' as const) : ('readback' as const),
+        voiceIndex: plane.voiceIndex,
         result,
         text: replyText,
         speechText: radioSpeech(replyText, aircraft.callsign),

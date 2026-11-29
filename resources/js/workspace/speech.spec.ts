@@ -156,6 +156,7 @@ it('uses different installed English voices for ATC and pilots', async () => {
   const voices = [
     { lang: 'en-GB', name: 'Pilot' },
     { lang: 'en-US', name: 'Controller' },
+    { lang: 'en-GB', name: 'Pilot two' },
   ]
   const spoken: { voice?: unknown; onend?: () => void }[] = []
   class Utterance {
@@ -185,9 +186,22 @@ it('uses different installed English voices for ATC and pilots', async () => {
     const { BrowserSpeechOutput } = await import('./speech')
     const output = new BrowserSpeechOutput()
     await output.speak('ATC clearance', 'atc')
-    await output.speak('Pilot readback', 'pilot')
+    await output.speak('Pilot readback', 'pilot', {
+      key: 'generation/plane1',
+      index: 0,
+    })
+    await output.speak('Other pilot', 'pilot', {
+      key: 'generation/plane2',
+      index: 1,
+    })
+    await output.speak('First pilot again', 'pilot', {
+      key: 'generation/plane1',
+      index: 0,
+    })
     expect(spoken[0].voice).toBe(voices[1])
     expect(spoken[1].voice).toBe(voices[0])
+    expect(spoken[2].voice).toBe(voices[2])
+    expect(spoken[3].voice).toBe(spoken[1].voice)
   } finally {
     names.forEach((name, index) => {
       if (originals[index])

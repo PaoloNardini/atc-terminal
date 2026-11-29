@@ -47,13 +47,13 @@ it('requests descent before a nominal descent window is lost, without altering t
     expect(first[0]).toMatchObject({
       kind: 'request',
       requestReason: 'descent',
-      text: 'Request descent, BAW1250.',
+      text: 'BAW1250, Request descent.',
     })
     expect(first[0].speechText).toContain('B A W one two five zero')
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
-    sim.context.elapsedSeconds = 119
+    sim.context.elapsedSeconds = 9
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
-    sim.context.elapsedSeconds = 120
+    sim.context.elapsedSeconds = 10
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toHaveLength(1)
     expect([plane.fl_target, plane.heading_target, plane.speed_target]).toEqual(
       targets
@@ -97,13 +97,14 @@ it('requests onward instructions approaching the terminal fix, checks in once, a
     plane.pilotRadio.awaitingCheckIn = true
     const check = pilotRadioMessages(sim.context, sim.utcNow)
     expect(check[0].text).toBe(
-      'ROME control, with you, good afternoon, BAW1250.'
+      'BAW1250, ROME control, with you, good afternoon.'
     )
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.applyCommand({ planeId: plane.id, action: { type: 'continue' } })
     sim.context.elapsedSeconds = 30
     const onward = pilotRadioMessages(sim.context, sim.utcNow)
     expect(onward[0].text).toBe(
-      'Approaching LAST for further instructions, BAW1250.'
+      'BAW1250, Approaching LAST for further instructions.'
     )
     const before = sim.context.communications.length
     sim.setPaused(true)
@@ -132,5 +133,67 @@ it('does not question a departure descent or arrival climb while that explicit m
   } finally {
     departure.sim.dispose()
     arrival.sim.dispose()
+  }
+})
+
+it('reserves ten seconds for an ATC answer and gives another waiting aircraft a fair turn before a repeat', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    const other = sim.createPlane()
+    other.callsign = 'DLH321'
+    other.pilotRadio.awaitingCheckIn = true
+    expect(
+      pilotRadioMessages(sim.context, sim.utcNow).map((entry) => entry.planeId)
+    ).toEqual([plane.id])
+    sim.context.elapsedSeconds = 9
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 10
+    expect(
+      pilotRadioMessages(sim.context, sim.utcNow).map((entry) => entry.planeId)
+    ).toEqual([other.id])
+    sim.context.elapsedSeconds = 19
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 20
+    expect(
+      pilotRadioMessages(sim.context, sim.utcNow).map((entry) => entry.planeId)
+    ).toEqual([plane.id])
+    expect(sim.context.communications).toHaveLength(3)
+  } finally {
+    sim.dispose()
+  }
+})
+it('releases the blank only for a valid answer to its owner and preserves it on pause/reset', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    const other = sim.createPlane()
+    other.callsign = 'DLH321'
+    other.pilotRadio.awaitingCheckIn = true
+    pilotRadioMessages(sim.context, sim.utcNow)
+    sim.applyCommand({ planeId: other.id, action: { type: 'identify' } })
+    expect(sim.context.radioChannel.waitingFor).toBe(plane.id)
+    expect(() =>
+      sim.applyCommand({
+        planeId: plane.id,
+        action: { type: 'heading', heading: 999 },
+      })
+    ).toThrow()
+    expect(sim.context.radioChannel.waitingFor).toBe(plane.id)
+    sim.setPaused(true)
+    sim.tick(100)
+    expect(sim.context.radioChannel.until).toBe(10)
+    sim.setPaused(false)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: { type: 'altitude', feet: 3000 },
+    })
+    expect(sim.context.radioChannel.waitingFor).toBeUndefined()
+    other.pilotRadio.awaitingCheckIn = true
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].planeId).toBe(
+      other.id
+    )
+    sim.reset()
+    expect(sim.context.radioChannel).toEqual({ until: 0 })
+  } finally {
+    sim.dispose()
   }
 })

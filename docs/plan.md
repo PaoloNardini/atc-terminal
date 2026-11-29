@@ -633,8 +633,14 @@ VNAV/RNP behavior and current-chart reconciliation remain outstanding. See appro
 
 ### Conversation increment
 
-Delivered callsign-last pilot replies, translated ATC history/audio, provider-independent
+Delivered callsign-last pilot readbacks, translated ATC history/audio, provider-independent
 spoken digit/callsign formatting, and backend-originated check-in/descent/higher/onward calls
 with simulation-time cooldowns and shared history. These are initial deterministic pilot
 request heuristics; complete aircraft performance prediction, natural-language input and
 safety/refusal/scoring rules remain pending. See [conversation policy](atc-plane-conversation.md).
+
+Follow-up conversation requirements add callsign-first unsolicited pilot messages, a shared
+ten-simulation-second answer reservation with fair waiting aircraft and controlled unanswered
+repeats, and stable per-aircraft voice indexes/profiles. ATC transmissions and solicited
+readbacks keep priority. Voice diversity is bounded by installed browser voices; documented
+pitch/rate fallbacks preserve aircraft identity when needed.

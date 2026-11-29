@@ -31,6 +31,7 @@ type AircraftClock = NonNullable<ActorOptions<typeof machine>['clock']>
 
 /** Identity/metadata facade; numeric state is owned exclusively by the actor. */
 export class Plane {
+  readonly voiceIndex: number
   readonly id: string
   readonly actor: ActorRefFrom<typeof machine>
   private readonly random: () => number
@@ -59,11 +60,13 @@ export class Plane {
   constructor(
     options: {
       id?: string
+      voiceIndex?: number
       random?: () => number
       clock?: SimulationClock
     } = {}
   ) {
     this.id = options.id ?? randomUUID()
+    this.voiceIndex = options.voiceIndex ?? 0
     this.random = options.random ?? Math.random
     this.clock = options.clock ?? {
       setTimeout: (callback, delay) => setTimeout(callback, delay),

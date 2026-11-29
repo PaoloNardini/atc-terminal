@@ -20,17 +20,19 @@ Planes could send radio messages when need further instructions or to solicitate
 
 - [x] When released from other ATCs, plane must call ATC to greet and wait for instructions. It might say just "<ATC name> this is <plane> with you, good <morning|afternoon|evening>"
 
-- In plane messages, not readback, the plane callsing must be in front of the message.
+- [x] In plane messages, when not readback, the plane callsing must be in front of the message.
 
-- When a plane send a message and it's waiting for an answer, other planes must respect the radio blank, and only in case the ATC doesn't answer for 10 seconds, another plane could send its message, or the same plane could repeat its message.
+- [x] When a plane send a message and it's waiting for an answer, other planes must respect the radio blank, and only in case the ATC doesn't answer for 10 seconds, another plane could send its message, or the same plane could repeat its message.
+
+- [x] Try to assign different voices to planes, using always the same voice to the same plane for the duration of simulation.
 
 ## Implemented behavior
 
 - Accepted aircraft commands produce ATC radio text with the full callsign first and pilot
   readbacks with the callsign last. For example, `BAW1250 F090` becomes ATC:
   "BAW1250, descend to flight level 90." and pilot:
-  "descend to flight level 90, BAW1250." The callsign-at-end rule also applies to pilot
-  requests and greetings, taking precedence over its position in the examples above.
+  "descend to flight level 90, BAW1250." Unsolicited pilot requests and greetings instead put the callsign first, as requested in
+  the follow-up points: "BAW1250, Request descent." Manual REL check-ins use this order too.
 - History shows readable numeric levels and compact callsigns. Separate provider-independent
   `speechText` spells callsigns letter by letter/digit by digit and pronounces levels as
   individual digits: `B A W one two five zero`, `flight level nine zero`. Heading, squawk,
@@ -39,8 +41,9 @@ Planes could send radio messages when need further instructions or to solicitate
   input, parsing and command results remain unchanged. Invalid instructions are not spoken
   or acknowledged. A partial command translates/reads back only its applied instructions.
 - Pilot requests originate on the backend and do not modify targets, route progress or
-  control ownership. Each aircraft has a 30-simulation-second radio/command quiet gap;
-  unresolved requests repeat no faster than every 120 simulation seconds. Requests are silent
+  control ownership. After a valid ATC answer, aircraft respect a 30-simulation-second command quiet gap and
+  ordinary repeated conditions have a 120-second cooldown. Unanswered calls may repeat after
+  the shared ten-second reply reservation, subject to fair turns for other waiting aircraft. Requests are silent
   off-frequency, during pause, and on active approach/missed guidance. Reset discards them.
 - Arrival descent requests use an initial heuristic: a nominal 1,500-ft/min descent to
   3,000 ft plus 10 NM for final setup, based on current distance/speed/altitude. They are
@@ -61,12 +64,36 @@ Planes could send radio messages when need further instructions or to solicitate
   optional pilot speech queue. Snapshots restore text without replaying audio or generating
   new calls. ATC and pilot playback remain separately selectable.
 
+## Shared reply reservation and aircraft voices
+
+- One shared backend radio channel governs unsolicited calls. A request/check-in reserves
+  ten **simulation** seconds for an answer. Another aircraft cannot initiate a call inside
+  that window. A successful instruction addressed to the waiting aircraft releases it early;
+  commands to another aircraft and invalid instructions do not count as its answer.
+- After timeout, aircraft that have waited longest get priority; ties use stable aircraft
+  order. The original aircraft can repeat if still unanswered. Candidates are re-evaluated
+  against current conditions, so obsolete requests disappear. Radio arbitration never
+  changes clearances and is independent of browser windows and audio enablement.
+- ATC messages and their solicited command readbacks retain immediate priority. The
+  ten-second wait applies to unsolicited pilot calls, not a delay on command execution or
+  required readbacks. The single speaking-window queue serializes actual audio playback;
+  simulation-time reservations do not measure OS speech duration.
+- Every aircraft receives a stable voice index for its simulation generation. All pilot
+  events carry it. Browser output reserves one installed English voice for ATC and distributes
+  the remaining English voices across aircraft. Each aircraft's selected voice and pitch/rate
+  stay pinned for the simulation; returning calls and readbacks use the same profile.
+- If voices are insufficient, aircraft reuse installed voices with stable pitch/rate variations.
+  Reloads/owner changes select deterministically from the available voice list and server index.
+  A browser removing/changing installed voices can limit consistency; no cloud service is needed.
+  Voice profiles reset only for a new simulation generation, not when toggling playback.
+
 ## Validation
 
 Production builds and unit/integration tests cover phrase order, digit pronunciation,
 request conditions and cooldowns, explicit instruction handling, pause/reset and socket
 history. `node scripts/conversation-smoke.mjs` (after building) exercises all request types,
-check-in, translated ATC/pilot messages, fake speech output and reconnect without replay.
+check-in, translated ATC/pilot messages, fake speech output, ten-second reply arbitration,
+per-aircraft voice stability and reconnect without replay.
 See [conversation panel](validation/conversation-panel.png) and
 [browser report](validation/conversation-browser.json).
 

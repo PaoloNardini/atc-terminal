@@ -42,6 +42,7 @@ export class Simulation {
   private readonly utcStart: number
   private readonly random: () => number
   private disposed = false
+  private voiceSequence = 0
   private aircraftSequence = 0
   private flightSequence = 0
   private nextSlot = 600
@@ -85,6 +86,7 @@ export class Simulation {
       id: `${context.simulationId}:${context.generation}:${this.aircraftSequence++}`,
       clock: this.clock,
       random: this.random,
+      voiceIndex: this.voiceSequence++,
     })
     try {
       plane.setCoordinate(
@@ -254,6 +256,9 @@ export class Simulation {
         plane.setTargetAltitudeFeet(plane.fl)
       plane.actor.send({ type: 'Approach Cancelled' })
     }
+    plane.pilotRadio.awaitingReply = undefined
+    if (this.context.radioChannel.waitingFor === plane.id)
+      this.context.radioChannel = { until: 0 }
     plane.pilotRadio.lastCommand = this.context.elapsedSeconds
     plane.pilotRadio.awaitingCheckIn = false
     return plane
@@ -305,6 +310,8 @@ export class Simulation {
     for (const plane of this.context.planes) plane.dispose()
     this.context.planes = []
     this.context.communications = []
+    this.context.radioChannel = { until: 0 }
+    this.voiceSequence = 0
     this.context.traffic = {
       running: false,
       complexity: 1,
@@ -425,6 +432,7 @@ export class Simulation {
         id: `${this.context.simulationId}:${this.context.generation}:scheduled:${flight.id}`,
         clock: this.clock,
         random: this.random,
+        voiceIndex: this.voiceSequence++,
       })
       try {
         if (!runway?.coordinate1 || !route)

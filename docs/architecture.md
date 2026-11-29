@@ -446,3 +446,11 @@ obsolete conditions. It produces history events without changing clearances. `Ti
 broadcasts the generated events once; reconnect snapshots restore the same history. Simulation
 UTC is initialized by the application and advances with the shared clock, keeping greetings
 and radio timestamps deterministic in tests. See [conversation policy](atc-plane-conversation.md).
+
+The follow-up conversation policy adds a shared authoritative ten-second reply reservation
+for unsolicited pilot calls. Valid addressed instructions release the wait; invalid/other-plane
+commands do not. Waiting aircraft are selected fairly before unanswered repeats. Unsolicited
+messages use callsign-first wording; actual readbacks retain callsign-last. Stable voice indexes
+are assigned at aircraft creation and carried on pilot radio events, selecting pinned browser
+voice profiles through the provider-independent speech interface. Profiles reset by simulation
+generation. See the conversation document for timing, priority and voice-availability limits.

@@ -3,10 +3,25 @@ import type { Plane } from './entities/Plane'
 import type { Communication } from '../shared/protocol'
 import { LatLon } from '../helpers/latlon'
 import { radioSpeech, timeGreeting } from './phraseology'
+export const RADIO_REPLY_WAIT_SECONDS = 10
+export type AwaitingReply = { kind: 'request' | 'check-in'; key: string }
+export const awaitPilotAnswer = (
+  context: Context,
+  plane: Plane,
+  pending: AwaitingReply
+) => {
+  plane.pilotRadio.awaitingReply = pending
+  plane.pilotRadio.lastSpoken = context.elapsedSeconds
+  context.radioChannel = {
+    waitingFor: plane.id,
+    until: context.elapsedSeconds + RADIO_REPLY_WAIT_SECONDS,
+  }
+}
 export const PILOT_REQUEST_REPEAT_SECONDS = 120
 export const PILOT_RADIO_GAP_SECONDS = 30
 export const newPilotRadio = () => ({
   awaitingCheckIn: false,
+  awaitingReply: undefined as AwaitingReply | undefined,
   lastCommand: -Infinity,
   lastSpoken: -Infinity,
   lastReason: '',
@@ -110,41 +125,57 @@ export const pilotRadioMessages = (
   context: Context,
   utcMillis: number
 ): Communication[] => {
-  const messages: Communication[] = []
-  for (const plane of context.planes) {
-    if (plane.control !== 'local' || !plane.callsign) continue
-    const state = plane.pilotRadio,
-      now = context.elapsedSeconds
+  const now = context.elapsedSeconds
+  if (context.radioChannel.waitingFor && now < context.radioChannel.until)
+    return []
+  const candidates = context.planes
+    .filter((plane) => plane.control === 'local' && plane.callsign)
+    .sort(
+      (a, b) =>
+        a.pilotRadio.lastSpoken - b.pilotRadio.lastSpoken ||
+        a.voiceIndex - b.voiceIndex ||
+        a.id.localeCompare(b.id)
+    )
+  for (const plane of candidates) {
+    const state = plane.pilotRadio
     let text: string,
       kind: 'check-in' | 'request',
+      key: string,
       reason: 'descent' | 'higher' | 'onward' | undefined
-    if (state.awaitingCheckIn) {
+    if (state.awaitingCheckIn || state.awaitingReply?.kind === 'check-in') {
+      if (now - state.lastSpoken < RADIO_REPLY_WAIT_SECONDS) continue
       state.awaitingCheckIn = false
-      text = `${stationName(context)}, with you, good ${timeGreeting(utcMillis)}, ${plane.callsign}.`
+      text = `${plane.callsign}, ${stationName(context)}, with you, good ${timeGreeting(utcMillis)}.`
       kind = 'check-in'
+      key = 'check-in'
     } else {
       const request = nextRequest(plane, context)
       if (!request) {
         state.lastReason = ''
+        state.awaitingReply = undefined
         continue
       }
+      const unanswered = state.awaitingReply?.key === request.key
       if (
         now - state.lastCommand < PILOT_RADIO_GAP_SECONDS ||
-        now - state.lastSpoken < PILOT_RADIO_GAP_SECONDS
+        now - state.lastSpoken <
+          (unanswered ? RADIO_REPLY_WAIT_SECONDS : PILOT_RADIO_GAP_SECONDS)
       )
         continue
       if (
+        !unanswered &&
         state.lastReason === request.key &&
         now - state.lastRequest < PILOT_REQUEST_REPEAT_SECONDS
       )
         continue
       state.lastReason = request.key
       state.lastRequest = now
-      text = `${request.text}, ${plane.callsign}.`
+      text = `${plane.callsign}, ${request.text}.`
       kind = 'request'
+      key = request.key
       reason = request.reason
     }
-    state.lastSpoken = now
+    awaitPilotAnswer(context, plane, { kind, key })
     const message: Communication = {
       id: `pilot:${context.simulationId}:${context.generation}:${plane.id}:${++state.sequence}`,
       generation: context.generation,
@@ -153,6 +184,7 @@ export const pilotRadioMessages = (
       speaker: 'pilot',
       callsign: plane.callsign,
       planeId: plane.id,
+      voiceIndex: plane.voiceIndex,
       text,
       speechText: radioSpeech(text, plane.callsign),
       kind,
@@ -163,11 +195,8 @@ export const pilotRadioMessages = (
         appliedActions: [],
       },
     }
-    messages.push(message)
+    context.communications = [...context.communications, message].slice(-100)
+    return [message]
   }
-  if (messages.length)
-    context.communications = [...context.communications, ...messages].slice(
-      -100
-    )
-  return messages
+  return []
 }

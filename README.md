@@ -107,9 +107,10 @@ its flight level, waypoint or other parameter. Options fill the draft; Send subm
 Use Up/Down and Enter/Tab to choose, or Escape to dismiss. See [interaction details](docs/improve1.md).
 
 Radio history translates accepted compact aircraft commands into ATC phrases (callsign first)
-and pilot replies (callsign last). Optional speech spells callsigns and numeric levels digit by
+and pilot readbacks (callsign last); unsolicited pilot calls put the callsign first. Optional speech spells callsigns and numeric levels digit by
 digit. Pilots check in at scheduled handoff and request descent, higher levels or onward routing
-when needed, with simulation-time cooldowns. Requests do not change clearances. See
+when needed. Unsolicited calls reserve ten simulation seconds for a reply, with fair waiting
+aircraft and stable per-aircraft voices where available. Requests do not change clearances. See
 [conversation behavior](docs/atc-plane-conversation.md).
 
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an

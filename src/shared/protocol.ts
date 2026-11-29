@@ -317,6 +317,7 @@ export const Communication = t.intersection([
     callsign: t.string,
     replyTo: t.string,
     recordedAt: t.string,
+    voiceIndex: finite,
     rawCommand: t.string,
     speechText: t.string,
     kind: t.keyof({
