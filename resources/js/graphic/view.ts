@@ -41,6 +41,7 @@ export const color = {
 }
 
 export type RadarSettings = {
+  labelSize?: 'small' | 'medium' | 'large'
   zoom: number
   centerX: number
   centerY: number
@@ -60,6 +61,7 @@ export type RadarSettings = {
   filter: string
 }
 export const defaultRadarSettings = (): RadarSettings => ({
+  labelSize: 'small',
   zoom: 1,
   centerX: 512,
   centerY: 384,
@@ -113,11 +115,11 @@ export const fitRoutePreview = (
 ) => {
   if (!points.length) return current
   const padding = Math.min(24, viewport.width / 8, viewport.height / 8)
-  const width = Math.max(1, viewport.width - padding * 2)
-  const height = Math.max(
+  const width = Math.max(
     1,
-    viewport.height - padding * 2 - Math.min(220, viewport.height * 0.35) - 12
+    viewport.width - padding * 2 - Math.min(320, viewport.width * 0.45) - 12
   )
+  const height = Math.max(1, viewport.height - padding * 2)
   if (
     points.every(
       (p) =>
@@ -145,3 +147,9 @@ export const fitRoutePreview = (
     y: padding + height / 2 - ((minY + maxY) / 2) * scale,
   }
 }
+
+export const radarLabelSize = (
+  size: 'small' | 'medium' | 'large',
+  zoom: number
+) =>
+  Math.min(14, { small: 10, medium: 12, large: 14 }[size] * Math.max(1, zoom))

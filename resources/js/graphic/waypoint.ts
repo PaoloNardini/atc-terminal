@@ -1,4 +1,4 @@
-import { BitmapText, Container, Graphics } from 'pixi.js'
+import { BitmapText, Container, Graphics, Rectangle } from 'pixi.js'
 import type { WaypointSnapshot } from '../../../src/shared/protocol'
 import {
   color,
@@ -9,6 +9,9 @@ import {
 } from './view'
 
 export class WaypointGraphic extends Container {
+  private pick?: (name: string) => void
+  private shape!: Graphics
+  readonly identifier: string
   readonly nameGroup: ReturnType<typeof waypointNameGroup>
   readonly category: ReturnType<typeof waypointCategory>
   readonly annotation: BitmapText
@@ -18,12 +21,14 @@ export class WaypointGraphic extends Container {
     fontFamily: string
   ) {
     super()
+    this.identifier = waypoint.label
     this.category = waypointCategory(waypoint)
     this.nameGroup = waypointNameGroup(waypoint.label)
     this.eventMode = 'none'
     const p = project(waypoint.latitude, waypoint.longitude, view)
     this.position.set(p.x, p.y)
-    const shape = new Graphics()
+    const shape = (this.shape = new Graphics())
+    shape.hitArea = new Rectangle(-7, -7, 14, 14)
     const triangle = (size: number, fill = false) => {
       shape.poly([-size, size, 0, -size, size, size], true)
       if (fill) shape.fill({ color: color.fix, alpha: 0.4 })
@@ -52,6 +57,25 @@ export class WaypointGraphic extends Container {
     for (const ch of waypoint.name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
     label.position.set(hash % 30, -((hash >>> 5) % 30))
     label.alpha = 0.8
+    for (const item of [shape, label]) {
+      item.on('pointerdown', (event) => {
+        if (event.button === 0) event.stopPropagation()
+      })
+      item.on('pointertap', (event) => {
+        if (event.button === 0) {
+          event.stopPropagation()
+          this.pick?.(this.identifier)
+        }
+      })
+    }
     this.addChild(shape, label)
+  }
+  setPickable(pick?: (name: string) => void) {
+    this.pick = /^[A-Z0-9]{1,10}$/.test(this.identifier) ? pick : undefined
+    this.eventMode = this.pick ? 'passive' : 'none'
+    for (const item of [this.shape, this.annotation]) {
+      item.eventMode = this.pick ? 'static' : 'none'
+      item.cursor = this.pick ? 'crosshair' : 'default'
+    }
   }
 }

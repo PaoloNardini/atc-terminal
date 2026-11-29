@@ -258,7 +258,13 @@ export const Communication = t.intersection([
     text: t.string,
     result: CommandResult,
   }),
-  t.partial({ panelId: t.string, planeId: t.string }),
+  t.partial({
+    panelId: t.string,
+    planeId: t.string,
+    speaker: t.keyof({ atc: null, pilot: null }),
+    callsign: t.string,
+    replyTo: t.string,
+  }),
 ])
 export type Communication = t.TypeOf<typeof Communication>
 export const SimulationSnapshot = t.intersection([

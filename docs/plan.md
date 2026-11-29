@@ -98,6 +98,15 @@ The active radar now imports pinned PixiJS 8.23.0 through Vite and explicitly pe
 
 Validation includes fixture success/failure and ordered-load tests, repeated ROME validation, server/socket integration, two real browser views, fixed-scene visual/performance comparisons, high-DPI rendering, viewport interactions, rapid replacements and repeated application disposal. Measurements, exact renderer limits and reproduction instructions are in [Phase 5–6 validation](validation/phase-5-6.md). The WebGL representative scene meets the recorded frame-submission target; stress capacity is documented rather than generalized to all hardware. Phase 7 is implemented (see below). Safety/pilot behavior, full RNAV constraints and ETA/ETD scheduling remain later phases.
 
+### Initial command-assistance UI
+
+The [improve1 additions](improve1.md) implement per-radar label sizing, shared aircraft
+highlighting and staged, context-ranked command composition. An initial browser helper uses
+current FSM projections, guidance and route/target data; action selection opens parameter
+choices before filling a draft for explicit submission. Ranking is deterministic and
+explainable. This is the UI foundation for Phase 10; authoritative traffic-sensitive
+eligibility, full safety assessments, pilot challenges and scoring remain later work.
+
 ### Scheduled traffic and weather implementation
 
 The user-requested [Schedule/METAR/Runways scope](schedule.md) is implemented ahead of the

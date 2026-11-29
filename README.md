@@ -95,7 +95,16 @@ waypoints by name (Waypoints-1: letters only; Waypoints-2: contains digits), run
 to each radar panel and are included in Save Layout.
 
 Hold the mouse button on a radar aircraft, strip or Schedule entry to preview its assigned
-route on the radar; release to hide it. Detached panels share previews within their workspace.
+route on the radar; release to hide it. Right-click pins the route and waypoint panel until
+the same aircraft is clicked again. Detached panels share previews within their workspace.
+Route labels are larger; map labels are automatically positioned or decluttered to avoid
+each other, runways, centerlines and displayed routes.
+
+Radar Label size offers Small/Medium/Large (10/12/14 px), growing on zoom-in up to 14 px.
+Aircraft selection highlights its strips and Schedule rows across workspace windows.
+Typing/selecting an exact callsign opens ranked command actions: choose an action, then
+its flight level, waypoint or other parameter. Options fill the draft; Send submits it.
+Use Up/Down and Enter/Tab to choose, or Escape to dismiss. See [interaction details](docs/improve1.md).
 
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
 aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.

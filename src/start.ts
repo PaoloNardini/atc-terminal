@@ -1,3 +1,4 @@
+import { pilotReadback } from './core/readback'
 import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
 import * as config from './config'
@@ -75,6 +76,7 @@ export const createApplication = (
       elapsedSeconds: context.elapsedSeconds,
       text,
       result,
+      speaker: 'atc' as const,
       panelId: metadata?.panelId,
       planeId: metadata?.planeId,
     }
@@ -84,6 +86,51 @@ export const createApplication = (
       msgType: SocketMsgType.MSG_RADIO,
       payload: { type: 'COMMUNICATION', entry },
     })
+    const parsed = parseRadio(text, config.PARAMS.talk_general_prefix)
+    if (parsed.type === 'aircraft') {
+      const exact = context.planes.filter((p) =>
+        metadata?.planeId
+          ? p.id === metadata.planeId && p.callsign === parsed.callsign
+          : p.callsign === parsed.callsign
+      )
+      const matches =
+        metadata?.planeId || exact.length
+          ? exact
+          : context.planes.filter((p) =>
+              p.callsign?.startsWith(parsed.callsign)
+            )
+      if (matches.length === 1 && matches[0].callsign) {
+        const plane = matches[0]
+        const reply = {
+          id: randomUUID(),
+          generation: context.generation,
+          elapsedSeconds: context.elapsedSeconds,
+          panelId: metadata?.panelId,
+          planeId: plane.id,
+          speaker: 'pilot' as const,
+          callsign: plane.callsign,
+          replyTo: entry.id,
+          result,
+          text: pilotReadback(
+            {
+              callsign: plane.callsign!,
+              runway: plane.runway?.name,
+              altitude: plane.fl,
+            },
+            parsed.actions
+              .slice(0, result.appliedActions.length)
+              .map((item) => item.action),
+            result
+          ),
+        }
+        context.communications = [...context.communications, reply].slice(-100)
+        await useCases.dispatch({
+          context,
+          msgType: SocketMsgType.MSG_RADIO,
+          payload: { type: 'COMMUNICATION', entry: reply },
+        })
+      }
+    }
     return result
   }
   for (const messageType of [

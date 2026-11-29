@@ -13,6 +13,7 @@ export type PanelSettings = {
   draft: string
   filter: string
   sort: 'callsign' | 'altitude'
+  stripView?: 'all' | 'arrival' | 'departure'
   selectedPlaneId?: string
   complexity?: number
   radar?: RadarSettings
@@ -45,6 +46,7 @@ export const settings = (): PanelSettings => ({
   draft: '',
   filter: '',
   sort: 'callsign',
+  stripView: 'all',
 })
 export const defaultLayout = (): Layout => ({
   version: 1,
@@ -79,6 +81,15 @@ export const readSettings = (value: unknown): PanelSettings => {
     filter: value.filter,
     sort: value.sort as PanelSettings['sort'],
   }
+  if (
+    value.stripView !== undefined &&
+    !['all', 'arrival', 'departure'].includes(String(value.stripView))
+  )
+    throw Error('Invalid strip view')
+  result.stripView = (value.stripView ?? 'all') as
+    | 'all'
+    | 'arrival'
+    | 'departure'
   if (value.complexity !== undefined) {
     if (
       !Number.isInteger(value.complexity) ||
@@ -117,7 +128,13 @@ export const readSettings = (value: unknown): PanelSettings => {
     for (const [key] of mapLayerControls)
       if (r[key] !== undefined && typeof r[key] !== 'boolean')
         throw Error('Invalid radar layer setting')
+    if (
+      r.labelSize !== undefined &&
+      !['small', 'medium', 'large'].includes(String(r.labelSize))
+    )
+      throw Error('Invalid radar label size')
     result.radar = {
+      labelSize: (r.labelSize ?? 'small') as 'small' | 'medium' | 'large',
       zoom: Number(r.zoom),
       centerX: Number(r.centerX),
       centerY: Number(r.centerY),

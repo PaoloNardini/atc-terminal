@@ -200,17 +200,17 @@ try {
   )
   checks.push('independent radar filtering and zoom')
   await panel(main, 'strips-main')
-    .getByLabel('Strip sort', { exact: true })
-    .selectOption('altitude')
+    .getByRole('button', { name: 'All', exact: true })
+    .click()
   await panel(main, 'strips-main')
     .locator('.command-form input')
     .fill('PLANE0 H90')
   let popup = await detach(main, 'strips-main')
   assert.equal(
     await panel(popup, 'strips-main')
-      .getByLabel('Strip sort', { exact: true })
-      .inputValue(),
-    'altitude'
+      .getByRole('button', { name: 'All', exact: true })
+      .getAttribute('aria-pressed'),
+    'true'
   )
   assert.equal(
     await panel(popup, 'strips-main')

@@ -10,6 +10,7 @@ docs/*
 !docs/architecture.md
 !docs/plan.md
 !docs/schedule.md
+!docs/improve1.md
 !docs/validation/
 !docs/validation/**
 master/

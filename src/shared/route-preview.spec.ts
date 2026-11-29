@@ -1,4 +1,8 @@
-import { procedureSegments, resolveRoutePreview } from './route-preview'
+import {
+  procedureSegments,
+  resolveRoutePreview,
+  routeConstraintText,
+} from './route-preview'
 import { Simulation } from '../core/Simulation'
 import { Coordinate } from '../core/valueObjects/Coordinate'
 import { AtsRoute, Step, StepType } from '../core/entities/AtsRoute'
@@ -67,4 +71,15 @@ it('projects active clearance geometry and drops old procedure previews after a 
   } finally {
     simulation.dispose()
   }
+})
+
+it('describes real route constraints without exposing unused zero placeholders', () => {
+  expect(routeConstraintText('speed', 0, 0, 0)).toBeUndefined()
+  expect(routeConstraintText('altitude', 2, 5000, 0)).toBe(
+    'altitude at or above 5000 ft'
+  )
+  expect(routeConstraintText('speed', 3, 250)).toBe('speed at or below 250 kt')
+  expect(routeConstraintText('altitude', 4, 3000, 5000)).toBe(
+    'altitude between 3000 and 5000 ft'
+  )
 })

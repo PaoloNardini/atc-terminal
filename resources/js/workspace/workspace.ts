@@ -60,8 +60,13 @@ export class Workspace implements PanelHost {
       throw Error('Invalid workspace address')
     this.store = new WorkspaceStore(workspace, this.token, this.notice)
     this.routePreview = new RoutePreview(workspace, () => {
-      for (const renderer of this.renderers.values()) renderer.previewChanged()
+      for (const renderer of this.renderers.values())
+        renderer.selectionChanged()
     })
+    this.routePreview.onWaypointChoose = (inputId, name) => {
+      for (const renderer of this.renderers.values())
+        renderer.insertWaypoint(inputId, name)
+    }
   }
   getPanel = (id: string) => this.store.layout.panels.find((p) => p.id === id)
   async start() {

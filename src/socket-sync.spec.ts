@@ -209,6 +209,11 @@ it('shares bounded communications and fences strip commands against stale aircra
       'RADIO',
       (m) => m.entry.text === 'PLANE0 H180 S240 F120'
     )
+    const pilot = event<import('./shared/protocol').RadioMessage>(
+      b,
+      'RADIO',
+      (m) => m.entry.speaker === 'pilot' && m.entry.planeId === old.id
+    )
     const result = await request(a, 'TALK', {
       requestId: 'strip',
       panelId: 'strips-main',
@@ -221,6 +226,15 @@ it('shares bounded communications and fences strip commands against stale aircra
       panelId: 'strips-main',
       text: 'PLANE0 H180 S240 F120',
     })
+    const readback = (await pilot).entry
+    expect(readback.speaker).toBe('pilot')
+    expect(readback.callsign).toBe(old.callsign)
+    expect(readback.text).toContain('heading 180; maintain 240 knots;')
+    expect(readback.text).toContain('flight level 120')
+    expect(
+      app.context.communications.find((entry) => entry.id === readback.replyTo)
+        ?.text
+    ).toBe('PLANE0 H180 S240 F120')
     await request(a, 'GEN', { type: 'RESET', requestId: 'clear-history-test' })
     await request(a, 'TALK', '!P+')
     const replacement = app.context.planes[0]
@@ -232,6 +246,11 @@ it('shares bounded communications and fences strip commands against stale aircra
       text: 'PLANE0 H270',
     })
     expect(stale.status).toBe('error')
+    expect(
+      app.context.communications.some(
+        (entry) => entry.speaker === 'pilot' && entry.planeId === old.id
+      )
+    ).toBe(false)
     expect(replacement.heading_target).toBe(before)
     for (let i = 0; i < 102; i++) await request(a, 'TALK', 'PLANE0 H180')
     expect(app.context.communications).toHaveLength(100)

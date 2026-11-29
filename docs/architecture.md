@@ -297,10 +297,42 @@ by their full procedure identity against the existing scenario snapshot.
 
 Holding a radar symbol, strip or schedule row starts a workspace-local preview lease over a
 separate BroadcastChannel. All radar instances draw an amber, non-interactive Pixi overlay
-independent of geographic-layer filters. Window-level release/cancel/focus handlers end the
-preview immediately; a short renewable lease clears abandoned previews if a source disappears.
+independent of geographic-layer filters. Window-level release/cancel/focus handlers end a
+held preview immediately; right-click pins it until the same aircraft is selected again.
+Pinned state is shared across workspace windows and cleared explicitly or on source disposal.
+Held previews use a short renewable expiry.
 No simulation command, layout write or simulation-state relay is involved. Renderer/window
 disposal releases listeners, overlay resources and channel ownership.
+
+Map labels are placed in screen space before each invalidated render. Route labels use a
+larger fixed screen size and receive placement priority. A pure collision helper rejects
+positions intersecting prior label rectangles, visible runway/centerline segments or the
+preview route. The floating details column is reserved as occupied space. Normal duplicate
+labels at preview waypoints are suppressed; unplaceable labels are hidden. The full route
+list remains accessible in a viewport-height panel with expandable leg details. This is
+bounded viewport decluttering rather than a guarantee that every dense map label can be
+shown simultaneously. [Implementation notes](improve1.md) record behavior and validation.
+
+## Label sizing, aircraft selection and command assistance
+
+Each radar's validated local settings include a Small/Medium/Large map-label size. Rendering
+uses 10/12/14 px base sizes, increases them with zoom up to 14 px, and reruns collision
+placement against the measured text bounds. Save Layout retains the setting per instance.
+
+The existing workspace UI channel also carries persistent-in-session aircraft/schedule
+selection, independently of transient route preview. A new window requests current selection;
+radars, keyed strips and Schedule rows highlight stable identities. No aircraft state is
+mutated and command drafts in other panels are not overwritten.
+
+The reusable browser command composer renders a native popover/listbox above communication
+inputs. A pure helper ranks supported actions from synchronized aircraft phase, guidance,
+route and assigned targets. Action selection leads to parameter choices, then a reviewed
+command draft. Enter/Tab selects an explicitly highlighted option; choosing an option never
+submits it. Free typing and normal explicit submission remain intact. The helper rechecks
+identity and candidate availability before filling the input. Suggestions use deterministic
+heuristics rather than calibrated probabilities, and do not replace server validation or the
+planned traffic/safety assessment service. [Implementation details](improve1.md) record the
+supported action set, staged workflow and validation.
 
 ## HTTP and configuration
 

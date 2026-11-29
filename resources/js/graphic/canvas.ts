@@ -1,6 +1,8 @@
+import { placeLabel, LabelIndex, type Line } from './label-layout'
 import {
   Application,
   BitmapFont,
+  BitmapText,
   Container,
   Rectangle,
   Graphics,
@@ -19,6 +21,7 @@ import {
   zoomAt,
   project,
   fitRoutePreview,
+  radarLabelSize,
   defaultRadarSettings,
   type RadarSettings,
 } from './view'
@@ -34,6 +37,7 @@ export class Canvas implements RadarDisplay {
   readonly parameters = new ViewParameters()
   readonly planes = new Map<string, PlaneGraphic>()
   readonly routePreview = new Graphics()
+  readonly routeLabels = new Container()
   readonly navigation = new Container()
   readonly trails = new Container()
   readonly symbols = new Container()
@@ -42,6 +46,7 @@ export class Canvas implements RadarDisplay {
   private element?: HTMLCanvasElement
   private observer?: ResizeObserver
   private resolutionQuery?: MediaQueryList
+  private waypointPicking = false
   private socket?: SocketFactoryInterface
   private frame?: number
   private disposed = false
@@ -57,6 +62,13 @@ export class Canvas implements RadarDisplay {
   private selectedId?: string
   private suppressSelection = false
   private visible = true
+  private routeLabelSignature = ''
+  private routeLabelItems: {
+    point: { x: number; y: number }
+    label: BitmapText
+  }[] = []
+  private previewLines: Line[] = []
+  private previewActive = false
   private previewView?: { zoom: number; centerX: number; centerY: number }
   private previewPoints: { x: number; y: number }[] = []
   private filters = defaultRadarSettings()
@@ -65,7 +77,8 @@ export class Canvas implements RadarDisplay {
       element?: HTMLCanvasElement
       input?: HTMLInputElement
       onSelect?: (plane: PlaneSnapshot) => void
-      onPreview?: (plane: PlaneSnapshot) => void
+      onWaypoint?: (name: string) => void
+      onPreview?: (plane: PlaneSnapshot, pinned: boolean) => void
       onChange?: (settings: RadarSettings) => void
       settings?: RadarSettings
       selectedId?: string
@@ -108,9 +121,13 @@ export class Canvas implements RadarDisplay {
     this.options.onChange?.(this.getSettings())
   }
   private applyFilters() {
+    this.navigation.eventMode = this.waypointPicking ? 'passive' : 'none'
     this.navigation.visible = this.filters.navigation
     for (const child of this.navigation.children) {
       if (child instanceof WaypointGraphic) {
+        child.setPickable(
+          this.waypointPicking ? this.options.onWaypoint : undefined
+        )
         child.visible =
           (child.category === 'waypoints' ||
             this.filters[child.category] !== false) &&
@@ -174,11 +191,13 @@ export class Canvas implements RadarDisplay {
     }
     this.navigation.eventMode = 'none'
     this.routePreview.eventMode = 'none'
+    this.routeLabels.eventMode = 'none'
     this.trails.eventMode = 'none'
     this.labels.eventMode = 'none'
     this.mainContainer.addChild(
       this.navigation,
       this.routePreview,
+      this.routeLabels,
       this.trails,
       this.symbols,
       this.labels
@@ -191,6 +210,7 @@ export class Canvas implements RadarDisplay {
     this.app.stage.on('pointerup', this.pointerUp)
     this.app.stage.on('pointerupoutside', this.pointerUp)
     this.app.stage.on('pointercancel', this.pointerCancel)
+    canvas.addEventListener('contextmenu', this.contextMenu)
     canvas.addEventListener('wheel', this.wheel, { passive: false })
     canvas.addEventListener('lostpointercapture', this.pointerCancel)
     this.observer = new ResizeObserver(() =>
@@ -273,6 +293,7 @@ export class Canvas implements RadarDisplay {
   private pointerCancel = () => {
     this.drag = undefined
   }
+  private contextMenu = (event: Event) => event.preventDefault()
   private wheel = (event: WheelEvent) => {
     event.preventDefault()
     const rect = this.app.canvas.getBoundingClientRect()
@@ -316,14 +337,78 @@ export class Canvas implements RadarDisplay {
       return
     this.frame = requestAnimationFrame(() => {
       this.frame = undefined
-      if (!this.disposed) this.app.render()
+      if (!this.disposed) {
+        this.layoutLabels()
+        this.app.render()
+      }
     })
   }
   showRoutePreview(
     segments: { latitude: number; longitude: number }[][],
-    callsign?: string
+    callsign?: string,
+    legs: {
+      identifier: string
+      coordinate?: { latitude: number; longitude: number }
+    }[] = []
   ) {
     if (!this.ready || this.disposed) return
+    this.previewActive = !!callsign
+    this.previewLines = segments.flatMap((segment) =>
+      segment.slice(1).map((point, index) => ({
+        from: project(
+          segment[index].latitude,
+          segment[index].longitude,
+          this.parameters
+        ),
+        to: project(point.latitude, point.longitude, this.parameters),
+      }))
+    )
+    const labelSignature = JSON.stringify(callsign ? legs : [])
+    if (labelSignature !== this.routeLabelSignature) {
+      this.routeLabelSignature = labelSignature
+      for (const child of this.routeLabels.removeChildren())
+        child.destroy({ children: true, context: true, style: true })
+      this.routeLabelItems = []
+      const seen = new Set<string>()
+      if (callsign)
+        for (const leg of legs) {
+          if (!leg.coordinate) continue
+          const key = `${leg.identifier}/${leg.coordinate.latitude}/${leg.coordinate.longitude}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          const label = new BitmapText({
+            text: leg.identifier || 'Target',
+            style: {
+              fontFamily: this.fontFamily,
+              fontSize: 14,
+              fill: 0xffd166,
+            },
+          })
+          label.eventMode =
+            this.waypointPicking && /^[A-Z0-9]{1,10}$/.test(leg.identifier)
+              ? 'static'
+              : 'none'
+          label.cursor = label.eventMode === 'static' ? 'crosshair' : 'default'
+          label.on('pointerdown', (event) => {
+            if (event.button === 0) event.stopPropagation()
+          })
+          label.on('pointertap', (event) => {
+            if (event.button === 0) {
+              event.stopPropagation()
+              this.options.onWaypoint?.(leg.identifier)
+            }
+          })
+          this.routeLabels.addChild(label)
+          this.routeLabelItems.push({
+            label,
+            point: project(
+              leg.coordinate.latitude,
+              leg.coordinate.longitude,
+              this.parameters
+            ),
+          })
+        }
+    }
     if (callsign && segments.some((segment) => segment.length)) {
       if (!this.previewView) {
         const { zoom, centerX, centerY } = this.getSettings()
@@ -377,6 +462,137 @@ export class Canvas implements RadarDisplay {
         : ''
     )
     this.invalidate()
+  }
+  private layoutLabels() {
+    const scale = this.mainContainer.scale.x,
+      pan = this.mainContainer.position
+    const screen = (point: { x: number; y: number }) => ({
+      x: point.x * scale + pan.x,
+      y: point.y * scale + pan.y,
+    })
+    // Aircraft annotations retain their current 14 px screen size at every map zoom.
+    for (const graphic of this.planes.values())
+      graphic.annotation.scale.set(1 / scale)
+    const occupied = new LabelIndex(
+      this.previewActive
+        ? [
+            {
+              x:
+                this.app.screen.width -
+                12 -
+                Math.min(320, this.app.screen.width * 0.45),
+              y: 0,
+              width: Math.min(320, this.app.screen.width * 0.45) + 12,
+              height: this.app.screen.height,
+            },
+          ]
+        : []
+    )
+    const lines: Line[] = this.previewLines.map((line) => ({
+      from: screen(line.from),
+      to: screen(line.to),
+    }))
+    if (this.navigation.visible)
+      for (const child of this.navigation.children)
+        if (child instanceof RunwayGraphic) {
+          if (child.strip.visible && child.stripSegment)
+            lines.push({
+              from: screen(child.stripSegment.from),
+              to: screen(child.stripSegment.to),
+              padding: scale,
+            })
+          if (child.centerline.visible && child.centerlineSegment)
+            lines.push({
+              from: screen(child.centerlineSegment.from),
+              to: screen(child.centerlineSegment.to),
+              padding: scale / 2,
+            })
+        }
+    const mapPoints = this.navigation.children.filter(
+      (child): child is WaypointGraphic => child instanceof WaypointGraphic
+    )
+    const reserveMarker = (point: { x: number; y: number }, radius: number) => {
+      const p = screen(point)
+      if (
+        p.x + radius < 0 ||
+        p.y + radius < 0 ||
+        p.x - radius > this.app.screen.width ||
+        p.y - radius > this.app.screen.height
+      )
+        return
+      occupied.add({
+        x: p.x - radius,
+        y: p.y - radius,
+        width: radius * 2,
+        height: radius * 2,
+      })
+    }
+    if (this.navigation.visible)
+      for (const point of mapPoints)
+        if (point.visible) reserveMarker(point.position, Math.max(4, 8 * scale))
+    for (const point of this.previewPoints) reserveMarker(point, 4)
+    for (const { point, label } of this.routeLabelItems) {
+      const bounds = label.getLocalBounds()
+      const box = placeLabel(
+        screen(point),
+        { width: bounds.width, height: bounds.height },
+        this.app.screen,
+        occupied,
+        lines,
+        true
+      )
+      label.visible = !!box
+      label.scale.set(1 / scale)
+      if (box)
+        label.position.set((box.x - pan.x) / scale, (box.y - pan.y) / scale)
+    }
+    const points = mapPoints
+    points.sort(
+      (a, b) =>
+        (a.category === 'navaids' ? 0 : a.nameGroup === 'waypoints1' ? 1 : 2) -
+        (b.category === 'navaids' ? 0 : b.nameGroup === 'waypoints1' ? 1 : 2)
+    )
+    for (const point of points) {
+      const label = point.annotation
+      if (
+        !this.navigation.visible ||
+        !point.visible ||
+        this.filters.pointLabels === false
+      ) {
+        label.visible = false
+        continue
+      }
+      label.style.fontSize = radarLabelSize(
+        this.filters.labelSize ?? 'small',
+        scale
+      )
+      const anchor = screen(point.position)
+      if (
+        this.routeLabelItems.some(
+          (item) =>
+            Math.hypot(item.point.x - point.x, item.point.y - point.y) * scale <
+            3
+        )
+      ) {
+        label.visible = false
+        continue
+      }
+      const bounds = label.getLocalBounds()
+      const box = placeLabel(
+        anchor,
+        { width: bounds.width, height: bounds.height },
+        this.app.screen,
+        occupied,
+        lines
+      )
+      label.visible = !!box
+      label.scale.set(1 / scale)
+      if (box)
+        label.position.set(
+          (box.x - anchor.x) / scale,
+          (box.y - anchor.y) / scale
+        )
+    }
   }
   private fitPreview() {
     const next = fitRoutePreview(this.previewPoints, this.app.screen, {
@@ -448,6 +664,30 @@ export class Canvas implements RadarDisplay {
     if (graphic) this.filterGraphic(graphic)
     this.invalidate()
   }
+  setWaypointPicking(enabled: boolean) {
+    this.waypointPicking = enabled
+    if (!this.ready) return
+    this.app.canvas.setAttribute(
+      'aria-label',
+      enabled
+        ? 'Radar: choose a waypoint or label to complete the command'
+        : 'Radar'
+    )
+    this.routeLabels.eventMode = enabled ? 'passive' : 'none'
+    for (const { label } of this.routeLabelItems) {
+      label.eventMode =
+        enabled && /^[A-Z0-9]{1,10}$/.test(label.text) ? 'static' : 'none'
+      label.cursor = label.eventMode === 'static' ? 'crosshair' : 'default'
+    }
+    this.applyFilters()
+  }
+  setSelectedPlane(id?: string) {
+    if (this.selectedId === id) return
+    this.selectedId = id
+    for (const [planeId, graphic] of this.planes)
+      graphic.setSelected(planeId === id)
+    this.invalidate()
+  }
   private select = (plane: PlaneSnapshot) => {
     if (this.suppressSelection) return
     this.selectedId = plane.id
@@ -475,6 +715,7 @@ export class Canvas implements RadarDisplay {
     if (this.element?.isConnected)
       this.element.replaceWith(this.element.cloneNode(false))
     if (!this.ready) return // init releases its application if disposal races asynchronous setup
+    this.app.canvas.removeEventListener('contextmenu', this.contextMenu)
     this.app.canvas.removeEventListener('wheel', this.wheel)
     this.app.canvas.removeEventListener(
       'lostpointercapture',

@@ -46,7 +46,11 @@ export const resolveRoutePreview = (
   const flight = target.flightId
     ? flights.find((f) => f.id === target.flightId)
     : undefined
-  const plane = planes.get(target.planeId ?? flight?.planeId ?? '')
+  const plane =
+    planes.get(target.planeId ?? flight?.planeId ?? '') ??
+    (target.flightId
+      ? [...planes.values()].find((p) => p.scheduleId === target.flightId)
+      : undefined)
   if (plane)
     return {
       callsign: plane.callsign,
@@ -75,4 +79,23 @@ export const resolveRoutePreview = (
     mode: 'scheduled procedure',
     segments: route ? procedureSegments(route.legs) : [],
   }
+}
+
+export const routeConstraintText = (
+  kind: 'altitude' | 'speed',
+  code?: number,
+  first?: number,
+  second?: number
+) => {
+  if (!code || first === undefined) return undefined
+  const unit = kind === 'altitude' ? 'ft' : 'kt'
+  const relation =
+    code === 1
+      ? 'at'
+      : code === 2
+        ? 'at or above'
+        : code === 3
+          ? 'at or below'
+          : 'between'
+  return `${kind} ${relation} ${first}${code === 4 && second !== undefined ? ` and ${second}` : ''} ${unit}`
 }

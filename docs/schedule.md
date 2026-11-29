@@ -158,7 +158,9 @@ Old saved radar preferences default all existing map features to visible and Gri
 
 Hold the primary mouse button on an aircraft symbol, an active or upcoming strip, or a
 Schedule row to show its assigned route in amber on the workspace's radar panels. Release
-clears the overlay; cancellation, focus loss and source-window disposal clear it as well.
+clears a left-button overlay; cancellation, focus loss and source-window disposal clear it
+as well. Right-click pins a preview across release/focus changes until the same aircraft is
+clicked again. Closing its source window also clears it.
 The preview also works when Schedule/Strips are detached into another window of the same
 workspace. It is transient and is never saved as a layout preference. Normal radar/strip
 click selection for command composition remains available.
@@ -182,3 +184,11 @@ addition to their existing type selectors. Navaids remain independently controll
 classification uses displayed labels, not internal coordinate-qualified dictionary keys.
 The two settings are independent per radar and saved with the layout. Legacy generic
 Waypoints preferences initialize both groups; each can then be changed independently.
+
+### Pinned routes and decluttered labels
+
+See [improve1.md](improve1.md) for pinned-route interaction, viewport-height waypoint lists,
+expandable leg details and label collision rules. Route labels are larger and retain a
+constant screen size during automatic zoom-out. Labels avoid each other and visible runway,
+centerline and route geometry; dense labels are suppressed when no clear placement exists.
+The full waypoint list is retained even when an on-map label cannot be placed.

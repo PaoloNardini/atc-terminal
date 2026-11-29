@@ -4,6 +4,14 @@ import { LatLon } from '../../../src/helpers/latlon'
 import { color, project, ViewParameters } from './view'
 
 export class RunwayGraphic extends Container {
+  stripSegment?: {
+    from: { x: number; y: number }
+    to: { x: number; y: number }
+  }
+  centerlineSegment?: {
+    from: { x: number; y: number }
+    to: { x: number; y: number }
+  }
   readonly strip = new Graphics()
   readonly centerline = new Graphics()
   constructor(runway: RunwaySnapshot, view: ViewParameters) {
@@ -21,6 +29,7 @@ export class RunwayGraphic extends Container {
         new LatLon(end.latitude, end.longitude)
       )
       const q = project(middle.lat, middle.lon, view)
+      this.stripSegment = { from: p, to: q }
       // Legacy radar draws one half from each reciprocal threshold.
       line
         .moveTo(0, 0)
@@ -36,6 +45,7 @@ export class RunwayGraphic extends Container {
       dx = q.x - p.x,
       dy = q.y - p.y,
       length = Math.hypot(dx, dy)
+    this.centerlineSegment = { from: p, to: q }
     for (let d = 0; d < length; d += 10)
       centerline
         .moveTo((dx * d) / length, (dy * d) / length)

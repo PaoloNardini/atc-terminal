@@ -96,6 +96,9 @@ try {
   await radar
     .getByRole('checkbox', { name: 'Waypoints-1', exact: true })
     .uncheck()
+  await radar
+    .getByLabel('Radar label size', { exact: true })
+    .selectOption('medium')
   await page.getByRole('button', { name: 'Add Radar', exact: true }).click()
   const radarPanels = page.locator(
     'section.panel:not([data-panel-id="radar-main"]):has(canvas)'
@@ -108,6 +111,12 @@ try {
       .getByRole('checkbox', { name: 'Navaids', exact: true })
       .isChecked(),
     true
+  )
+  assert.equal(
+    await panel(page, secondId)
+      .getByLabel('Radar label size', { exact: true })
+      .inputValue(),
+    'small'
   )
   await panel(page, secondId)
     .getByRole('button', { name: 'Hide', exact: true })
@@ -173,6 +182,26 @@ try {
   await panel(page, 'strips-main')
     .locator(`[data-plane-id="${plane.id}"]`)
     .waitFor()
+  const stripsPanel = panel(page, 'strips-main')
+  await stripsPanel
+    .getByRole('button', { name: 'Arrivals', exact: true })
+    .click()
+  assert.deepEqual(
+    await stripsPanel.locator('.strip-group h3').allTextContents(),
+    ['Arrivals']
+  )
+  await stripsPanel
+    .getByRole('button', { name: 'Departures', exact: true })
+    .click()
+  assert.deepEqual(
+    await stripsPanel.locator('.strip-group h3').allTextContents(),
+    ['Departures']
+  )
+  await stripsPanel.getByRole('button', { name: 'All', exact: true }).click()
+  assert.equal(
+    await stripsPanel.locator('[data-strip-view][aria-pressed="true"]').count(),
+    1
+  )
   const radarCanvas = panel(page, 'radar-main').locator('canvas')
   const waitPreview = async (shown) => {
     await page.waitForFunction(
@@ -187,6 +216,72 @@ try {
       { polling: 100, timeout: 10000 }
     )
   }
+  const airborne = app.context.planes.find((candidate) => candidate.fl > 0)
+  assert.ok(airborne)
+  const commandInput = panel(page, 'communications-main').locator(
+    '.command-form input'
+  )
+  await commandInput.fill(`${airborne.callsign} `)
+  const commandCount = app.context.communications.length
+  await panel(page, 'communications-main').getByRole('option').first().waitFor()
+  await page.screenshot({ path: 'docs/validation/command-suggestions.png' })
+  await commandInput.press('ArrowDown')
+  await commandInput.press('Enter')
+  assert.equal(await commandInput.inputValue(), `${airborne.callsign} F`)
+  await panel(page, 'communications-main').getByRole('option').first().waitFor()
+  assert.equal(
+    app.context.communications.length,
+    commandCount,
+    'action selection is not a command submission'
+  )
+  await commandInput.press('ArrowDown')
+  await commandInput.press('Enter')
+
+  assert.match(
+    await commandInput.inputValue(),
+    new RegExp(`^${airborne.callsign} .+`)
+  )
+  assert.equal(
+    app.context.communications.length,
+    commandCount,
+    'choosing a suggestion does not submit a command'
+  )
+  await commandInput.fill(`${airborne.callsign} `)
+  await panel(page, 'communications-main')
+    .getByRole('option', { name: /^Go direct to/ })
+    .click()
+  assert.equal(await commandInput.inputValue(), `${airborne.callsign} TO `)
+  await panel(page, 'communications-main').getByRole('option').first().waitFor()
+  await page.screenshot({ path: 'docs/validation/command-parameters.png' })
+  await panel(page, 'communications-main').getByRole('option').first().click()
+  assert.match(await commandInput.inputValue(), / TO [A-Z0-9]+$/)
+  assert.equal(
+    app.context.communications.length,
+    commandCount,
+    'direct-to parameter selection does not submit'
+  )
+  await commandInput.fill(`${airborne.callsign} S`)
+  await panel(page, 'communications-main').getByRole('option').first().click()
+  assert.match(await commandInput.inputValue(), / S\d+$/)
+  assert.equal(app.context.communications.length, commandCount)
+  await commandInput.fill('')
+  await commandInput.press('Escape')
+  const selectedStrip = panel(page, 'strips-main').locator(
+    `[data-plane-id="${plane.id}"]`
+  )
+  await selectedStrip.click()
+  await panel(page, 'strips-main')
+    .locator('.command-form input')
+    .press('Escape')
+  assert.equal(await selectedStrip.getAttribute('aria-pressed'), 'true')
+  assert.equal(
+    await panel(page, 'schedule-main')
+      .locator(`[data-flight-id="${pending.id}"]`)
+      .getAttribute('aria-current'),
+    'true'
+  )
+  await page.screenshot({ path: 'docs/validation/selected-aircraft.png' })
+
   for (const source of [
     panel(page, 'strips-main').locator(`[data-plane-id="${plane.id}"]`),
     panel(page, 'schedule-main').locator(`[data-flight-id="${pending.id}"]`),
@@ -258,6 +353,143 @@ try {
   })
   await page.mouse.up()
   await waitPreview(false)
+  // Right-click pins the route through release, interaction with details and focus changes.
+  await page.mouse.move(box.x + box.width / 2 + 3, box.y + box.height / 2 + 3)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
+  await waitPreview(true)
+  const pickRadarWaypoint = async (input, withPreview) => {
+    await input.fill(`${airborne.callsign} TO `)
+    await page.bringToFront()
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('section.panel[data-panel-id="radar-main"] canvas')
+          ?.getAttribute('aria-label')
+          ?.includes('choose a waypoint'),
+      {},
+      { polling: 100, timeout: 10000 }
+    )
+    const bounds = await radarCanvas.boundingBox()
+    const view = await page.evaluate(
+      () =>
+        JSON.parse(
+          localStorage.getItem('atc-workspace:schedule-test:v1')
+        ).panels.find((p) => p.id === 'radar-main').settings.radar
+    )
+    const projectPoint = (point) => ({
+      x: 512 + (point.longitude - app.context.scenario.longitudeCenter) * 1500,
+      y: 384 - (point.latitude - app.context.scenario.latitudeCenter) * 1500,
+    })
+    let scale = view.zoom,
+      x = bounds.width / 2 - view.centerX * scale,
+      y = bounds.height / 2 - view.centerY * scale
+    if (withPreview) {
+      const points = app.simulation
+        .snapshot()
+        .planes.find((candidate) => candidate.id === plane.id)
+        .navigation.previewSegments.flat()
+        .map(projectPoint)
+      const xs = points.map((p) => p.x),
+        ys = points.map((p) => p.y),
+        pad = Math.min(24, bounds.width / 8, bounds.height / 8)
+      const width =
+          bounds.width - pad * 2 - Math.min(320, bounds.width * 0.45) - 12,
+        height = bounds.height - pad * 2
+      scale = Math.min(
+        scale,
+        width / Math.max(1, Math.max(...xs) - Math.min(...xs)),
+        height / Math.max(1, Math.max(...ys) - Math.min(...ys))
+      )
+      x = pad + width / 2 - ((Math.min(...xs) + Math.max(...xs)) / 2) * scale
+      y = pad + height / 2 - ((Math.min(...ys) + Math.max(...ys)) / 2) * scale
+    }
+    const screen = (point) => {
+      const p = projectPoint(point)
+      return { x: p.x * scale + x, y: p.y * scale + y }
+    }
+    const points = Object.values(app.context.scenario.waypoints)
+    const candidate = points.find((point) => {
+      const p = screen(point)
+      return (
+        /^[A-Z0-9]{1,10}$/.test(point.label) &&
+        p.x > 25 &&
+        p.y > 25 &&
+        p.x <
+          bounds.width -
+            (withPreview ? Math.min(320, bounds.width * 0.45) + 35 : 25) &&
+        p.y < bounds.height - 25 &&
+        points.filter((w) => w.label === point.label).length === 1 &&
+        !points.some(
+          (other) =>
+            other !== point &&
+            Math.hypot(screen(other).x - p.x, screen(other).y - p.y) < 15
+        ) &&
+        !app.context.planes.some(
+          (other) =>
+            Math.hypot(
+              screen({ latitude: other.latitude, longitude: other.longitude })
+                .x - p.x,
+              screen({ latitude: other.latitude, longitude: other.longitude })
+                .y - p.y
+            ) < 20
+        )
+      )
+    })
+    assert.ok(
+      candidate,
+      'an isolated visible waypoint is available for graphical picking'
+    )
+    const p = screen(candidate),
+      before = app.context.communications.length
+    await page.mouse.click(bounds.x + p.x, bounds.y + p.y)
+    await input.waitFor({ state: 'attached' })
+    await untilInput(input, `${airborne.callsign} TO ${candidate.label}`)
+    assert.equal(
+      app.context.communications.length,
+      before,
+      'graphical waypoint picking only fills the draft'
+    )
+    await input.fill('')
+    await input.press('Escape')
+  }
+  const untilInput = async (input, value) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await input.inputValue()) === value) return
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await input.inputValue(), value)
+  }
+  const details = panel(page, 'radar-main').locator('.route-details')
+  await details.locator('summary').first().click()
+  await waitPreview(true)
+  assert.ok((await details.locator('li').count()) > 0)
+  const metrics = await details.evaluate((node) => ({
+    height: node.clientHeight,
+    scroll: node.scrollHeight,
+  }))
+  assert.ok(
+    metrics.scroll <= metrics.height + 1,
+    'sample route waypoint list fits the expanded panel'
+  )
+  for (const name of mapOptions)
+    await radar
+      .getByRole('checkbox', { name, exact: true })
+      .setChecked(name !== 'Grid')
+  await panel(page, 'radar-main').screenshot({
+    path: 'docs/validation/route-pinned-labels.png',
+  })
+  await pickRadarWaypoint(commandInput, true)
+
+  await panel(page, 'strips-main')
+    .locator(`[data-plane-id="${plane.id}"]`)
+    .click()
+  await waitPreview(false)
+  assert.equal(await details.isVisible(), false)
+  for (const name of mapOptions)
+    await radar
+      .getByRole('checkbox', { name, exact: true })
+      .setChecked(name === 'Grid')
   assert.deepEqual(app.context.scenario.weather, weather)
   await mkdir('docs/validation', { recursive: true })
   // Put the wide schedule in a separate window to inspect both columns at a useful width.
@@ -274,7 +506,42 @@ try {
   await waitPreview(true)
   await popup.mouse.up()
   await waitPreview(false)
+  await detachedFlight.click({ button: 'right' })
+  await waitPreview(true)
+  await page.bringToFront()
+  await waitPreview(true)
+  await panel(page, 'strips-main')
+    .locator(`[data-plane-id="${plane.id}"]`)
+    .click()
+  await waitPreview(false)
+  await popup.bringToFront()
 
+  // A composer in a separate window can receive a waypoint clicked on the main radar.
+  await page.bringToFront()
+  for (const name of mapOptions)
+    await radar
+      .getByRole('checkbox', { name, exact: true })
+      .setChecked(name !== 'Grid')
+  await popup.bringToFront()
+  await popup
+    .getByRole('button', { name: 'Add Communications', exact: true })
+    .click()
+  const remoteInput = popup.locator('section.panel .command-form input')
+  await remoteInput.waitFor()
+  await remoteInput.fill(`${airborne.callsign} TO `)
+  await page.bringToFront()
+  await pickRadarWaypoint(remoteInput, false)
+  await popup.bringToFront()
+  await popup
+    .locator('section.panel:has(.command-form)')
+    .getByRole('button', { name: 'Hide', exact: true })
+    .click()
+  await page.bringToFront()
+  for (const name of mapOptions)
+    await radar
+      .getByRole('checkbox', { name, exact: true })
+      .setChecked(name === 'Grid')
+  await popup.bringToFront()
   await popup.screenshot({ path: 'docs/validation/schedule-panel.png' })
   await panel(page, 'metar-main').screenshot({
     path: 'docs/validation/metar-panel.png',
@@ -301,6 +568,28 @@ try {
     .click()
   await schedule.locator('.schedule-flight').first().waitFor()
   await popup.close()
+  const readbackInput = panel(page, 'communications-main').locator(
+    '.command-form input'
+  )
+  await readbackInput.fill(
+    `${airborne.callsign} S${Math.round(airborne.speed_target)}`
+  )
+  await readbackInput.press('Enter')
+  await panel(page, 'communications-main')
+    .locator('.radio-entry')
+    .filter({ hasText: new RegExp(`PILOT.*${airborne.callsign}.*maintain`) })
+    .waitFor()
+  assert.ok(
+    app.context.communications.some(
+      (entry) =>
+        entry.speaker === 'pilot' &&
+        entry.planeId === airborne.id &&
+        entry.replyTo
+    )
+  )
+  await panel(page, 'communications-main').screenshot({
+    path: 'docs/validation/pilot-readback.png',
+  })
   const generation = app.context.generation
   await schedule
     .getByLabel('Simulation complexity', { exact: true })
@@ -414,6 +703,12 @@ try {
         .isChecked(),
       name === 'Grid'
     )
+  assert.equal(
+    await panel(restored, 'radar-main')
+      .getByLabel('Radar label size', { exact: true })
+      .inputValue(),
+    'medium'
+  )
   await restored.screenshot({ path: 'docs/validation/layout-clean.png' })
   await enableLayout(restored)
   await restored.screenshot({ path: 'docs/validation/layout-editing.png' })
@@ -423,6 +718,11 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
+      'server-owned pilot text readback linked to the accepted aircraft command',
+      'mutually exclusive Arrivals/Departures/All strips filters replace sorting',
+      'radar waypoint picking fills local and detached command drafts without submission',
+      'saved per-radar label size, shared strip/schedule highlight and staged flight-level/direct-to mouse/keyboard command completion without submission',
+      'right-click pinned routes, expanded waypoint lists, readable priority labels and clearing the same aircraft across windows',
       'hold-to-preview from strips, schedule and radar; full-route auto-fit, floating waypoint details and exact viewport restoration on release',
       'independent radar map-category checkboxes and saved visibility restored on restart/reload',
       'clean default mode, layout toggle, removed filters, explicit saved preference restored over unsaved changes',

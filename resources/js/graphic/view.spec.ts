@@ -5,6 +5,7 @@ import {
   waypointCategory,
   waypointNameGroup,
   fitRoutePreview,
+  radarLabelSize,
 } from './view'
 
 it('retains the geographic projection and handles zero coordinates', () => {
@@ -64,9 +65,9 @@ it('fits full preview bounds with padding and overlay space without zooming in',
   expect(fit.scale).toBeLessThan(original.scale)
   for (const point of points) {
     expect(point.x * fit.scale + fit.x).toBeGreaterThanOrEqual(24 - 1e-9)
-    expect(point.x * fit.scale + fit.x).toBeLessThanOrEqual(576 + 1e-9)
+    expect(point.x * fit.scale + fit.x).toBeLessThanOrEqual(294 + 1e-9)
     expect(point.y * fit.scale + fit.y).toBeGreaterThanOrEqual(24 - 1e-9)
-    expect(point.y * fit.scale + fit.y).toBeLessThanOrEqual(289 + 1e-9)
+    expect(point.y * fit.scale + fit.y).toBeLessThanOrEqual(476 + 1e-9)
   }
   expect(fitRoutePreview(points, viewport, fit)).toEqual(fit)
   expect(fitRoutePreview([], viewport, original)).toBe(original)
@@ -80,4 +81,13 @@ it('fits full preview bounds with padding and overlay space without zooming in',
       original
     )
   ).toBe(original)
+})
+
+it('supports three map-label sizes and increases with zoom up to fourteen pixels', () => {
+  expect(radarLabelSize('small', 1)).toBe(10)
+  expect(radarLabelSize('medium', 1)).toBe(12)
+  expect(radarLabelSize('large', 1)).toBe(14)
+  expect(radarLabelSize('small', 1.2)).toBe(12)
+  expect(radarLabelSize('small', 4)).toBe(14)
+  expect(radarLabelSize('medium', 0.2)).toBe(12)
 })

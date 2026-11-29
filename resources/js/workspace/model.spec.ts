@@ -195,3 +195,20 @@ it('migrates the old generic-waypoint toggle and preserves independent name grou
     waypoints2: false,
   })
 })
+
+it('validates and restores the strips traffic filter while upgrading old settings to All', () => {
+  const layout = defaultLayout()
+  const panel = layout.panels.find((p) => p.type === 'strips')!
+  delete panel.settings.stripView
+  expect(
+    readLayout(layout).panels.find((p) => p.type === 'strips')!.settings
+      .stripView
+  ).toBe('all')
+  panel.settings.stripView = 'arrival'
+  expect(
+    readLayout(layout).panels.find((p) => p.type === 'strips')!.settings
+      .stripView
+  ).toBe('arrival')
+  ;(panel.settings as unknown as { stripView: string }).stripView = 'invalid'
+  expect(() => readLayout(layout)).toThrow('Invalid strip view')
+})

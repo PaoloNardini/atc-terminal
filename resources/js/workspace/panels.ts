@@ -1,4 +1,9 @@
-import { resolveRoutePreview } from '../../../src/shared/route-preview'
+import { CommandComposer } from './command-composer'
+import type { PreviewTarget } from '../../../src/shared/route-preview'
+import {
+  resolveRoutePreview,
+  routeConstraintText,
+} from '../../../src/shared/route-preview'
 import type { RoutePreview } from './route-preview'
 import { renderOperations, flightTime, flightTiming } from './operations'
 import type { GroupPanelPartInitParameters, IContentRenderer } from 'dockview'
@@ -100,6 +105,7 @@ export class PanelRenderer implements IContentRenderer {
   private unsub?: () => void
   private sdkDisposables: { dispose: () => void }[] = []
   private input?: HTMLInputElement
+  private composer?: CommandComposer
   private result?: HTMLElement
   private body?: HTMLElement
   private radarHost?: HTMLElement
@@ -317,7 +323,24 @@ export class PanelRenderer implements IContentRenderer {
             selected.callsign)
       )
         this.settings.selectedPlaneId = undefined
+      const token = this.input!.value.toUpperCase().trim().split(/\s+/)[0]
+      const matching = [...this.host.connection.state.planes.values()].filter(
+        (p) => p.callsign === token
+      )
+      const plane = matching.length === 1 ? matching[0] : undefined
+      if (plane) {
+        this.settings.selectedPlaneId = plane.id
+        this.host.routePreview.select({
+          planeId: plane.id,
+          flightId: plane.scheduleId,
+        })
+      }
       this.persist()
+    })
+    this.input.addEventListener('focus', () => {
+      const request = this.host.routePreview.waypointRequest
+      if (request && request.inputId !== this.input!.id)
+        this.host.routePreview.cancelWaypoint(request.inputId)
     })
     const send = element('button', '', 'Send')
     send.type = 'submit'
@@ -330,6 +353,24 @@ export class PanelRenderer implements IContentRenderer {
       void this.send(this.input!.value)
     })
     this.element.append(form, this.result)
+    this.composer = new CommandComposer(
+      this.input,
+      () => ({
+        state: this.host.connection.state,
+        selectedId: this.settings.selectedPlaneId,
+        enabled: !this.busy,
+      }),
+      (id) => {
+        this.settings.selectedPlaneId = id
+      },
+      {
+        request: (key) =>
+          this.host.routePreview.requestWaypoint(this.input!.id, key),
+        cancel: () => this.host.routePreview.cancelWaypoint(this.input!.id),
+        active: () =>
+          this.host.routePreview.waypointRequest?.inputId === this.input?.id,
+      }
+    )
   }
   private async send(text: string) {
     if (this.busy || !text.trim() || this.disposed) return
@@ -340,6 +381,8 @@ export class PanelRenderer implements IContentRenderer {
       return
     }
     this.busy = true
+    this.composer?.close()
+    if (this.input) this.host.routePreview.cancelWaypoint(this.input.id)
     if (this.result) this.result.textContent = 'Processing…'
     try {
       const reply = await this.host.connection.sendMessage(
@@ -368,6 +411,10 @@ export class PanelRenderer implements IContentRenderer {
     }
   }
   private select = (plane: PlaneSnapshot) => {
+    this.host.routePreview.select({
+      planeId: plane.id,
+      flightId: plane.scheduleId,
+    })
     this.settings.selectedPlaneId = plane.id
     this.settings.draft = `${plane.callsign} `
     if (this.input) {
@@ -376,6 +423,7 @@ export class PanelRenderer implements IContentRenderer {
     }
     this.persist()
     this.refresh('plane')
+    this.composer?.refresh()
   }
   private async mountRadar() {
     const controls = element('div', 'radar-filters')
@@ -396,6 +444,26 @@ export class PanelRenderer implements IContentRenderer {
       label.append(checkbox, document.createTextNode(title))
       controls.append(label)
     }
+    const sizeLabel = element('label', '', 'Label size '),
+      size = element('select')
+    size.setAttribute('aria-label', 'Radar label size')
+    for (const value of ['small', 'medium', 'large'] as const) {
+      const option = element(
+        'option',
+        '',
+        value[0].toUpperCase() + value.slice(1)
+      )
+      option.value = value
+      size.append(option)
+    }
+    size.value = radar.labelSize ?? 'small'
+    size.addEventListener('change', () =>
+      this.canvas?.setFilters({
+        labelSize: size.value as 'small' | 'medium' | 'large',
+      })
+    )
+    sizeLabel.append(size)
+    controls.append(sizeLabel)
     const search = element('input')
     search.placeholder = 'Filter callsign'
     search.setAttribute('aria-label', 'Radar callsign filter')
@@ -419,7 +487,9 @@ export class PanelRenderer implements IContentRenderer {
       element: canvas,
       input: this.input,
       onSelect: this.select,
-      onPreview: (plane) => this.host.routePreview.start({ planeId: plane.id }),
+      onWaypoint: (name) => this.host.routePreview.chooseWaypoint(name),
+      onPreview: (plane, pinned) =>
+        this.startRoutePreview({ planeId: plane.id }, pinned),
       selectedId: this.settings.selectedPlaneId,
       settings: radar,
       onChange: (value) => {
@@ -445,25 +515,26 @@ export class PanelRenderer implements IContentRenderer {
     }
   }
   private mountStrips() {
-    const tools = element('div', 'strip-tools'),
-      sort = element('select')
-    for (const value of ['callsign', 'altitude']) {
-      const option = element(
-        'option',
-        '',
-        value === 'callsign' ? 'Sort by callsign' : 'Sort by altitude'
+    const tools = element('div', 'strip-tools')
+    tools.setAttribute('role', 'group')
+    tools.setAttribute('aria-label', 'Strip traffic filter')
+    for (const [value, title] of [
+      ['arrival', 'Arrivals'],
+      ['departure', 'Departures'],
+      ['all', 'All'],
+    ] as const) {
+      const control = button(
+        title,
+        () => {
+          this.settings.stripView = value
+          this.persist()
+          this.refresh('plane')
+        },
+        this.host.notice
       )
-      option.value = value
-      sort.append(option)
+      control.dataset.stripView = value
+      tools.append(control)
     }
-    sort.value = this.settings.sort
-    sort.setAttribute('aria-label', 'Strip sort')
-    sort.addEventListener('change', () => {
-      this.settings.sort = sort.value as PanelSettings['sort']
-      this.persist()
-      this.refresh('plane')
-    })
-    tools.append(sort)
     this.body!.append(tools, element('div', 'strips-list'))
   }
   private complexitySelect() {
@@ -513,13 +584,21 @@ export class PanelRenderer implements IContentRenderer {
     }
     this.body!.append(element('div', 'operations-content'))
     if (this.panel.type === 'schedule')
+      this.body!.addEventListener('contextmenu', (event) => {
+        if ((event.target as HTMLElement).closest('.schedule-flight'))
+          event.preventDefault()
+      })
+    if (this.panel.type === 'schedule')
       this.body!.addEventListener('pointerdown', (event) => {
-        if (event.button !== 0) return
+        if (event.button !== 0 && event.button !== 2) return
         const row = (event.target as HTMLElement).closest<HTMLElement>(
           '.schedule-flight'
         )
         if (row?.dataset.flightId)
-          this.host.routePreview.start({ flightId: row.dataset.flightId })
+          this.startRoutePreview(
+            { flightId: row.dataset.flightId },
+            event.button === 2
+          )
       })
   }
 
@@ -561,6 +640,7 @@ export class PanelRenderer implements IContentRenderer {
   refresh(change: string, planeId?: string) {
     if (this.disposed || !this.active) return
     this.updateEnabled()
+    this.composer?.refresh()
     if (!this.visible) return
     const state = this.host.connection.state
     if (
@@ -596,11 +676,37 @@ export class PanelRenderer implements IContentRenderer {
       (change === 'plane' || change === 'snapshot' || change === 'time')
     ) {
       const list = this.body!.querySelector('.strips-list')!
-      const planes = [...state.planes.values()].sort((a, b) =>
-        this.settings.sort === 'altitude'
-          ? a.fl - b.fl
-          : a.callsign.localeCompare(b.callsign)
-      )
+      const direction = (plane: PlaneSnapshot) =>
+        plane.schedule?.direction ??
+        state.traffic.flights.find((flight) => flight.id === plane.scheduleId)
+          ?.direction ??
+        (plane.destination &&
+        state.scenario?.airports.some(
+          (airport) => airport.icao === plane.destination
+        )
+          ? 'arrival'
+          : plane.departure &&
+              state.scenario?.airports.some(
+                (airport) => airport.icao === plane.departure
+              )
+            ? 'departure'
+            : 'other')
+      const matches = (kind: string) =>
+        !this.settings.stripView ||
+        this.settings.stripView === 'all' ||
+        this.settings.stripView === kind
+      for (const control of this.body!.querySelectorAll<HTMLButtonElement>(
+        '[data-strip-view]'
+      ))
+        control.setAttribute(
+          'aria-pressed',
+          String(
+            control.dataset.stripView === (this.settings.stripView ?? 'all')
+          )
+        )
+      const planes = [...state.planes.values()]
+        .filter((plane) => matches(direction(plane)))
+        .sort((a, b) => a.callsign.localeCompare(b.callsign))
       const ids = new Set(planes.map((p) => p.id))
       for (const [id, row] of this.rows)
         if (!ids.has(id)) {
@@ -620,9 +726,10 @@ export class PanelRenderer implements IContentRenderer {
           row = element('button', 'flight-strip')
           row.type = 'button'
           row.dataset.planeId = plane.id
+          row.addEventListener('contextmenu', (event) => event.preventDefault())
           row.addEventListener('pointerdown', (event) => {
-            if (event.button === 0)
-              this.host.routePreview.start({ planeId: plane.id })
+            if (event.button === 0 || event.button === 2)
+              this.startRoutePreview({ planeId: plane.id }, event.button === 2)
           })
           row.addEventListener('click', () => {
             const latest = state.planes.get(plane.id)
@@ -641,16 +748,9 @@ export class PanelRenderer implements IContentRenderer {
         if (flight)
           row.textContent += `\n${flightTiming(flight, state.time.elapsedSeconds)} · RWY ${flight.runway}`
         const group =
-          flight?.direction === 'arrival' ||
-          (!flight &&
-            plane.destination &&
-            state.scenario?.airports.some((a) => a.icao === plane.destination))
+          direction(plane) === 'arrival'
             ? arrivals
-            : flight?.direction === 'departure' ||
-                (plane.departure &&
-                  state.scenario?.airports.some(
-                    (a) => a.icao === plane.departure
-                  ))
+            : direction(plane) === 'departure'
               ? departures
               : other
         group.append(row)
@@ -658,6 +758,7 @@ export class PanelRenderer implements IContentRenderer {
       const upcoming = state.traffic.flights.filter(
         (f) =>
           f.status === 'scheduled' &&
+          matches(f.direction) &&
           f.handoffSeconds - state.time.elapsedSeconds <=
             state.traffic.previewSeconds
       )
@@ -668,9 +769,10 @@ export class PanelRenderer implements IContentRenderer {
           `${flight.callsign}  ${flight.aircraft}  · Pending handoff\n${flight.departure} → ${flight.destination}  · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)} · handoff ${flightTime(flight.handoffSeconds)}`
         )
         row.addEventListener('pointerdown', (event) => {
-          if (event.button === 0)
-            this.host.routePreview.start({ flightId: flight.id })
+          if (event.button === 0 || event.button === 2)
+            this.startRoutePreview({ flightId: flight.id }, event.button === 2)
         })
+        row.addEventListener('contextmenu', (event) => event.preventDefault())
         row.dataset.flightId = flight.id
         ;(flight.direction === 'arrival' ? arrivals : departures).append(row)
       }
@@ -688,7 +790,10 @@ export class PanelRenderer implements IContentRenderer {
       for (const entry of state.communications) {
         const row = element('p', `radio-entry ${entry.result.status}`)
         row.dataset.eventId = entry.id
-        row.textContent = `${entry.elapsedSeconds.toFixed(1)}s · ${entry.text}\n${entry.result.status}: ${entry.result.message}${entry.result.appliedActions.length ? ' · ' + entry.result.appliedActions.join('; ') : ''}`
+        row.textContent =
+          entry.speaker === 'pilot'
+            ? `${entry.elapsedSeconds.toFixed(1)}s · PILOT · ${entry.text}`
+            : `${entry.elapsedSeconds.toFixed(1)}s · ATC · ${entry.text}\n${entry.result.status}: ${entry.result.message}${entry.result.appliedActions.length ? ' · ' + entry.result.appliedActions.join('; ') : ''}`
         fragment.append(row)
       }
       if (!state.communications.length)
@@ -704,6 +809,54 @@ export class PanelRenderer implements IContentRenderer {
       this.body!.querySelector('.scenario-label')!.textContent =
         `Scenario: ${state.scenario?.name || 'not loaded'} · ${state.planes.size} aircraft`
     }
+    this.selectionChanged()
+  }
+  private startRoutePreview(target: PreviewTarget, pinned = false) {
+    const state = this.host.connection.state
+    const plane = target.planeId
+      ? state.planes.get(target.planeId)
+      : [...state.planes.values()].find((p) => p.scheduleId === target.flightId)
+    this.host.routePreview.start(
+      plane ? { planeId: plane.id, flightId: plane.scheduleId } : target,
+      pinned
+    )
+  }
+  insertWaypoint(inputId: string, name: string) {
+    if (
+      this.active &&
+      !this.disposed &&
+      this.input?.id === inputId &&
+      !this.composer?.acceptWaypoint(name)
+    )
+      this.host.notice(
+        'Waypoint is ambiguous or the command changed; select a valid waypoint again.'
+      )
+  }
+  selectionChanged() {
+    if (this.disposed || !this.active) return
+    const target = this.host.routePreview.selection,
+      state = this.host.connection.state
+    const plane = target?.planeId
+      ? state.planes.get(target.planeId)
+      : [...state.planes.values()].find(
+          (p) => p.scheduleId === target?.flightId
+        )
+    const flightId = target?.flightId ?? plane?.scheduleId
+    for (const row of this.element.querySelectorAll<HTMLElement>(
+      '.flight-strip,.schedule-flight'
+    )) {
+      const selected =
+        !!target &&
+        ((!!plane && row.dataset.planeId === plane.id) ||
+          (!!flightId && row.dataset.flightId === flightId))
+      row.classList.toggle('aircraft-selected', selected)
+      if (row instanceof HTMLButtonElement)
+        row.setAttribute('aria-pressed', String(selected))
+      else row.setAttribute('aria-current', String(selected))
+    }
+    this.canvas?.setSelectedPlane(plane?.id)
+    this.canvas?.setWaypointPicking(!!this.host.routePreview.waypointRequest)
+    this.previewChanged()
   }
   previewChanged() {
     if (!this.canvas || !this.initReady || this.disposed) return
@@ -714,7 +867,11 @@ export class PanelRenderer implements IContentRenderer {
       state.traffic.flights,
       state.scenario
     )
-    this.canvas.showRoutePreview(preview?.segments ?? [], preview?.callsign)
+    this.canvas.showRoutePreview(
+      preview?.segments ?? [],
+      preview?.callsign,
+      preview?.legs ?? []
+    )
     if (!this.routeDetails) return
     this.routeDetails.hidden = !preview
     const signature = JSON.stringify(
@@ -743,24 +900,39 @@ export class PanelRenderer implements IContentRenderer {
     )
     const list = element('ol')
     for (const leg of preview.legs) {
-      const parts = [
-        `${leg.identifier || 'Unnamed leg'} · ${leg.type ?? 'Unknown'}`,
-      ]
+      const parts: string[] = []
       if (leg.heading !== undefined) parts.push(`course ${leg.heading}°`)
       if (leg.distance !== undefined) parts.push(`${leg.distance} NM`)
-      if (leg.altitude_1 !== undefined || leg.altitude_2 !== undefined)
-        parts.push(
-          `altitude ${[leg.altitude_1, leg.altitude_2].filter((n) => n !== undefined).join(' / ')} ft (constraint ${leg.altitude_constraint ?? 'unspecified'})`
-        )
-      if (leg.speed_1 !== undefined || leg.speed_2 !== undefined)
-        parts.push(
-          `speed ${[leg.speed_1, leg.speed_2].filter((n) => n !== undefined).join(' / ')} kt (constraint ${leg.speed_constraint ?? 'unspecified'})`
-        )
+      const altitude = routeConstraintText(
+        'altitude',
+        leg.altitude_constraint,
+        leg.altitude_1,
+        leg.altitude_2
+      )
+      const speed = routeConstraintText(
+        'speed',
+        leg.speed_constraint,
+        leg.speed_1,
+        leg.speed_2
+      )
+      if (altitude) parts.push(altitude)
+      if (speed) parts.push(speed)
       if (leg.coordinate)
         parts.push(
           `${leg.coordinate.latitude.toFixed(4)}, ${leg.coordinate.longitude.toFixed(4)}`
         )
-      list.append(element('li', '', parts.join(' · ')))
+      const item = element('li'),
+        details = element('details')
+      details.append(
+        element(
+          'summary',
+          '',
+          `${leg.identifier || 'Unnamed leg'} · ${leg.type ?? 'Unknown'}`
+        ),
+        element('p', '', parts.join(' · '))
+      )
+      item.append(details)
+      list.append(item)
     }
     this.routeDetails.append(list)
     if (!preview.legs.length)
@@ -801,6 +973,7 @@ export class PanelRenderer implements IContentRenderer {
       cancelAnimationFrame(this.pendingRefresh)
     this.unsub?.()
     for (const d of this.sdkDisposables) d.dispose()
+    this.composer?.dispose()
     this.canvas?.dispose()
     this.release?.()
     this.element.replaceChildren()

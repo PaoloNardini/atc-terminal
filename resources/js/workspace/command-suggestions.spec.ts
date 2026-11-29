@@ -1,0 +1,150 @@
+import { commandSuggestions, requestedWaypoint } from './command-suggestions'
+import { Simulation } from '../../../src/core/Simulation'
+import type { PlaneSnapshot } from '../../../src/shared/protocol'
+const plane = (): PlaneSnapshot => ({
+  id: 'plane',
+  callsign: 'TST1',
+  completeCallsign: 'TST1',
+  aircraft: 'B738',
+  latitude: 42,
+  longitude: 12,
+  heading: 90,
+  heading_target: 90,
+  speed: 240,
+  speed_target: 250,
+  fl: 12000,
+  fl_target: 10000,
+  fl_final: 0,
+  fl_initial: 0,
+  fl_cleared: 10000,
+  climb: -1000,
+  turn: 0,
+  status: '',
+  phase: 'STAR',
+  ground: false,
+  navigation: {
+    mode: 'procedure',
+    legIndex: 0,
+    completed: false,
+    previewLegs: [{ identifier: 'FIX', type: 'TF' }],
+  },
+})
+const scenario = () => new Simulation().snapshot().scenario!
+it('ranks actions from the current maneuver and route; candidates only compose text', () => {
+  const p = plane(),
+    s = scenario()
+  s.waypoints.FIX = {
+    name: 'FIX',
+    label: 'FIX',
+    latitude: 42,
+    longitude: 12,
+    isNavaid: false,
+    isAts: false,
+    isFix: true,
+    useCounter: 1,
+    labelVisibleTemp: false,
+  }
+  const planes = new Map([[p.id, p]])
+  const suggestions = commandSuggestions('TST1 ', planes, s)
+  expect(suggestions[0].text).toBe('TST1 F')
+  expect(suggestions[0].label).toBe('Descend to FL')
+  expect(commandSuggestions('TST1 F', planes, s)[0].text).toBe('TST1 F100')
+  expect(suggestions.some((item) => item.text === 'TST1 TO ')).toBe(true)
+  expect(suggestions.find((item) => item.text === 'TST1 H')!.reason).toMatch(
+    /replaces/
+  )
+  expect(p.fl_target).toBe(10000)
+  p.navigation!.completed = true
+  p.navigation!.legIndex = 1
+  expect(commandSuggestions('TST1 ', planes, s)[0].text).toBe('TST1 HOLD FIX ')
+  expect(
+    commandSuggestions('TST1 S', planes, s).map((item) => item.text)
+  ).toEqual(['TST1 S250'])
+  expect(
+    commandSuggestions('TST1 H180 S', planes, s).map((item) => item.text)
+  ).toEqual(['TST1 H180 S250'])
+})
+it('requires current unambiguous identity and a takeoff-enabled runway at a holding point', () => {
+  const p = plane(),
+    s = scenario(),
+    planes = new Map([[p.id, p]])
+  expect(commandSuggestions('TST1 ', planes, s, 'retired')).toEqual([])
+  expect(commandSuggestions('TST', planes, s)).toEqual([])
+  expect(commandSuggestions('!RESET', planes, s)).toEqual([])
+  planes.set('other', { ...p, id: 'other' })
+  expect(commandSuggestions('TST1 ', planes, s)).toEqual([])
+  planes.delete('other')
+  Object.assign(p, {
+    phase: 'Hold',
+    ground: true,
+    fl: 0,
+    speed: 0,
+    departure: 'TEST',
+    runway: '09',
+  })
+  expect(commandSuggestions('TST1 ', planes, s)).toEqual([])
+  s.runways.push({
+    icao: 'TEST',
+    name: '09',
+    active: true,
+    takeoff: true,
+    landing: false,
+  })
+  expect(
+    commandSuggestions('TST1 ', planes, s).map((item) => item.text)
+  ).toEqual(['TST1 TAKEOFF'])
+})
+
+it('offers a second stage of known remaining route waypoints', () => {
+  const p = plane(),
+    s = scenario()
+  p.navigation!.previewLegs!.push({ identifier: 'NEXT', type: 'TF' })
+  for (const name of ['FIX', 'NEXT'])
+    s.waypoints[name] = {
+      name,
+      label: name,
+      latitude: 42,
+      longitude: 12,
+      isNavaid: false,
+      isAts: false,
+      isFix: true,
+      useCounter: 1,
+      labelVisibleTemp: false,
+    }
+  const planes = new Map([[p.id, p]])
+  expect(
+    commandSuggestions('TST1 ', planes, s).find(
+      (item) => item.text === 'TST1 TO '
+    )?.label
+  ).toBe('Go direct to')
+  expect(
+    commandSuggestions('TST1 TO ', planes, s).map((item) => item.text)
+  ).toEqual(['TST1 TO FIX', 'TST1 TO NEXT'])
+})
+
+it('requests graphical waypoint input only for an unfinished current aircraft draft', () => {
+  const p = plane(),
+    s = scenario(),
+    planes = new Map([[p.id, p]])
+  s.waypoints.FIX = {
+    name: 'FIX',
+    label: 'FIX',
+    latitude: 42,
+    longitude: 12,
+    isNavaid: false,
+    isAts: false,
+    isFix: true,
+    useCounter: 1,
+    labelVisibleTemp: false,
+  }
+  expect(requestedWaypoint('TST1 TO ', planes, s)).toMatchObject({
+    planeId: p.id,
+    prefix: 'TST1 TO ',
+  })
+  expect(requestedWaypoint('TST1 H180 TO F', planes, s)?.prefix).toBe(
+    'TST1 H180 TO '
+  )
+  expect(requestedWaypoint('TST1 TO FIX', planes, s)).toBeUndefined()
+  expect(requestedWaypoint('TST1 TO ', planes, s, 'retired')).toBeUndefined()
+  expect(requestedWaypoint('TST1 BOGUS TO ', planes, s)).toBeUndefined()
+})

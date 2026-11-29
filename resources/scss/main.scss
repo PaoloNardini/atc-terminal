@@ -412,9 +412,9 @@ body:not(.layout-mode) #workspace-status:empty {
 .route-details {
   position: absolute;
   right: 12px;
-  bottom: 12px;
-  width: min(320px, calc(100% - 24px));
-  max-height: min(220px, 35%);
+  top: 12px;
+  width: min(320px, 45%);
+  max-height: calc(100% - 24px);
   overflow: auto;
   padding: 10px;
   background: #122126f2;
@@ -422,7 +422,7 @@ body:not(.layout-mode) #workspace-status:empty {
   border: 1px solid #ffd166;
   border-radius: 4px;
   box-shadow: 0 3px 14px #0009;
-  font: 12px/1.5 monospace;
+  font: 11px/1.35 monospace;
 }
 .route-details[hidden] {
   display: none;
@@ -435,5 +435,50 @@ body:not(.layout-mode) #workspace-status:empty {
   margin: 6px 0;
 }
 .route-details li {
-  padding: 3px 0;
+  padding: 1px 0;
+}
+.route-details summary {
+  cursor: pointer;
+}
+.flight-strip.aircraft-selected,
+.schedule-flight.aircraft-selected {
+  border-left: 4px solid #ffd166;
+  background: #4b4329;
+  color: #fff1bc;
+}
+.command-form {
+  position: relative;
+  overflow: visible;
+}
+.command-suggestions {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px;
+  background: #172a32;
+  border: 1px solid #9fe4ff;
+  box-shadow: 0 -3px 12px #0009;
+}
+.command-suggestions[hidden] {
+  display: none;
+}
+.command-suggestions button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: pre-line;
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+.command-suggestions button[aria-selected='true'] {
+  background: #3f5964;
+  border-color: #ffd166;
+}
+.strip-tools button[aria-pressed='true'] {
+  background: #435b65;
+  border-color: #ffd166;
 }
