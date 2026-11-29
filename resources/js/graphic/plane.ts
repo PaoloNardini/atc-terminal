@@ -16,7 +16,8 @@ export class PlaneGraphic {
     public plane: PlaneSnapshot,
     view: ViewParameters,
     fontFamily: string,
-    select: (plane: PlaneSnapshot) => void
+    select: (plane: PlaneSnapshot) => void,
+    preview?: (plane: PlaneSnapshot) => void
   ) {
     this.label = new BitmapText({
       text: '',
@@ -28,6 +29,9 @@ export class PlaneGraphic {
     this.symbol.eventMode = 'static'
     this.symbol.cursor = 'pointer'
     this.symbol.hitArea = new Rectangle(-6, -6, 18, 18)
+    this.symbol.on('pointerdown', (event) => {
+      if (event.button === 0) preview?.(this.plane)
+    })
     this.symbol.on('pointertap', (event) => {
       event.stopPropagation()
       select(this.plane)

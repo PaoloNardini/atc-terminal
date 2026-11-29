@@ -132,7 +132,10 @@ export const PlaneSnapshot = t.intersection([
     ground: t.boolean,
     navigation: t.intersection([
       t.type({ mode: t.string, legIndex: finite, completed: t.boolean }),
-      t.partial({ issue: t.string }),
+      t.partial({
+        issue: t.string,
+        previewSegments: t.array(t.array(CoordinateSnapshot)),
+      }),
     ]),
   }),
 ])

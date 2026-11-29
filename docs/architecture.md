@@ -285,6 +285,21 @@ See [schedule.md](schedule.md) for confirmed decisions, lead times, command sema
 screenshots and limits. Taxi/line-up behavior, complete takeoff/landing performance, automatic
 active-aircraft retirement, dynamic weather, ATC delay attribution and scoring remain future work.
 
+## Transient route preview
+
+Aircraft snapshots optionally include plain `navigation.previewSegments` from the active
+clearance, separate from route names or actor state. Geographic procedure legs form schematic
+segments with explicit breaks at non-geographic legs; direct-to uses the current position and
+target. Vector changes publish no stale procedure geometry. Pending schedule routes resolve
+by their full procedure identity against the existing scenario snapshot.
+
+Holding a radar symbol, strip or schedule row starts a workspace-local preview lease over a
+separate BroadcastChannel. All radar instances draw an amber, non-interactive Pixi overlay
+independent of geographic-layer filters. Window-level release/cancel/focus handlers end the
+preview immediately; a short renewable lease clears abandoned previews if a source disappears.
+No simulation command, layout write or simulation-state relay is involved. Renderer/window
+disposal releases listeners, overlay resources and channel ownership.
+
 ## HTTP and configuration
 
 [`src/gateways/http/index.ts`](../src/gateways/http/index.ts) exposes:

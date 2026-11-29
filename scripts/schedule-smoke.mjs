@@ -84,8 +84,11 @@ try {
     await checkbox.setChecked(name === 'Grid')
   }
   await page.getByRole('button', { name: 'Add Radar', exact: true }).click()
-  const radarPanels = page.locator('section.panel:has(canvas)')
-  const secondId = await radarPanels.last().getAttribute('data-panel-id')
+  const radarPanels = page.locator(
+    'section.panel:not([data-panel-id="radar-main"]):has(canvas)'
+  )
+  await radarPanels.first().waitFor()
+  const secondId = await radarPanels.first().getAttribute('data-panel-id')
   assert.notEqual(secondId, 'radar-main')
   assert.equal(
     await panel(page, secondId)
@@ -157,6 +160,72 @@ try {
   await panel(page, 'strips-main')
     .locator(`[data-plane-id="${plane.id}"]`)
     .waitFor()
+  const radarCanvas = panel(page, 'radar-main').locator('canvas')
+  const waitPreview = async (shown) => {
+    await page.waitForFunction(
+      ({ shown }) => {
+        const text =
+          document
+            .querySelector('section.panel[data-panel-id="radar-main"] canvas')
+            ?.getAttribute('aria-description') ?? ''
+        return shown ? text.includes('Assigned route preview') : text === ''
+      },
+      { shown },
+      { polling: 100, timeout: 10000 }
+    )
+  }
+  for (const source of [
+    panel(page, 'strips-main').locator(`[data-plane-id="${plane.id}"]`),
+    panel(page, 'schedule-main').locator(`[data-flight-id="${pending.id}"]`),
+  ]) {
+    await source.hover()
+    await page.mouse.down()
+    await waitPreview(true)
+    await page.mouse.up()
+    await waitPreview(false)
+  }
+  // Center the aircraft using the same world projection as the saved radar view.
+  const box = await radarCanvas.boundingBox()
+  const savedRadar = await page.evaluate(
+    () =>
+      JSON.parse(
+        localStorage.getItem('atc-workspace:schedule-test:v1')
+      ).panels.find((p) => p.id === 'radar-main').settings.radar
+  )
+  const dx =
+    (plane.longitude - app.context.scenario.longitudeCenter) * 1500 +
+    512 -
+    savedRadar.centerX
+  const dy =
+    -(plane.latitude - app.context.scenario.latitudeCenter) * 1500 +
+    384 -
+    savedRadar.centerY
+  let moveX = -dx * savedRadar.zoom,
+    moveY = -dy * savedRadar.zoom
+  for (
+    let i = 0;
+    i < 60 && (Math.abs(moveX) > 0.01 || Math.abs(moveY) > 0.01);
+    i++
+  ) {
+    const x = Math.max(-box.width / 3, Math.min(box.width / 3, moveX))
+    const y = Math.max(-box.height / 3, Math.min(box.height / 3, moveY))
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(
+      box.x + box.width / 2 + x,
+      box.y + box.height / 2 + y,
+      { steps: 3 }
+    )
+    await page.mouse.up()
+    moveX -= x
+    moveY -= y
+  }
+  await page.mouse.move(box.x + box.width / 2 + 3, box.y + box.height / 2 + 3)
+  await page.mouse.down()
+  await waitPreview(true)
+  await radarCanvas.screenshot({ path: 'docs/validation/route-preview.png' })
+  await page.mouse.up()
+  await waitPreview(false)
   assert.deepEqual(app.context.scenario.weather, weather)
   await mkdir('docs/validation', { recursive: true })
   // Put the wide schedule in a separate window to inspect both columns at a useful width.
@@ -167,6 +236,13 @@ try {
   await enableLayout(popup)
   const detached = panel(popup, 'schedule-main')
   await detached.locator('.schedule-flight').first().waitFor()
+  const detachedFlight = detached.locator(`[data-flight-id="${pending.id}"]`)
+  await detachedFlight.hover()
+  await popup.mouse.down()
+  await waitPreview(true)
+  await popup.mouse.up()
+  await waitPreview(false)
+
   await popup.screenshot({ path: 'docs/validation/schedule-panel.png' })
   await panel(page, 'metar-main').screenshot({
     path: 'docs/validation/metar-panel.png',
@@ -315,6 +391,7 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
+      'hold-to-preview from strips, schedule and radar; release clears the route',
       'independent radar map-category checkboxes and saved visibility restored on restart/reload',
       'clean default mode, layout toggle, removed filters, explicit saved preference restored over unsaved changes',
       'clickable four-state runway cycle, red reciprocal/wind warnings and cross-window synchronization',

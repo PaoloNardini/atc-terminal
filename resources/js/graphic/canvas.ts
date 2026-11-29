@@ -1,4 +1,10 @@
-import { Application, BitmapFont, Container, Rectangle } from 'pixi.js'
+import {
+  Application,
+  BitmapFont,
+  Container,
+  Rectangle,
+  Graphics,
+} from 'pixi.js'
 import type {
   PlaneSnapshot,
   RunwaySnapshot,
@@ -11,6 +17,7 @@ import { SocketMsgType } from '../../../src/core/entities/SocketMsgType'
 import {
   ViewParameters,
   zoomAt,
+  project,
   defaultRadarSettings,
   type RadarSettings,
 } from './view'
@@ -25,6 +32,7 @@ export class Canvas implements RadarDisplay {
   readonly mainContainer = new Container()
   readonly parameters = new ViewParameters()
   readonly planes = new Map<string, PlaneGraphic>()
+  readonly routePreview = new Graphics()
   readonly navigation = new Container()
   readonly trails = new Container()
   readonly symbols = new Container()
@@ -54,6 +62,7 @@ export class Canvas implements RadarDisplay {
       element?: HTMLCanvasElement
       input?: HTMLInputElement
       onSelect?: (plane: PlaneSnapshot) => void
+      onPreview?: (plane: PlaneSnapshot) => void
       onChange?: (settings: RadarSettings) => void
       settings?: RadarSettings
       selectedId?: string
@@ -156,10 +165,12 @@ export class Canvas implements RadarDisplay {
       )
     }
     this.navigation.eventMode = 'none'
+    this.routePreview.eventMode = 'none'
     this.trails.eventMode = 'none'
     this.labels.eventMode = 'none'
     this.mainContainer.addChild(
       this.navigation,
+      this.routePreview,
       this.trails,
       this.symbols,
       this.labels
@@ -299,6 +310,35 @@ export class Canvas implements RadarDisplay {
       if (!this.disposed) this.app.render()
     })
   }
+  showRoutePreview(
+    segments: { latitude: number; longitude: number }[][],
+    callsign?: string
+  ) {
+    if (!this.ready || this.disposed) return
+    this.routePreview.clear()
+    let count = 0
+    for (const segment of segments) {
+      for (const [index, point] of segment.entries()) {
+        const p = project(point.latitude, point.longitude, this.parameters)
+        if (index === 0) this.routePreview.moveTo(p.x, p.y)
+        else this.routePreview.lineTo(p.x, p.y)
+        count++
+      }
+    }
+    this.routePreview.stroke({ width: 2, color: 0xffd166, alpha: 0.95 })
+    for (const point of segments.flat()) {
+      const p = project(point.latitude, point.longitude, this.parameters)
+      this.routePreview.circle(p.x, p.y, 3)
+    }
+    this.routePreview.stroke({ width: 1, color: 0xffd166, alpha: 0.95 })
+    this.app.canvas.setAttribute(
+      'aria-description',
+      callsign
+        ? `${callsign}: ${count ? 'Assigned route preview' : 'No geographic route assigned'}`
+        : ''
+    )
+    this.invalidate()
+  }
   addRunway = (runway: RunwaySnapshot) => {
     this.navigation.addChild(new RunwayGraphic(runway, this.parameters))
     this.invalidate()
@@ -347,7 +387,8 @@ export class Canvas implements RadarDisplay {
         plane,
         this.parameters,
         this.fontFamily,
-        this.select
+        this.select,
+        this.options.onPreview
       )
       this.planes.set(plane.id, graphic)
       this.trails.addChild(graphic.trail)

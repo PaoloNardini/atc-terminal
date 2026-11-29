@@ -1,3 +1,4 @@
+import { procedureSegments } from '../shared/route-preview'
 import type { Context } from './entities/Context'
 import type { Plane } from './entities/Plane'
 import type { Scenario } from './entities/Scenario'
@@ -45,6 +46,29 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
     legIndex: p.navigation.index,
     completed: p.navigation.completed,
     issue: p.navigation.issue,
+    previewSegments:
+      p.navigation.mode === 'procedure'
+        ? procedureSegments(
+            p.navigation.steps.map((step) => ({
+              type: step.type,
+              coordinate: coordinate(step.coordinate),
+            }))
+          )
+        : p.navigation.mode === 'direct' && p.navigation.target
+          ? [
+              [
+                { latitude: p.latitude, longitude: p.longitude },
+                { ...p.navigation.target },
+              ],
+            ]
+          : p.navigation.mode === 'hold'
+            ? [
+                p.navigation.holding.holding_points.map((point) => ({
+                  latitude: point.lat,
+                  longitude: point.lon,
+                })),
+              ]
+            : [],
   },
 })
 const optionalNumber = (value?: number) =>

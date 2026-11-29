@@ -94,6 +94,9 @@ Radar checkboxes independently show/hide navaids, procedure fixes, ATS points, o
 waypoints, runway strips, extended centerlines, point labels and the grid. Selections belong
 to each radar panel and are included in Save Layout.
 
+Hold the mouse button on a radar aircraft, strip or Schedule entry to preview its assigned
+route on the radar; release to hide it. Detached panels share previews within their workspace.
+
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
 aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.
 The workspace starts in clean operating mode. Press Layout in the top bar to reveal the

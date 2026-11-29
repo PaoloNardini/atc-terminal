@@ -1,3 +1,4 @@
+import { RoutePreview } from './route-preview'
 import {
   createDockview,
   themeDark,
@@ -18,6 +19,7 @@ import type { Connection } from '../socket'
 
 /** Placement coordination only. Each window connects to the simulation independently. */
 export class Workspace implements PanelHost {
+  readonly routePreview: RoutePreview
   readonly store: WorkspaceStore
   readonly token: string
   private api?: DockviewApi
@@ -57,6 +59,9 @@ export class Workspace implements PanelHost {
     if (!identifier(workspace) || !identifier(this.token))
       throw Error('Invalid workspace address')
     this.store = new WorkspaceStore(workspace, this.token, this.notice)
+    this.routePreview = new RoutePreview(workspace, () => {
+      for (const renderer of this.renderers.values()) renderer.previewChanged()
+    })
   }
   getPanel = (id: string) => this.store.layout.panels.find((p) => p.id === id)
   async start() {
@@ -595,6 +600,7 @@ export class Workspace implements PanelHost {
     for (const d of this.listeners) d.dispose()
     document.body.classList.remove('layout-mode')
     this.api?.dispose()
+    this.routePreview.dispose()
     this.store.dispose()
   }
 }

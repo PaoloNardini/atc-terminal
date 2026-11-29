@@ -153,3 +153,22 @@ Map can hide all geographic layers without losing the individual selections.
 
 Selections are retained through snapshots, panel movement, detach/attach and Save Layout.
 Old saved radar preferences default all existing map features to visible and Grid to hidden.
+
+## Press-and-hold route preview
+
+Hold the primary mouse button on an aircraft symbol, an active or upcoming strip, or a
+Schedule row to show its assigned route in amber on the workspace's radar panels. Release
+clears the overlay; cancellation, focus loss and source-window disposal clear it as well.
+The preview also works when Schedule/Strips are detached into another window of the same
+workspace. It is transient and is never saved as a layout preference. Normal radar/strip
+click selection for command composition remains available.
+
+Active aircraft use plain geometry projected from their current clearance. Vector amendments
+clear the previous procedure preview; direct-to uses its actual target. Pending schedule
+entries use their exact assigned procedure identity. Procedure geometry is schematic: known
+geographic legs are connected, with breaks at vectors, altitude-only legs, missing geometry
+and other non-geographic legs. It does not invent operational turn/arc paths. Previews remain
+visible independently of map-point visibility filters. No geographic route means no line.
+
+Validated all three press sources, release cleanup and a detached Schedule source in the
+browser regression; see [route preview screenshot](validation/route-preview.png).

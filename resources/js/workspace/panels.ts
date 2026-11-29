@@ -1,3 +1,5 @@
+import { resolveRoutePreview } from '../../../src/shared/route-preview'
+import type { RoutePreview } from './route-preview'
 import { renderOperations, flightTime, flightTiming } from './operations'
 import type { GroupPanelPartInitParameters, IContentRenderer } from 'dockview'
 import { Canvas } from '../graphic/canvas'
@@ -72,6 +74,7 @@ export const button = (
   return b
 }
 export type PanelHost = {
+  routePreview: RoutePreview
   restoreSavedLayout: () => Promise<void>
   store: WorkspaceStore
   connection: Connection
@@ -411,6 +414,7 @@ export class PanelRenderer implements IContentRenderer {
       element: canvas,
       input: this.input,
       onSelect: this.select,
+      onPreview: (plane) => this.host.routePreview.start({ planeId: plane.id }),
       selectedId: this.settings.selectedPlaneId,
       settings: radar,
       onChange: (value) => {
@@ -503,6 +507,15 @@ export class PanelRenderer implements IContentRenderer {
       this.element.append(this.result)
     }
     this.body!.append(element('div', 'operations-content'))
+    if (this.panel.type === 'schedule')
+      this.body!.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return
+        const row = (event.target as HTMLElement).closest<HTMLElement>(
+          '.schedule-flight'
+        )
+        if (row?.dataset.flightId)
+          this.host.routePreview.start({ flightId: row.dataset.flightId })
+      })
   }
 
   private mountControls() {
@@ -572,6 +585,7 @@ export class PanelRenderer implements IContentRenderer {
         const plane = state.planes.get(planeId)
         if (plane) this.canvas.upsertPlane(plane)
       }
+      this.previewChanged()
     } else if (
       this.panel.type === 'strips' &&
       (change === 'plane' || change === 'snapshot' || change === 'time')
@@ -601,6 +615,10 @@ export class PanelRenderer implements IContentRenderer {
           row = element('button', 'flight-strip')
           row.type = 'button'
           row.dataset.planeId = plane.id
+          row.addEventListener('pointerdown', (event) => {
+            if (event.button === 0)
+              this.host.routePreview.start({ planeId: plane.id })
+          })
           row.addEventListener('click', () => {
             const latest = state.planes.get(plane.id)
             if (latest) this.select(latest)
@@ -644,6 +662,10 @@ export class PanelRenderer implements IContentRenderer {
           'flight-strip inactive-strip',
           `${flight.callsign}  ${flight.aircraft}  · Pending handoff\n${flight.departure} → ${flight.destination}  · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)} · handoff ${flightTime(flight.handoffSeconds)}`
         )
+        row.addEventListener('pointerdown', (event) => {
+          if (event.button === 0)
+            this.host.routePreview.start({ flightId: flight.id })
+        })
         row.dataset.flightId = flight.id
         ;(flight.direction === 'arrival' ? arrivals : departures).append(row)
       }
@@ -677,6 +699,17 @@ export class PanelRenderer implements IContentRenderer {
       this.body!.querySelector('.scenario-label')!.textContent =
         `Scenario: ${state.scenario?.name || 'not loaded'} · ${state.planes.size} aircraft`
     }
+  }
+  previewChanged() {
+    if (!this.canvas || !this.initReady || this.disposed) return
+    const state = this.host.connection.state
+    const preview = resolveRoutePreview(
+      this.host.routePreview.target,
+      state.planes,
+      state.traffic.flights,
+      state.scenario
+    )
+    this.canvas.showRoutePreview(preview?.segments ?? [], preview?.callsign)
   }
   focus() {
     ;(
