@@ -12,6 +12,7 @@ export type Input = {
   msgPayload: unknown
   context: Context
   useCases: UseCases
+  planeId?: string
 }
 export type Output = { context: Context; result: CommandResult }
 const success = (
@@ -123,7 +124,23 @@ export const createUseCase =
       }
     }
     const callsign = parsed.callsign
-    const exact = context.planes.filter((p) => p.callsign === callsign)
+    if (
+      input.planeId &&
+      !context.planes.some(
+        (p) => p.id === input.planeId && p.callsign === callsign
+      )
+    )
+      return {
+        context,
+        result: {
+          status: 'error',
+          message: 'Aircraft identity changed; select the aircraft again',
+          appliedActions: [],
+        },
+      }
+    const exact = context.planes.filter((p) =>
+      input.planeId ? p.id === input.planeId : p.callsign === callsign
+    )
     const matches = exact.length
       ? exact
       : context.planes.filter((p) => p.callsign?.startsWith(callsign))

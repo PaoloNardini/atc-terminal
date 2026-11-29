@@ -2,6 +2,7 @@ import { Context } from '../entities/Context'
 import { SocketMsgType } from '../entities/SocketMsgType'
 import type { Plane } from '../entities/Plane'
 import type { Scenario } from '../entities/Scenario'
+import type { Communication } from '../../shared/protocol'
 import type { Deps } from '../gateways'
 import {
   planeSnapshot,
@@ -14,6 +15,10 @@ export const useCaseName = 'dispatch'
 export type Input = { context: Context } & (
   | { msgType: SocketMsgType.MSG_GENERAL; payload: { type: 'SNAPSHOT' } }
   | { msgType: SocketMsgType.MSG_TIME; payload: { type: 'TIME' } }
+  | {
+      msgType: SocketMsgType.MSG_RADIO
+      payload: { type: 'COMMUNICATION'; entry: Communication }
+    }
   | {
       msgType: SocketMsgType.MSG_SCENARIO
       payload: { type: 'SCENARIO'; scenario: Scenario }
@@ -29,6 +34,13 @@ export const createUseCase =
     const context = input.context
     context.revision++
     switch (input.msgType) {
+      case SocketMsgType.MSG_RADIO:
+        await transportGateway.sendMessage('RADIO', {
+          ...stateHeader(context),
+          type: 'COMMUNICATION',
+          entry: input.payload.entry,
+        })
+        break
       case SocketMsgType.MSG_TIME:
         await transportGateway.sendMessage('TIME', {
           ...stateHeader(context),

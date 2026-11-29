@@ -56,6 +56,9 @@ importers:
       debug:
         specifier: ^4.1.1
         version: 4.4.3
+      dockview:
+        specifier: 8.10.0
+        version: 8.10.0
       dotenv:
         specifier: ^8.2.0
         version: 8.6.0
@@ -216,6 +219,9 @@ importers:
       npm-run-all:
         specifier: ^4.1.5
         version: 4.1.5
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
       postcss:
         specifier: 8.5.12
         version: 8.5.12
@@ -2004,6 +2010,12 @@ packages:
     resolution: {integrity: sha512-58lmxKSA4BNyLz+HHMUzlOEpg09FV+ev6ZMe3vJihgdxzgcwZ8VoEEPmALCZG9LmqfVoNMMKpttIYTVG6uDY7A==}
     engines: {node: '>=0.3.1'}
 
+  dockview-core@8.10.0:
+    resolution: {integrity: sha512-11MpSwPbeCDkdHoq5dwG9cdy9Hr0chQ0idsJlUw5CuN0npOUk1MI0Mlt0dRMYHjgE34lmDUbEtRJGimscnveZA==}
+
+  dockview@8.10.0:
+    resolution: {integrity: sha512-V0uy9ynvIIgLJHqcQ1RXS1NH8CDiYEtg7fT+UT3wD8732b1GDzUdxsKUXFdZEz6H/mE0G+IOKY5JUxgCUjAADQ==}
+
   dot-prop@5.3.0:
     resolution: {integrity: sha512-QM8q3zDe58hqUqjraQOmzZ1LIH9SWQJTlEKCH4kJ2oQvLZk7RbQXvtDM2XEq3fwkV9CCvvH4LA0AV+ogFsBM2Q==}
     engines: {node: '>=8'}
@@ -3635,6 +3647,11 @@ packages:
   pkg-dir@4.2.0:
     resolution: {integrity: sha512-HRDzbaKjC+AOWVXxAU/x54COGeIv9eb+6CkDSQoNTt4XyWoIJvuPsXizxu/Fr23EiekbtZwmh1IcIG/l/a10GQ==}
     engines: {node: '>=8'}
+
+  playwright-core@1.65.1:
+    resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   posix-character-classes@0.1.1:
     resolution: {integrity: sha512-xTgYBc3fuo7Yt7JbiuFxSYGToMoz8fLoE6TC9Wx1P/u+LfeThMOAqmuyECnlBaaJb+u1m9hHiXUEtwW4OzfUJg==}
@@ -6463,6 +6480,12 @@ snapshots:
 
   diff@4.0.2: {}
 
+  dockview-core@8.10.0: {}
+
+  dockview@8.10.0:
+    dependencies:
+      dockview-core: 8.10.0
+
   dot-prop@5.3.0:
     dependencies:
       is-obj: 2.0.0
@@ -8473,6 +8496,8 @@ snapshots:
   pkg-dir@4.2.0:
     dependencies:
       find-up: 4.1.0
+
+  playwright-core@1.65.1: {}
 
   posix-character-classes@0.1.1: {}
 

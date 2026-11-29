@@ -12,7 +12,7 @@ describe('Application lifecycle and packaged frontend', () => {
       const base = `http://127.0.0.1:${address.port}`
       expect(await (await fetch(`${base}/healthcheck`)).text()).toBe('OK')
       const html = await (await fetch(base)).text()
-      expect(html).toContain('mainCanvas')
+      expect(html).toContain('id="workspace"')
       const script = html.match(/<script[^>]+src="(\/assets\/[^"]+\.js)"/)
       expect(script).not.toBeNull()
       const asset = await fetch(`${base}${script![1]}`)

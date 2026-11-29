@@ -1,0 +1,588 @@
+import type { GroupPanelPartInitParameters, IContentRenderer } from 'dockview'
+import { Canvas } from '../graphic/canvas'
+import { defaultRadarSettings } from '../graphic/view'
+import type { Connection } from '../socket'
+import { SocketMsgType } from '../../../src/core/entities/SocketMsgType'
+import type { PlaneSnapshot } from '../../../src/shared/protocol'
+import { titles, type Panel, type PanelSettings } from './model'
+import type { WorkspaceStore } from './coordination'
+
+export const registry = {
+  radar: {
+    title: titles.radar,
+    aircraftCommands: true,
+    simulationCommands: true,
+  },
+  strips: {
+    title: titles.strips,
+    aircraftCommands: true,
+    simulationCommands: true,
+  },
+  communications: {
+    title: titles.communications,
+    aircraftCommands: true,
+    simulationCommands: true,
+  },
+  controls: {
+    title: titles.controls,
+    aircraftCommands: false,
+    simulationCommands: true,
+  },
+} as const
+export const element = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = '',
+  text = ''
+) => {
+  const e = document.createElement(tag)
+  e.className = className
+  e.textContent = text
+  return e
+}
+export const button = (
+  title: string,
+  action: () => void | Promise<void>,
+  error: (text: string) => void
+) => {
+  const b = element('button', '', title)
+  b.type = 'button'
+  b.addEventListener('click', () => {
+    try {
+      void Promise.resolve(action()).catch((e) => error(String(e)))
+    } catch (e) {
+      error(String(e))
+    }
+  })
+  return b
+}
+export type PanelHost = {
+  store: WorkspaceStore
+  connection: Connection
+  getPanel: (id: string) => Panel | undefined
+  notice: (text: string) => void
+  detach: (id: string) => void
+  attach: (id: string) => void
+  move: (id: string, direction: 'right' | 'below' | 'tab') => void
+}
+
+export class PanelRenderer implements IContentRenderer {
+  readonly element = element('section', 'panel')
+  private panelApi?: GroupPanelPartInitParameters['api']
+  private sizeInputs?: { width: HTMLInputElement; height: HTMLInputElement }
+  private panel!: Panel
+  private settings!: PanelSettings
+  private canvas?: Canvas
+  private disposed = false
+  private active = false
+  private visible = true
+  private acquiring = false
+  private release?: () => void
+  private unsub?: () => void
+  private sdkDisposables: { dispose: () => void }[] = []
+  private input?: HTMLInputElement
+  private result?: HTMLElement
+  private body?: HTMLElement
+  private radarHost?: HTMLElement
+  private rows = new Map<string, HTMLButtonElement>()
+  private busy = false
+  private initReady = false
+  private pendingRefresh?: number
+  constructor(private host: PanelHost) {}
+  init(params: GroupPanelPartInitParameters) {
+    this.panelApi = params.api
+    const panel = this.host.getPanel(params.api.id)
+    if (!panel) throw Error('Unknown panel instance')
+    this.panel = panel
+    this.settings = structuredClone(panel.settings)
+    this.element.dataset.panelId = panel.id
+    this.element.setAttribute('aria-label', panel.title)
+    this.visible = params.api.isVisible
+    this.sdkDisposables.push(
+      params.api.onDidVisibilityChange((e) => {
+        this.visible = e.isVisible
+        this.canvas?.setVisible(this.visible)
+        if (this.visible) this.refresh('snapshot')
+      })
+    )
+    this.retryOwnership()
+  }
+  retryOwnership() {
+    if (this.active || this.acquiring || this.disposed) return
+    this.acquiring = true
+    void this.host.store
+      .acquirePanel(this.panel.id, (release) => {
+        if (this.disposed) {
+          release()
+          return
+        }
+        this.release = release
+        this.active = true
+        this.mount()
+      })
+      .then((owned) => {
+        this.acquiring = false
+        if (!owned && !this.disposed)
+          this.element.textContent =
+            'This panel is open in another window. Close it there or use Recover here in the panel list.'
+      })
+      .catch((e) => this.host.notice(String(e)))
+  }
+  private mount() {
+    const current = this.host.getPanel(this.panel.id)
+    if (current) {
+      this.panel = current
+      this.settings = structuredClone(current.settings)
+    }
+    this.element.replaceChildren()
+    const toolbar = element('div', 'panel-toolbar')
+    toolbar.append(
+      button('Detach', () => this.host.detach(this.panel.id), this.host.notice)
+    )
+    if (this.host.store.token !== 'main')
+      toolbar.append(
+        button(
+          'Attach back',
+          () => this.host.attach(this.panel.id),
+          this.host.notice
+        )
+      )
+    toolbar.append(
+      button(
+        'Move right',
+        () => this.host.move(this.panel.id, 'right'),
+        this.host.notice
+      ),
+      button(
+        'Move below',
+        () => this.host.move(this.panel.id, 'below'),
+        this.host.notice
+      ),
+      button(
+        'Tab with next',
+        () => this.host.move(this.panel.id, 'tab'),
+        this.host.notice
+      ),
+      button(
+        'Hide',
+        async () => {
+          await this.flush()
+          await this.host.store.act({
+            type: 'hide',
+            id: this.panel.id,
+            hidden: true,
+          })
+        },
+        this.host.notice
+      )
+    )
+    const size = element('details', 'panel-size'),
+      summary = element('summary', '', 'Size')
+    const width = element('input'),
+      height = element('input')
+    for (const [input, label, min] of [
+      [width, 'Panel width', 230],
+      [height, 'Panel height', 150],
+    ] as const) {
+      input.type = 'number'
+      input.min = String(min)
+      input.max = '8000'
+      input.setAttribute('aria-label', label)
+    }
+    width.value = String(Math.round(this.panelApi?.width ?? 500))
+    height.value = String(Math.round(this.panelApi?.height ?? 400))
+    this.sizeInputs = { width, height }
+    size.append(
+      summary,
+      width,
+      height,
+      button(
+        'Apply size',
+        () => {
+          const w = Number(width.value),
+            h = Number(height.value)
+          if (
+            !Number.isFinite(w) ||
+            !Number.isFinite(h) ||
+            w < 230 ||
+            h < 150 ||
+            w > 8000 ||
+            h > 8000
+          ) {
+            this.host.notice(
+              'Panel size must be 230–8000 pixels wide and 150–8000 pixels high.'
+            )
+            return
+          }
+          this.panelApi?.setSize({ width: w, height: h })
+          size.open = false
+        },
+        this.host.notice
+      )
+    )
+    toolbar.append(size)
+    this.element.append(toolbar)
+    this.body = element('div', `panel-body ${this.panel.type}-body`)
+    this.element.append(this.body)
+    if (this.panel.type === 'controls') this.mountControls()
+    else {
+      this.mountCommand()
+      if (this.panel.type === 'radar') void this.mountRadar()
+      else if (this.panel.type === 'strips') this.mountStrips()
+    }
+    this.unsub = this.host.connection.subscribe((change, planeId) => {
+      if (
+        (this.panel.type === 'strips' && change === 'plane') ||
+        (this.panel.type === 'communications' && change === 'radio')
+      ) {
+        if (!this.visible || this.pendingRefresh !== undefined) return
+        this.pendingRefresh = requestAnimationFrame(() => {
+          this.pendingRefresh = undefined
+          this.refresh(change)
+        })
+      } else this.refresh(change, planeId)
+    })
+    this.refresh('snapshot')
+  }
+  private persist() {
+    if (!this.disposed)
+      void this.flush().catch((e) => this.host.notice(String(e)))
+  }
+  beginTransfer() {
+    this.element.inert = true
+  }
+  cancelTransfer() {
+    if (!this.disposed) this.element.inert = false
+  }
+  async flush() {
+    if (this.active && !this.disposed) {
+      if (this.canvas) this.settings.radar = this.canvas.getSettings()
+      await this.host.store.act({
+        type: 'settings',
+        id: this.panel.id,
+        settings: structuredClone(this.settings),
+      })
+    }
+  }
+  saveOnClose() {
+    if (!this.active || this.disposed) return
+    if (this.canvas) this.settings.radar = this.canvas.getSettings()
+    this.host.store.finish({
+      type: 'settings',
+      id: this.panel.id,
+      settings: structuredClone(this.settings),
+    })
+  }
+  private mountCommand() {
+    const form = element('form', 'command-form')
+    this.input = element('input')
+    this.input.id = `command-${this.panel.id}`
+    this.input.autocomplete = 'off'
+    this.input.maxLength = 512
+    this.input.placeholder = 'Callsign and instruction · e.g. PLANE0 H270'
+    this.input.setAttribute('aria-label', `${this.panel.title} command`)
+    this.input.value = this.settings.draft
+    this.input.addEventListener('input', () => {
+      this.settings.draft = this.input!.value
+      const selected = this.host.connection.state.planes.get(
+        this.settings.selectedPlaneId ?? ''
+      )
+      if (
+        this.settings.selectedPlaneId &&
+        (!selected ||
+          this.input!.value.toUpperCase().trim().split(/\s+/)[0] !==
+            selected.callsign)
+      )
+        this.settings.selectedPlaneId = undefined
+      this.persist()
+    })
+    const send = element('button', '', 'Send')
+    send.type = 'submit'
+    this.result = element('div', 'command-result')
+    this.result.setAttribute('role', 'status')
+    this.result.setAttribute('aria-live', 'polite')
+    form.append(this.input, send)
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      void this.send(this.input!.value)
+    })
+    this.element.append(form, this.result)
+  }
+  private async send(text: string) {
+    if (this.busy || !text.trim() || this.disposed) return
+    const capability = registry[this.panel.type]
+    if (!text.trim().startsWith('!') && !capability.aircraftCommands) {
+      this.result!.textContent =
+        'Select an aircraft in radar or strips to issue instructions.'
+      return
+    }
+    this.busy = true
+    if (this.result) this.result.textContent = 'Processing…'
+    try {
+      const reply = await this.host.connection.sendMessage(
+        SocketMsgType.MSG_TALK,
+        text,
+        {
+          panelId: this.panel.id,
+          planeId: text.trim().startsWith('!')
+            ? undefined
+            : this.settings.selectedPlaneId,
+        }
+      )
+      if (this.disposed) return
+      if (this.result)
+        this.result.textContent = `${reply.status}: ${reply.message}${reply.appliedActions.length ? ' — ' + reply.appliedActions.join('; ') : ''}`
+      if (reply.status === 'success' && this.input?.value === text) {
+        this.input.value = ''
+        this.settings.draft = ''
+        this.persist()
+      }
+    } finally {
+      this.busy = false
+      this.updateEnabled()
+    }
+  }
+  private select = (plane: PlaneSnapshot) => {
+    this.settings.selectedPlaneId = plane.id
+    this.settings.draft = `${plane.callsign} `
+    if (this.input) {
+      this.input.value = this.settings.draft
+      this.input.focus()
+    }
+    this.persist()
+    this.refresh('plane')
+  }
+  private async mountRadar() {
+    const controls = element('div', 'radar-filters')
+    const radar = this.settings.radar ?? defaultRadarSettings()
+    for (const key of ['navigation', 'labels', 'trails'] as const) {
+      const label = element('label')
+      const checkbox = element('input')
+      checkbox.type = 'checkbox'
+      checkbox.checked = radar[key]
+      checkbox.addEventListener('change', () =>
+        this.canvas?.setFilters({ [key]: checkbox.checked })
+      )
+      label.append(checkbox, document.createTextNode(key))
+      controls.append(label)
+    }
+    const search = element('input')
+    search.placeholder = 'Filter callsign'
+    search.setAttribute('aria-label', 'Radar callsign filter')
+    search.value = radar.filter
+    search.addEventListener('input', () =>
+      this.canvas?.setFilters({ filter: search.value.slice(0, 128) })
+    )
+    controls.append(
+      search,
+      button('Center', () => this.canvas?.center(), this.host.notice)
+    )
+    this.radarHost = element('div', 'radar-host')
+    this.radarHost.setAttribute('aria-busy', 'true')
+    const canvas = element('canvas')
+    this.radarHost.append(canvas)
+    this.body!.append(controls, this.radarHost)
+    const graphic = new Canvas({
+      element: canvas,
+      input: this.input,
+      onSelect: this.select,
+      selectedId: this.settings.selectedPlaneId,
+      settings: radar,
+      onChange: (value) => {
+        this.settings.radar = value
+        this.persist()
+      },
+    })
+    this.canvas = graphic
+    try {
+      await graphic.init()
+      if (this.disposed) return
+      graphic.connect(this.host.connection)
+      graphic.setVisible(this.visible)
+      this.initReady = true
+      this.radarHost.setAttribute('aria-busy', 'false')
+      this.refresh('snapshot')
+    } catch (e) {
+      if (!this.disposed) {
+        this.radarHost.setAttribute('aria-busy', 'false')
+        this.radarHost.textContent = 'Radar needs a WebGL-capable browser.'
+        this.host.notice(String(e))
+      }
+    }
+  }
+  private mountStrips() {
+    const tools = element('div', 'strip-tools'),
+      filter = element('input'),
+      sort = element('select')
+    filter.placeholder = 'Filter callsign'
+    filter.value = this.settings.filter
+    filter.setAttribute('aria-label', 'Strip callsign filter')
+    filter.addEventListener('input', () => {
+      this.settings.filter = filter.value.slice(0, 128)
+      this.persist()
+      this.refresh('plane')
+    })
+    for (const value of ['callsign', 'altitude']) {
+      const option = element(
+        'option',
+        '',
+        value === 'callsign' ? 'Sort by callsign' : 'Sort by altitude'
+      )
+      option.value = value
+      sort.append(option)
+    }
+    sort.value = this.settings.sort
+    sort.setAttribute('aria-label', 'Strip sort')
+    sort.addEventListener('change', () => {
+      this.settings.sort = sort.value as PanelSettings['sort']
+      this.persist()
+      this.refresh('plane')
+    })
+    tools.append(filter, sort)
+    this.body!.append(tools, element('div', 'strips-list'))
+  }
+  private mountControls() {
+    this.result = element('div', 'command-result')
+    this.result.setAttribute('role', 'status')
+    const actions = element('div', 'control-buttons')
+    for (const [label, text] of [
+      ['Load ROME', '!LS ROME'],
+      ['Add aircraft', '!P+'],
+      ['Pause', '!PAUSE'],
+      ['Resume', '!RESUME'],
+      ['×1', '!X1'],
+      ['×2', '!X2'],
+      ['Reset simulation', '!RESET'],
+    ])
+      actions.append(button(label, () => this.send(text), this.host.notice))
+    this.body!.append(
+      element('p', 'control-clock'),
+      actions,
+      element('p', 'scenario-label')
+    )
+    this.element.append(this.result)
+  }
+  private updateEnabled() {
+    for (const control of this.element.querySelectorAll<HTMLButtonElement>(
+      '.command-form button,.control-buttons button'
+    ))
+      control.disabled = !this.host.connection.state.synchronized || this.busy
+  }
+  refresh(change: string, planeId?: string) {
+    if (this.disposed || !this.active) return
+    this.updateEnabled()
+    if (!this.visible) return
+    const state = this.host.connection.state
+    if (
+      this.settings.selectedPlaneId &&
+      !this.settings.draft &&
+      state.synchronized &&
+      !state.planes.has(this.settings.selectedPlaneId)
+    )
+      this.settings.selectedPlaneId = undefined
+    if (this.panel.type === 'radar' && this.canvas && this.initReady) {
+      if (change === 'snapshot')
+        this.canvas.replaceState(state.scenario, [...state.planes.values()])
+      else if (change === 'plane' && planeId) {
+        const plane = state.planes.get(planeId)
+        if (plane) this.canvas.upsertPlane(plane)
+      }
+    } else if (
+      this.panel.type === 'strips' &&
+      (change === 'plane' || change === 'snapshot')
+    ) {
+      const list = this.body!.querySelector('.strips-list')!
+      const planes = [...state.planes.values()]
+        .filter((p) =>
+          p.callsign.toUpperCase().includes(this.settings.filter.toUpperCase())
+        )
+        .sort((a, b) =>
+          this.settings.sort === 'altitude'
+            ? a.fl - b.fl
+            : a.callsign.localeCompare(b.callsign)
+        )
+      const ids = new Set(planes.map((p) => p.id))
+      for (const [id, row] of this.rows)
+        if (!ids.has(id)) {
+          row.remove()
+          this.rows.delete(id)
+        }
+      for (const [index, plane] of planes.entries()) {
+        let row = this.rows.get(plane.id)
+        if (!row) {
+          row = element('button', 'flight-strip')
+          row.type = 'button'
+          row.dataset.planeId = plane.id
+          row.addEventListener('click', () => {
+            const latest = state.planes.get(plane.id)
+            if (latest) this.select(latest)
+          })
+          this.rows.set(plane.id, row)
+        }
+        row.textContent = `${plane.callsign}  ${plane.aircraft}  ${plane.phase ?? ''}\nFL ${Math.floor(plane.fl / 100)} → ${Math.floor(plane.fl_target / 100)}  ·  ${Math.floor(plane.speed)} → ${Math.floor(plane.speed_target)} kt  ·  HDG ${Math.floor(plane.heading)} → ${Math.floor(plane.heading_target)}\n${plane.departure ?? '—'} → ${plane.destination ?? '—'}  ·  ${plane.procedure ?? plane.navigation?.mode ?? 'Vector'}`
+        row.setAttribute(
+          'aria-pressed',
+          String(plane.id === this.settings.selectedPlaneId)
+        )
+        if (list.children[index] !== row)
+          list.insertBefore(row, list.children[index] ?? null)
+      }
+      if (!planes.length) {
+        if (!list.querySelector('.empty'))
+          list.append(element('p', 'empty', 'No aircraft match this view.'))
+      } else list.querySelector('.empty')?.remove()
+    } else if (
+      this.panel.type === 'communications' &&
+      (change === 'radio' || change === 'snapshot')
+    ) {
+      const fragment = document.createDocumentFragment()
+      for (const entry of state.communications) {
+        const row = element('p', `radio-entry ${entry.result.status}`)
+        row.dataset.eventId = entry.id
+        row.textContent = `${entry.elapsedSeconds.toFixed(1)}s · ${entry.text}\n${entry.result.status}: ${entry.result.message}${entry.result.appliedActions.length ? ' · ' + entry.result.appliedActions.join('; ') : ''}`
+        fragment.append(row)
+      }
+      if (!state.communications.length)
+        fragment.append(element('p', 'empty', 'No communications yet.'))
+      const follow =
+        this.body!.scrollTop + this.body!.clientHeight >=
+        this.body!.scrollHeight - 4
+      this.body!.replaceChildren(fragment)
+      if (follow) this.body!.scrollTop = this.body!.scrollHeight
+    } else if (this.panel.type === 'controls') {
+      this.body!.querySelector('.control-clock')!.textContent =
+        `${state.time.elapsedSeconds.toFixed(1)} s · ${state.time.paused ? 'paused' : `×${state.time.rate}`}`
+      this.body!.querySelector('.scenario-label')!.textContent =
+        `Scenario: ${state.scenario?.name || 'not loaded'} · ${state.planes.size} aircraft`
+    }
+  }
+  focus() {
+    ;(
+      this.input ??
+      this.element.querySelector<HTMLButtonElement>('.control-buttons button')
+    )?.focus()
+  }
+  layout(width: number, height: number) {
+    if (this.sizeInputs) {
+      if (document.activeElement !== this.sizeInputs.width)
+        this.sizeInputs.width.value = String(Math.round(width))
+      if (document.activeElement !== this.sizeInputs.height)
+        this.sizeInputs.height.value = String(Math.round(height))
+    }
+    if (this.radarHost)
+      this.canvas?.resize(
+        this.radarHost.clientWidth,
+        this.radarHost.clientHeight
+      )
+  }
+  dispose() {
+    if (this.disposed) return
+    this.disposed = true
+    if (this.pendingRefresh !== undefined)
+      cancelAnimationFrame(this.pendingRefresh)
+    this.unsub?.()
+    for (const d of this.sdkDisposables) d.dispose()
+    this.canvas?.dispose()
+    this.release?.()
+    this.element.replaceChildren()
+  }
+}

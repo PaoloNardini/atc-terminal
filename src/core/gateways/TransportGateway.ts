@@ -1,9 +1,14 @@
 import type { SocketMsgType } from '../entities/SocketMsgType'
-import type { CommandResult, ServerMessages } from '../../shared/protocol'
+import type {
+  CommandResult,
+  ServerMessages,
+  CommandMetadata,
+} from '../../shared/protocol'
 
 export type SocketCallback = (
   msgType: SocketMsgType,
-  payload: unknown
+  payload: unknown,
+  metadata?: CommandMetadata
 ) => Promise<CommandResult>
 export interface TransportGateway {
   sendMessage<K extends keyof ServerMessages>(

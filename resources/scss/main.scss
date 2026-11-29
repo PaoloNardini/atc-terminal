@@ -1,1 +1,284 @@
-// this is main.scss
+:root {
+  color-scheme: dark;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #10171c;
+  color: #dfebf1;
+  font-size: 13px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: #202d35;
+  border: 1px solid #506874;
+  border-radius: 3px;
+  padding: 6px;
+}
+button {
+  cursor: pointer;
+}
+button:hover {
+  background: #344a56;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #9fe4ff;
+  outline-offset: 2px;
+}
+.workspace-header {
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #425563;
+  background: #18252e;
+}
+.workspace-header strong {
+  font-size: 17px;
+}
+.workspace-header nav {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#workspace-status {
+  min-height: 28px;
+  padding: 6px 12px;
+  color: #b7d4e2;
+  background: #182229;
+}
+#workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.workspace-sidebar {
+  width: 185px;
+  min-width: 140px;
+  overflow: auto;
+  padding: 8px;
+  background: #152128;
+  border-right: 1px solid #425563;
+}
+.dock-host {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.panel-list-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid #34454e;
+}
+.panel-list-row span {
+  width: 100%;
+  font-weight: bold;
+}
+.panel-list-row small {
+  width: 100%;
+  color: #a6becb;
+}
+.ownership-note {
+  display: block;
+  padding-top: 10px;
+  color: #94aebb;
+}
+.panel {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #111a20;
+}
+.panel-toolbar {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #34454e;
+}
+.panel-toolbar button {
+  font-size: 11px;
+  padding: 4px;
+}
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.radar-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.radar-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  flex-wrap: wrap;
+}
+.radar-filters input[type='text'],
+.radar-filters input:not([type]) {
+  width: 125px;
+}
+.radar-filters label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.radar-host {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  touch-action: none;
+  background: #000;
+}
+.radar-host canvas {
+  display: block;
+}
+.command-form {
+  display: flex;
+  gap: 5px;
+  padding: 6px;
+  border-top: 1px solid #34454e;
+}
+.command-form input {
+  flex: 1;
+  min-width: 0;
+}
+.command-result {
+  font-size: 12px;
+  min-height: 24px;
+  padding: 4px 6px;
+  color: #d4e8f2;
+  overflow-wrap: anywhere;
+}
+.strip-tools {
+  padding: 6px;
+  display: flex;
+  gap: 5px;
+}
+.strip-tools input {
+  min-width: 0;
+  flex: 1;
+}
+.strips-list {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.flight-strip {
+  text-align: left;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  background: #d8e4df;
+  color: #142129;
+  border-left: 5px solid #79adc3;
+  border-radius: 2px;
+}
+.flight-strip:hover {
+  background: #ecf6f1;
+}
+.flight-strip[aria-pressed='true'] {
+  border-left-color: #ffd166;
+  background: #f0e5c3;
+}
+.empty {
+  padding: 10px;
+  color: #a6becb;
+}
+.communications-body {
+  padding: 8px;
+}
+.radio-entry {
+  margin: 0 0 8px;
+  padding: 8px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  border-left: 3px solid #66acb8;
+  background: #18262f;
+}
+.radio-entry.error {
+  border-color: #f79581;
+}
+.radio-entry.partial {
+  border-color: #ffd166;
+}
+.controls-body {
+  padding: 12px;
+}
+.control-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.control-clock {
+  font: 18px monospace;
+  color: #9fe4ff;
+}
+.window-conflict {
+  padding: 24px;
+}
+@media (max-width: 800px) {
+  .workspace-sidebar {
+    width: 140px;
+  }
+  .workspace-header {
+    gap: 6px;
+    padding: 6px;
+  }
+  .workspace-header nav {
+    margin-left: 0;
+  }
+  #simulation-time {
+    font-size: 11px;
+  }
+}
+
+.panel-size {
+  position: relative;
+  font-size: 11px;
+}
+.panel-size summary {
+  padding: 4px;
+  border: 1px solid #506874;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.panel-size[open] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 220px;
+}
+.panel-size input {
+  width: 80px;
+}

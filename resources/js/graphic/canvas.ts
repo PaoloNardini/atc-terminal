@@ -8,7 +8,12 @@ import type {
 import type { RadarDisplay } from '../display'
 import type { SocketFactoryInterface } from '../socket'
 import { SocketMsgType } from '../../../src/core/entities/SocketMsgType'
-import { ViewParameters, zoomAt } from './view'
+import {
+  ViewParameters,
+  zoomAt,
+  defaultRadarSettings,
+  type RadarSettings,
+} from './view'
 import { RunwayGraphic } from './runway'
 import { WaypointGraphic } from './waypoint'
 import { PlaneGraphic } from './plane'
@@ -27,6 +32,7 @@ export class Canvas implements RadarDisplay {
   private readonly fontFamily = `Radar${sequence++}`
   private element?: HTMLCanvasElement
   private observer?: ResizeObserver
+  private resolutionQuery?: MediaQueryList
   private socket?: SocketFactoryInterface
   private frame?: number
   private disposed = false
@@ -41,9 +47,72 @@ export class Canvas implements RadarDisplay {
   }
   private selectedId?: string
   private suppressSelection = false
+  private visible = true
+  private filters = defaultRadarSettings()
+  constructor(
+    private readonly options: {
+      element?: HTMLCanvasElement
+      input?: HTMLInputElement
+      onSelect?: (plane: PlaneSnapshot) => void
+      onChange?: (settings: RadarSettings) => void
+      settings?: RadarSettings
+      selectedId?: string
+    } = {}
+  ) {
+    this.selectedId = options.selectedId
+    if (options.settings) this.filters = { ...options.settings }
+  }
+  getSettings(): RadarSettings {
+    if (!this.ready) return { ...this.filters }
+    return {
+      ...this.filters,
+      zoom: this.mainContainer.scale.x,
+      centerX:
+        (this.app.screen.width / 2 - this.mainContainer.x) /
+        this.mainContainer.scale.x,
+      centerY:
+        (this.app.screen.height / 2 - this.mainContainer.y) /
+        this.mainContainer.scale.x,
+    }
+  }
+  setFilters(
+    filters: Partial<
+      Pick<RadarSettings, 'navigation' | 'labels' | 'trails' | 'filter'>
+    >
+  ) {
+    Object.assign(this.filters, filters)
+    this.applyFilters()
+    this.changed()
+  }
+  setVisible(visible: boolean) {
+    this.visible = visible
+    if (!visible && this.frame !== undefined) {
+      cancelAnimationFrame(this.frame)
+      this.frame = undefined
+    }
+    if (visible) this.invalidate()
+  }
+  private changed() {
+    this.options.onChange?.(this.getSettings())
+  }
+  private applyFilters() {
+    this.navigation.visible = this.filters.navigation
+    for (const g of this.planes.values()) this.filterGraphic(g)
+    this.invalidate()
+  }
 
+  private filterGraphic(g: PlaneGraphic) {
+    const visible = g.plane.callsign
+      .toUpperCase()
+      .includes(this.filters.filter.toUpperCase())
+    g.symbol.visible = visible
+    g.trail.visible = visible && this.filters.trails
+    g.annotation.visible = visible && this.filters.labels
+  }
   async init() {
-    const canvas = document.getElementById('mainCanvas') as HTMLCanvasElement
+    const canvas =
+      this.options.element ??
+      (document.getElementById('mainCanvas') as HTMLCanvasElement)
     this.element = canvas
     const host = canvas.parentElement!
     await this.app.init({
@@ -69,6 +138,14 @@ export class Canvas implements RadarDisplay {
       resolution: Math.max(2, window.devicePixelRatio || 1),
     })
     this.ready = true
+    if (this.options.settings) {
+      this.mainContainer.scale.set(this.filters.zoom)
+      this.parameters.currentScale = this.filters.zoom
+      this.mainContainer.position.set(
+        640 - this.filters.centerX * this.filters.zoom,
+        512 - this.filters.centerY * this.filters.zoom
+      )
+    }
     this.navigation.eventMode = 'none'
     this.trails.eventMode = 'none'
     this.labels.eventMode = 'none'
@@ -92,6 +169,32 @@ export class Canvas implements RadarDisplay {
       this.resize(host.clientWidth, host.clientHeight)
     )
     this.observer.observe(host)
+    this.watchResolution()
+    window.addEventListener('resize', this.resolutionChanged)
+    this.invalidate()
+  }
+  private watchResolution() {
+    this.resolutionQuery?.removeEventListener('change', this.resolutionChanged)
+    this.resolutionQuery = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio || 1}dppx)`
+    )
+    this.resolutionQuery.addEventListener('change', this.resolutionChanged)
+  }
+  private resolutionChanged = () => {
+    if (this.disposed) return
+    const host = this.element?.parentElement
+    if (host) this.resize(host.clientWidth, host.clientHeight)
+    this.watchResolution()
+  }
+  center() {
+    if (!this.ready || this.disposed) return
+    this.mainContainer.position.set(
+      this.app.screen.width / 2 -
+        this.parameters.screenCenterX * this.mainContainer.scale.x,
+      this.app.screen.height / 2 -
+        this.parameters.screenCenterY * this.mainContainer.scale.x
+    )
+    this.changed()
     this.invalidate()
   }
   connect(socket: SocketFactoryInterface) {
@@ -131,6 +234,7 @@ export class Canvas implements RadarDisplay {
     if (this.app.canvas.hasPointerCapture(event.pointerId))
       this.app.canvas.releasePointerCapture(event.pointerId)
     this.drag = undefined
+    if (d.moved) this.changed()
     if (!d.moved && event.target === this.app.stage)
       void this.socket?.sendMessage(SocketMsgType.MSG_MOUSE, {
         e: 'click',
@@ -160,6 +264,7 @@ export class Canvas implements RadarDisplay {
     this.mainContainer.position.set(next.x, next.y)
     this.mainContainer.scale.set(next.scale)
     this.parameters.currentScale = next.scale
+    this.changed()
     this.invalidate()
   }
   resize(width: number, height: number) {
@@ -173,7 +278,13 @@ export class Canvas implements RadarDisplay {
     this.invalidate()
   }
   invalidate = () => {
-    if (!this.ready || this.disposed || this.frame !== undefined) return
+    if (
+      !this.ready ||
+      this.disposed ||
+      !this.visible ||
+      this.frame !== undefined
+    )
+      return
     this.frame = requestAnimationFrame(() => {
       this.frame = undefined
       if (!this.disposed) this.app.render()
@@ -198,7 +309,6 @@ export class Canvas implements RadarDisplay {
     planes: PlaneSnapshot[]
   ) => {
     if (!this.ready || this.disposed) return
-    this.selectedId = undefined
     for (const graphic of this.planes.values()) graphic.destroy()
     this.planes.clear()
     for (const child of this.navigation.removeChildren())
@@ -214,6 +324,8 @@ export class Canvas implements RadarDisplay {
         this.addWaypoint(waypoint)
     }
     for (const plane of planes) this.upsertPlane(plane)
+    for (const [id, g] of this.planes) g.setSelected(id === this.selectedId)
+    this.applyFilters()
     this.invalidate()
   }
   upsertPlane = (plane: PlaneSnapshot) => {
@@ -232,6 +344,8 @@ export class Canvas implements RadarDisplay {
       this.symbols.addChild(graphic.symbol)
       this.labels.addChild(graphic.annotation)
     }
+    const graphic = this.planes.get(plane.id)
+    if (graphic) this.filterGraphic(graphic)
     this.invalidate()
   }
   private select = (plane: PlaneSnapshot) => {
@@ -239,11 +353,14 @@ export class Canvas implements RadarDisplay {
     this.selectedId = plane.id
     for (const [id, graphic] of this.planes)
       graphic.setSelected(id === this.selectedId)
-    const input = document.getElementById('input') as HTMLInputElement | null
+    const input =
+      this.options.input ??
+      (document.getElementById('input') as HTMLInputElement | null)
     if (input) {
       input.value = `${plane.callsign} `
       input.focus()
     }
+    this.options.onSelect?.(plane)
     this.invalidate()
   }
   dispose = () => {
@@ -251,6 +368,8 @@ export class Canvas implements RadarDisplay {
     this.disposed = true
     if (this.frame !== undefined) cancelAnimationFrame(this.frame)
     this.observer?.disconnect()
+    window.removeEventListener('resize', this.resolutionChanged)
+    this.resolutionQuery?.removeEventListener('change', this.resolutionChanged)
     // A destroyed WebGL context cannot be reused on the same canvas. Leave a clean
     // element for remount/HMR, including when disposal races asynchronous init.
     if (this.element?.isConnected)

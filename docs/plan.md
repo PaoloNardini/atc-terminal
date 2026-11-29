@@ -96,7 +96,24 @@ Phases 5 and 6 are implemented and verified: 18 suites / 105 tests, both builds 
 
 The active radar now imports pinned PixiJS 8.23.0 through Vite and explicitly permits WebGL only. Browser view state and protocol display data are separate from server entities and graphics. Navigation/trail/symbol/label layers, bitmap text, fixed projection, cursor-anchored bounded zoom, captured drag panning, resize/DPR handling, local aircraft selection, frame invalidation and owned-resource disposal are implemented. The previous projected one-minute line is retained; no historical trails or interpolation were invented. Waypoint label offsets are deterministic instead of random. CreateJS packages/types and the active compatibility script are removed; root legacy assets/references remain.
 
-Validation includes fixture success/failure and ordered-load tests, repeated ROME validation, server/socket integration, two real browser views, fixed-scene visual/performance comparisons, high-DPI rendering, viewport interactions, rapid replacements and repeated application disposal. Measurements, exact renderer limits and reproduction instructions are in [Phase 5–6 validation](validation/phase-5-6.md). The WebGL representative scene meets the recorded frame-submission target; stress capacity is documented rather than generalized to all hardware. Phase 7 (panel workspace) is next. Safety/pilot behavior, full RNAV constraints and ETA/ETD scheduling remain later phases.
+Validation includes fixture success/failure and ordered-load tests, repeated ROME validation, server/socket integration, two real browser views, fixed-scene visual/performance comparisons, high-DPI rendering, viewport interactions, rapid replacements and repeated application disposal. Measurements, exact renderer limits and reproduction instructions are in [Phase 5–6 validation](validation/phase-5-6.md). The WebGL representative scene meets the recorded frame-submission target; stress capacity is documented rather than generalized to all hardware. Phase 7 is implemented (see below). Safety/pilot behavior, full RNAV constraints and ETA/ETD scheduling remain later phases.
+
+### Phase 7 implementation
+
+Implemented the panel workspace using the public Dockview 8.10.0 vanilla package: stable
+panel identities, multiple radar/strip/communications/control instances, docking, resizing,
+keyboard arrangement controls, hiding and versioned local layouts. Each window owns one
+Socket.IO connection. Explicit detach/attach handshakes, exclusive panel/window leases,
+single-writer coordination, epoch fencing, writer takeover and manual recovery support
+independent detached windows without automatic popup restoration.
+
+Live strips expose current/target aircraft values and stable-ID command targeting. Shared
+communications retain the last 100 command outcomes; pilot dialogue and ETA/ETD remain
+later work. Per-panel radar views, filters, sorting, selection and drafts survive movement.
+Production builds, browser type checking and 19 suites / 110 tests pass. The isolated
+multi-window browser regression passes with no page errors. Validation and screenshots
+are recorded in [Phase 7 validation](validation/phase-7.md).
+Phase 8 (optional provider-independent speech) is next.
 
 ### Phase 1 — Establish the baseline, adopt pnpm/Vite, and fix packaging
 

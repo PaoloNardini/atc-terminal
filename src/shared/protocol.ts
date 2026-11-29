@@ -19,7 +19,11 @@ export const CommandText = t.refinement(
   (s) => s.trim().length > 0 && s.length <= 512,
   'command text'
 )
-export const Subscription = t.keyof({ scenario: null, planes: null })
+export const Subscription = t.keyof({
+  scenario: null,
+  planes: null,
+  communications: null,
+})
 export type Subscription = t.TypeOf<typeof Subscription>
 export const SyncRequest = t.intersection([
   t.type({
@@ -30,7 +34,15 @@ export const SyncRequest = t.intersection([
   t.partial({ panelId: shortText }),
 ])
 export type SyncRequest = t.TypeOf<typeof SyncRequest>
-export const TalkRequest = t.type({ requestId: shortText, text: CommandText })
+export const TalkRequest = t.intersection([
+  t.type({ requestId: shortText, text: CommandText }),
+  t.partial({ panelId: shortText, planeId: shortText }),
+])
+export type CommandMetadata = {
+  panelId?: string
+  planeId?: string
+  requestId?: string
+}
 export const GeneralRequest = t.union([
   SyncRequest,
   t.type({ type: t.literal('RESET'), requestId: shortText }),
@@ -76,6 +88,9 @@ export const PlaneSnapshot = t.intersection([
   }),
   t.partial({
     squack: t.string,
+    departure: t.string,
+    destination: t.string,
+    procedure: t.string,
     phase: t.string,
     ground: t.boolean,
     navigation: t.intersection([
@@ -178,6 +193,17 @@ export const StateHeader = t.type({
     discardedSeconds: finite,
   }),
 })
+export const Communication = t.intersection([
+  t.type({
+    id: t.string,
+    generation: finite,
+    elapsedSeconds: finite,
+    text: t.string,
+    result: CommandResult,
+  }),
+  t.partial({ panelId: t.string, planeId: t.string }),
+])
+export type Communication = t.TypeOf<typeof Communication>
 export const SimulationSnapshot = t.intersection([
   StateHeader,
   t.type({
@@ -186,6 +212,7 @@ export const SimulationSnapshot = t.intersection([
     scenario: t.union([ScenarioSnapshot, t.null]),
     planes: t.array(PlaneSnapshot),
   }),
+  t.partial({ communications: t.array(Communication) }),
 ])
 export type SimulationSnapshot = t.TypeOf<typeof SimulationSnapshot>
 export const ScenarioMessage = t.intersection([
@@ -206,7 +233,13 @@ export const TimeMessage = t.intersection([
   t.type({ type: t.literal('TIME') }),
 ])
 export type TimeMessage = t.TypeOf<typeof TimeMessage>
+export const RadioMessage = t.intersection([
+  StateHeader,
+  t.type({ type: t.literal('COMMUNICATION'), entry: Communication }),
+])
+export type RadioMessage = t.TypeOf<typeof RadioMessage>
 export interface ServerMessages {
+  RADIO: RadioMessage
   TIME: TimeMessage
   GEN: SimulationSnapshot
   SCENARIO: ScenarioMessage

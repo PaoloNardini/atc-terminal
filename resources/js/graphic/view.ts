@@ -38,3 +38,22 @@ export const color = {
   text: 0xffffff,
   connector: 0xaaaaff,
 }
+
+export type RadarSettings = {
+  zoom: number
+  centerX: number
+  centerY: number
+  navigation: boolean
+  labels: boolean
+  trails: boolean
+  filter: string
+}
+export const defaultRadarSettings = (): RadarSettings => ({
+  zoom: 1,
+  centerX: 512,
+  centerY: 384,
+  navigation: true,
+  labels: true,
+  trails: true,
+  filter: '',
+})

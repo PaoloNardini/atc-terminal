@@ -2,6 +2,8 @@ import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
 import * as config from './config'
 import D from 'debug'
+import { randomUUID } from 'crypto'
+import type { CommandMetadata, CommandResult } from './shared/protocol'
 import type { Subscription } from './shared/protocol'
 import { createNewSocket } from './infrastructure/socket'
 import { SocketMsgType } from './core/entities'
@@ -61,57 +63,96 @@ export const createApplication = (
   setSnapshotHandler((subscriptions: Subscription[]) =>
     coordinator.run(async () => simulation.snapshot(subscriptions))
   )
+  const recordCommand = async (
+    text: unknown,
+    result: CommandResult,
+    metadata?: CommandMetadata
+  ) => {
+    if (typeof text !== 'string') return result
+    const entry = {
+      id: randomUUID(),
+      generation: context.generation,
+      elapsedSeconds: context.elapsedSeconds,
+      text,
+      result,
+      panelId: metadata?.panelId,
+      planeId: metadata?.planeId,
+    }
+    context.communications = [...context.communications, entry].slice(-100)
+    await useCases.dispatch({
+      context,
+      msgType: SocketMsgType.MSG_RADIO,
+      payload: { type: 'COMMUNICATION', entry },
+    })
+    return result
+  }
   for (const messageType of [
     SocketMsgType.MSG_TALK,
     SocketMsgType.MSG_GENERAL,
     SocketMsgType.MSG_MOUSE,
   ]) {
-    transportGateway.attachHandler(messageType, (msgType, payload) => {
-      // Loading owns its own request queue and joins this coordinator only to install.
-      if (msgType === SocketMsgType.MSG_TALK && typeof payload === 'string') {
-        const parsed = parseRadio(payload, config.PARAMS.talk_general_prefix)
-        if (
-          parsed.type === 'control' &&
-          ['LS', 'LOADSCENARIO'].includes(parsed.action.split(' ')[0])
-        ) {
+    transportGateway.attachHandler(
+      messageType,
+      (msgType, payload, metadata) => {
+        // Loading owns its own request queue and joins this coordinator only to install.
+        if (msgType === SocketMsgType.MSG_TALK && typeof payload === 'string') {
+          const parsed = parseRadio(payload, config.PARAMS.talk_general_prefix)
+          if (
+            parsed.type === 'control' &&
+            ['LS', 'LOADSCENARIO'].includes(parsed.action.split(' ')[0])
+          ) {
+            if (isShuttingDown)
+              return Promise.resolve({
+                status: 'error' as const,
+                message: 'Server is shutting down',
+                appliedActions: [],
+              })
+            return useCases
+              .handleCommand({
+                msgType,
+                msgPayload: payload,
+                context,
+                useCases,
+                planeId: metadata?.planeId,
+              })
+              .then((output) =>
+                coordinator.run(() =>
+                  recordCommand(payload, output.result, metadata)
+                )
+              )
+          }
+        }
+        return coordinator.run(async () => {
           if (isShuttingDown)
-            return Promise.resolve({
-              status: 'error' as const,
+            return {
+              status: 'error',
               message: 'Server is shutting down',
               appliedActions: [],
-            })
-          return useCases
-            .handleCommand({ msgType, msgPayload: payload, context, useCases })
-            .then((output) => output.result)
-        }
-      }
-      return coordinator.run(async () => {
-        if (isShuttingDown)
-          return {
-            status: 'error',
-            message: 'Server is shutting down',
-            appliedActions: [],
-          }
-        if (msgType === SocketMsgType.MSG_TALK || payload === 'RESET')
-          await scheduler.settle()
-        const output = await useCases.handleCommand({
-          msgType,
-          msgPayload: payload,
-          context,
-          useCases,
-        })
-        // Do not charge pre-command wall time at a newly selected speed or after reset.
-        if (
-          output.result.appliedActions.some((action) =>
-            ['RESET', 'PAUSE', 'RESUME', 'X1', 'X2', 'LOADSCENARIO'].includes(
-              action
+            }
+          if (msgType === SocketMsgType.MSG_TALK || payload === 'RESET')
+            await scheduler.settle()
+          const output = await useCases.handleCommand({
+            msgType,
+            msgPayload: payload,
+            context,
+            useCases,
+            planeId: metadata?.planeId,
+          })
+          // Do not charge pre-command wall time at a newly selected speed or after reset.
+          if (
+            output.result.appliedActions.some((action) =>
+              ['RESET', 'PAUSE', 'RESUME', 'X1', 'X2', 'LOADSCENARIO'].includes(
+                action
+              )
             )
           )
-        )
-          scheduler.rebase()
-        return output.result
-      })
-    })
+            scheduler.rebase()
+          return msgType === SocketMsgType.MSG_TALK
+            ? recordCommand(payload, output.result, metadata)
+            : output.result
+        })
+      }
+    )
   }
 
   const drainLoads = useCases.loadScenario.drain

@@ -183,6 +183,7 @@ export class Simulation {
     this.assertActive()
     for (const plane of this.context.planes) plane.dispose()
     this.context.planes = []
+    this.context.communications = []
     this.context.scenario = new Scenario()
     this.context.parameters = new Parameters()
     this.context.mainTimer = this.context.lastTimer = 0

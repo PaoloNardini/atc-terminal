@@ -1,0 +1,206 @@
+import type { RadarSettings } from '../graphic/view'
+export const panelTypes = [
+  'radar',
+  'strips',
+  'communications',
+  'controls',
+] as const
+export type PanelType = (typeof panelTypes)[number]
+export type PanelSettings = {
+  draft: string
+  filter: string
+  sort: 'callsign' | 'altitude'
+  selectedPlaneId?: string
+  radar?: RadarSettings
+}
+export type Panel = {
+  id: string
+  type: PanelType
+  title: string
+  location: string
+  hidden: boolean
+  settings: PanelSettings
+}
+export type Layout = {
+  version: 1
+  epoch: number
+  revision: number
+  panels: Panel[]
+  docks: Record<string, unknown>
+}
+export const titles: Record<PanelType, string> = {
+  radar: 'Radar',
+  strips: 'Flight strips',
+  communications: 'Communications',
+  controls: 'Simulation controls',
+}
+export const settings = (): PanelSettings => ({
+  draft: '',
+  filter: '',
+  sort: 'callsign',
+})
+export const defaultLayout = (): Layout => ({
+  version: 1,
+  epoch: 0,
+  revision: 0,
+  panels: panelTypes.map((type) => ({
+    id: `${type}-main`,
+    type,
+    title: titles[type],
+    location: 'main',
+    hidden: false,
+    settings: settings(),
+  })),
+  docks: {},
+})
+export const identifier = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(v)
+const object = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v)
+export const readSettings = (value: unknown): PanelSettings => {
+  if (
+    !object(value) ||
+    typeof value.draft !== 'string' ||
+    value.draft.length > 512 ||
+    typeof value.filter !== 'string' ||
+    value.filter.length > 128 ||
+    !['callsign', 'altitude'].includes(String(value.sort))
+  )
+    throw Error('Invalid panel settings')
+  const result: PanelSettings = {
+    draft: value.draft,
+    filter: value.filter,
+    sort: value.sort as PanelSettings['sort'],
+  }
+  if (value.selectedPlaneId !== undefined) {
+    if (
+      typeof value.selectedPlaneId !== 'string' ||
+      value.selectedPlaneId.length > 128
+    )
+      throw Error('Invalid selection')
+    result.selectedPlaneId = value.selectedPlaneId
+  }
+  if (value.radar !== undefined) {
+    const r = value.radar
+    if (
+      !object(r) ||
+      ![r.zoom, r.centerX, r.centerY].every(
+        (n) => typeof n === 'number' && Number.isFinite(n)
+      ) ||
+      Math.abs(Number(r.centerX)) > 1e7 ||
+      Math.abs(Number(r.centerY)) > 1e7 ||
+      Number(r.zoom) < 0.2 ||
+      Number(r.zoom) > 5 ||
+      typeof r.navigation !== 'boolean' ||
+      typeof r.labels !== 'boolean' ||
+      typeof r.trails !== 'boolean' ||
+      typeof r.filter !== 'string' ||
+      r.filter.length > 128
+    )
+      throw Error('Invalid radar settings')
+    result.radar = {
+      zoom: Number(r.zoom),
+      centerX: Number(r.centerX),
+      centerY: Number(r.centerY),
+      navigation: r.navigation,
+      labels: r.labels,
+      trails: r.trails,
+      filter: r.filter,
+    }
+  }
+  return result
+}
+export const readLayout = (value: unknown): Layout => {
+  if (
+    !object(value) ||
+    value.version !== 1 ||
+    !Number.isSafeInteger(value.epoch) ||
+    Number(value.epoch) < 0 ||
+    !Number.isSafeInteger(value.revision) ||
+    Number(value.revision) < 0 ||
+    !Array.isArray(value.panels) ||
+    value.panels.length > 24 ||
+    !object(value.docks)
+  )
+    throw Error('Invalid saved layout')
+  const panels = value.panels.map((p: unknown): Panel => {
+    if (
+      !object(p) ||
+      !identifier(p.id) ||
+      !panelTypes.includes(p.type as PanelType) ||
+      typeof p.title !== 'string' ||
+      p.title.length > 80 ||
+      !identifier(p.location) ||
+      typeof p.hidden !== 'boolean'
+    )
+      throw Error('Invalid panel')
+    return {
+      id: p.id,
+      type: p.type as PanelType,
+      title: p.title,
+      location: p.location,
+      hidden: p.hidden,
+      settings: readSettings(p.settings),
+    }
+  })
+  if (new Set(panels.map((p) => p.id)).size !== panels.length)
+    throw Error('Duplicate panels')
+  const docks: Record<string, unknown> = {}
+  for (const [key, dock] of Object.entries(value.docks)) {
+    if (
+      !identifier(key) ||
+      !object(dock) ||
+      JSON.stringify(dock).length > 250000
+    )
+      throw Error('Invalid dock structure')
+    docks[key] = dock
+  }
+  return {
+    version: 1,
+    epoch: Number(value.epoch),
+    revision: Number(value.revision),
+    panels,
+    docks,
+  }
+}
+export type Action =
+  | { type: 'add'; panel: Panel }
+  | { type: 'settings'; id: string; settings: PanelSettings }
+  | { type: 'move'; id: string; location: string }
+  | { type: 'hide'; id: string; hidden: boolean }
+  | { type: 'dock'; location: string; dock: unknown }
+  | { type: 'reset' }
+export const reduceLayout = (layout: Layout, action: Action): Layout => {
+  const next = readLayout(JSON.parse(JSON.stringify(layout)))
+  if (action.type === 'reset')
+    return {
+      ...defaultLayout(),
+      epoch: layout.epoch + 1,
+      revision: layout.revision + 1,
+    }
+  if (action.type === 'add') {
+    if (
+      next.panels.length >= 24 ||
+      next.panels.some((p) => p.id === action.panel.id)
+    )
+      throw Error('Panel limit or duplicate panel')
+    next.panels.push(action.panel)
+  } else if (action.type === 'dock') {
+    if (!identifier(action.location)) throw Error('Invalid window')
+    next.docks[action.location] = action.dock
+  } else {
+    const p = next.panels.find((p) => p.id === action.id)
+    if (!p) throw Error('Unknown panel')
+    if (action.type === 'settings') p.settings = readSettings(action.settings)
+    else if (action.type === 'move') {
+      if (!identifier(action.location)) throw Error('Invalid window')
+      p.location = action.location
+      p.hidden = false
+    } else p.hidden = action.hidden
+  }
+  for (const key of Object.keys(next.docks))
+    if (key !== 'main' && !next.panels.some((p) => p.location === key))
+      delete next.docks[key]
+  next.revision++
+  return readLayout(next)
+}

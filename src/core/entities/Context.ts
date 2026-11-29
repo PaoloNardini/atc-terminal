@@ -1,3 +1,4 @@
+import type { Communication } from '../../shared/protocol'
 import { randomUUID } from 'crypto'
 import { AtsRoute } from './AtsRoute'
 import { Parameters } from './Parameters'
@@ -15,6 +16,7 @@ export class Context {
   constructor(simulationId: string = randomUUID()) {
     this.simulationId = simulationId
   }
+  communications: Communication[] = []
   generation = 0
   revision = 0
 

@@ -1,0 +1,22 @@
+{
+  "date": "2026-11-29T09:16:38.490Z",
+  "browser": "157.0.8103.78",
+  "checks": [
+    "default panels, live strips, stable aircraft command, communications",
+    "independent radar filtering and zoom",
+    "retired window settings are fenced after ownership handoff",
+    "transport reconnection preserves panel ownership and aircraft identity",
+    "detach/attach cycles, settings, reload, no opener, exclusive panel/writer locks",
+    "popup blocking retains the source",
+    "closed-window recovery, user-triggered reopening and no automatic popups on reload",
+    "monitor DPR transition updates the backing canvas without losing view settings",
+    "radar GPU handoff preserves geographic center, zoom and filters",
+    "keyboard-accessible panel resizing",
+    "rearrange, hide/show, layout restoration, command focus/draft",
+    "duplicate window ownership and corrupt layout recovery",
+    "detached operation, writer takeover, reload and attach-back after main closure",
+    "workspace reset is independent from simulation reset"
+  ],
+  "errors": [],
+  "physicalSecondMonitor": "not tested; same-origin multi-window handoff verified"
+}

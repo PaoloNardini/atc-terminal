@@ -5,131 +5,129 @@ import {
   SimulationSnapshot,
   ScenarioMessage,
   PlaneMessage,
+  RadioMessage,
+  CommandResult,
 } from '../../src/shared/protocol'
-import { CommandResult } from '../../src/shared/protocol'
-import type { RadarDisplay } from './display'
+import type { CommandMetadata } from '../../src/shared/protocol'
 import { DisplayState } from '../../src/shared/display-state'
-
 export interface SocketFactoryInterface {
   sendMessage: (
     msgType: SocketMsgType,
-    payload: unknown
+    payload: unknown,
+    metadata?: CommandMetadata
   ) => Promise<CommandResult>
   dispose: () => void
 }
-
+export type Change = 'snapshot' | 'plane' | 'time' | 'radio' | 'connection'
+export type Connection = SocketFactoryInterface & {
+  state: DisplayState
+  subscribe: (
+    listener: (change: Change, planeId?: string) => void
+  ) => () => void
+}
+/** Exactly one connection and authoritative display store per application window. */
 export const SocketFactory = (
-  canvas: RadarDisplay,
-  status: (text: string) => void
-): SocketFactoryInterface => {
-  const socket = io({ autoConnect: false })
-  const state = new DisplayState()
-  const requestId = () =>
-    Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-      byte.toString(16).padStart(2, '0')
-    ).join('')
-  const clientId = requestId()
-  const sendMessage = (
-    msgType: SocketMsgType,
-    payload: unknown
-  ): Promise<CommandResult> => {
-    if (!socket.connected || !state.synchronized)
-      return Promise.resolve({
-        status: 'error',
-        message: 'Not synchronized; wait for connection',
-        appliedActions: [],
-      })
-    const body =
-      msgType === SocketMsgType.MSG_TALK
-        ? {
-            requestId: requestId(),
-            text: typeof payload === 'string' ? payload.toUpperCase() : payload,
-          }
-        : payload
-    return new Promise((resolve) => {
-      // Do not buffer control instructions for replay after a disconnect.
-      socket
-        .timeout(8000)
-        .emit(msgType, body, (error: Error | null, result: unknown) => {
-          resolve(
-            error
-              ? {
-                  status: 'error',
-                  message:
-                    'Command result unavailable; synchronize and check state before retrying',
-                  appliedActions: [],
-                }
-              : CommandResult.is(result)
-                ? result
-                : {
-                    status: 'error',
-                    message: 'Invalid command result received',
-                    appliedActions: [],
-                  }
-          )
-        })
-    })
+  status: (text: string) => void,
+  identity: string
+): Connection => {
+  const socket = io({ autoConnect: false }),
+    state = new DisplayState(),
+    listeners = new Set<(change: Change, planeId?: string) => void>()
+  const notify = (change: Change, planeId?: string) => {
+    for (const listener of listeners) listener(change, planeId)
   }
-  const showTime = () => {
-    const label = document.getElementById('simulation-time')
-    if (label)
-      label.textContent = `Simulation ${state.time.elapsedSeconds.toFixed(1)}s · ${state.time.paused ? 'paused' : `×${state.time.rate}`} · discarded ${state.time.discardedSeconds.toFixed(1)}s`
+  const clientId = crypto.randomUUID()
+  const invalid = (text: string) => {
+    state.synchronized = false
+    status(text)
+    notify('connection')
   }
-  socket.on('TIME', (payload: unknown) => {
-    if (TimeMessage.is(payload) && state.apply(payload)) showTime()
-  })
-  const redraw = () =>
-    canvas.replaceState(state.scenario, [...state.planes.values()])
   socket.on('connect', () => {
     status('Synchronizing…')
     socket.emit('GEN', {
       type: 'SYNC',
       clientId,
-      panelId: 'radar',
-      subscriptions: ['scenario', 'planes'],
+      panelId: identity,
+      subscriptions: ['scenario', 'planes', 'communications'],
     })
   })
   socket.on('GEN', (payload: unknown) => {
-    if (!SimulationSnapshot.is(payload)) {
-      state.synchronized = false
-      status('Invalid snapshot received; refresh to synchronize')
-      return
-    }
+    if (!SimulationSnapshot.is(payload))
+      return invalid('Invalid snapshot; reload to synchronize')
     if (state.apply(payload)) {
-      redraw()
-      showTime()
       status('Connected')
+      notify('snapshot')
     }
   })
   socket.on('SCENARIO', (payload: unknown) => {
-    if (!ScenarioMessage.is(payload)) {
-      state.synchronized = false
-      status('Invalid scenario received; refresh to synchronize')
-      return
-    }
-    if (state.apply(payload)) redraw()
+    if (!ScenarioMessage.is(payload))
+      return invalid('Invalid scenario; reload to synchronize')
+    if (state.apply(payload)) notify('snapshot')
   })
   socket.on('PLANES', (payload: unknown) => {
-    if (!PlaneMessage.is(payload)) {
-      state.synchronized = false
-      status('Invalid aircraft update received; refresh to synchronize')
-      return
-    }
-    if (state.apply(payload)) canvas.upsertPlane(payload.plane)
+    if (!PlaneMessage.is(payload))
+      return invalid('Invalid aircraft; reload to synchronize')
+    if (state.apply(payload)) notify('plane', payload.plane.id)
+  })
+  socket.on('TIME', (payload: unknown) => {
+    if (TimeMessage.is(payload) && state.apply(payload)) notify('time')
+  })
+  socket.on('RADIO', (payload: unknown) => {
+    if (RadioMessage.is(payload) && state.apply(payload)) notify('radio')
   })
   socket.on('disconnect', () => {
     socket.sendBuffer = []
-    state.synchronized = false
-    status('Disconnected; commands disabled')
+    invalid('Disconnected; commands disabled')
   })
-  socket.on('connect_error', () => {
-    state.synchronized = false
-    status('Connection failed; retrying…')
-  })
+  socket.on('connect_error', () => invalid('Connection failed; retrying…'))
   socket.connect()
   return {
-    sendMessage,
+    state,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    sendMessage: (msgType, payload, metadata) => {
+      if (!socket.connected || !state.synchronized)
+        return Promise.resolve({
+          status: 'error',
+          message: 'Not synchronized; wait for connection',
+          appliedActions: [],
+        })
+      const body =
+        msgType === SocketMsgType.MSG_TALK
+          ? {
+              ...metadata,
+              requestId: crypto.randomUUID(),
+              text:
+                typeof payload === 'string' ? payload.toUpperCase() : payload,
+            }
+          : payload
+      return new Promise((resolve) =>
+        socket
+          .timeout(8000)
+          .emit(msgType, body, (error: Error | null, result: unknown) =>
+            resolve(
+              error
+                ? {
+                    status: 'error',
+                    message:
+                      'Command result unavailable; synchronize and check state before retrying',
+                    appliedActions: [],
+                  }
+                : CommandResult.is(result)
+                  ? result
+                  : {
+                      status: 'error',
+                      message: 'Invalid command result received',
+                      appliedActions: [],
+                    }
+            )
+          )
+      )
+    },
     dispose: () => {
+      listeners.clear()
       socket.removeAllListeners()
       socket.disconnect()
     },

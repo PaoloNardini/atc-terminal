@@ -32,6 +32,9 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   turn: p.turn,
   status: p.status,
   squack: p.squack,
+  departure: p.airp_dep,
+  destination: p.airp_dest,
+  procedure: p.navigation.route?.name,
   phase: p.motion.PHASE,
   ground: p.motion.GROUND,
   navigation: {
@@ -134,7 +137,7 @@ export const stateHeader = (context: Context) => ({
 })
 export const simulationSnapshot = (
   context: Context,
-  subscriptions: Subscription[] = ['scenario', 'planes']
+  subscriptions: Subscription[] = ['scenario', 'planes', 'communications']
 ): SimulationSnapshot => ({
   ...stateHeader(context),
   type: 'SNAPSHOT',
@@ -142,6 +145,9 @@ export const simulationSnapshot = (
   scenario: subscriptions.includes('scenario')
     ? scenarioSnapshot(context.scenario)
     : null,
+  communications: subscriptions.includes('communications')
+    ? [...context.communications]
+    : [],
   planes: subscriptions.includes('planes')
     ? context.planes.map(planeSnapshot)
     : [],

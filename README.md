@@ -62,15 +62,13 @@ pnpm test --runInBand
 
 The active radar uses pinned PixiJS 8.23.0 through Vite (WebGL required).
 Socket.IO's browser client is also imported through Vite.
-The bundled stylesheet currently contains no rules; the existing console styles live
-in the HTML entry. Do not use generated `public/` output from the former Webpack build.
+Dockview 8.10.0 manages the panel layout; workspace styles live in `resources/scss/main.scss`. Do not use generated `public/` output from the former Webpack build.
 
-Enter `!LS` (or `!LS ROME`) to load the ROME scenario and `!P+` to add a test aircraft in the bottom
-command form. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
+Enter `!LS` (or `!LS ROME`) to load the ROME scenario and `!P+` to add a test aircraft in any panel command form, or use the Controls panel. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
 simulation. Use `!RESET` explicitly to clear aircraft, scenario, and simulation timing
 for every connected browser. A successful scenario load also clears aircraft and resets time;
 a failed load preserves the running state. `!LS NAME` selects a configured scenery.
-Command results appear beside the console; partial
+Command results appear beside the originating form and in Communications; partial
 results list instructions already applied, so review state before resubmitting. Aircraft commands
 include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
 Use `!PAUSE`, `!RESUME`, `!X2`, and `!X1` to control simulation time. The shared
@@ -85,7 +83,27 @@ geometry return an error without replacing the active route. Full RNAV constrain
 and pilot requests remain planned work.
 
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
-aircraft symbol to pre-fill its callsign. Viewport changes remain local to each browser.
+aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.
+The workspace starts with Radar, Strips, Communications and Controls panels. Drag tabs to
+rearrange or split groups; resize dividers, or use each panel's Move and Size controls.
+Add more panel instances from the sidebar. Filters, radar settings and command drafts
+belong to each panel. Selecting a strip or radar symbol targets its stable aircraft ID.
+
+Detach opens a separate window through a user action. Move that window to another monitor;
+Attach back returns its panel to the main window. Each window has its own Socket.IO
+connection and continues working when the main window closes. Allow popups for this origin.
+Saved layouts never reopen windows automatically: use Reopen window or Recover here in the
+sidebar. Close an unresponsive original window before recovering its locked panel.
+
+Layout coordination requires HTTPS or localhost, Web Locks and BroadcastChannel in the same
+browser profile. Local layout storage is independent of server simulation state. Different
+`?workspace=NAME` layouts still control the same backend simulation. Reset workspace resets
+only the layout; Reset simulation affects every connected browser.
+
+Run `pnpm test:workspace` after building to exercise the isolated multi-window browser smoke
+test using installed Google Chrome (`CHROME_BIN` can select another Chrome executable).
+See [Phase 7 validation](docs/validation/phase-7.md) for coverage and screenshots.
+
 For the fixed renderer benchmark, open `/benchmark.html` on Vite and run
 `await window.radarBenchmark.run(20)` (or `500`) in the browser console. It has no
 simulation connection and is excluded from production. See [validation notes](docs/validation/phase-5-6.md).

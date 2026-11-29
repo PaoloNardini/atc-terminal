@@ -15,6 +15,7 @@ import {
 } from '../../shared/protocol'
 import type {
   CommandResult,
+  CommandMetadata,
   SimulationSnapshot,
   Subscription,
 } from '../../shared/protocol'
@@ -29,7 +30,7 @@ export function createNewSocket({ httpServer }: { httpServer: http.Server }) {
     subscriptions: Subscription[]
   ) => Promise<SimulationSnapshot>
   io.on('connection', (socket) => {
-    let subscriptions: Subscription[] = ['scenario', 'planes']
+    let subscriptions: Subscription[] = ['scenario', 'planes', 'communications']
     let identified = false
     for (const topic of subscriptions) socket.join(room(topic))
     const sync = async () => {
@@ -53,10 +54,16 @@ export function createNewSocket({ httpServer }: { httpServer: http.Server }) {
           }
           try {
             let payload: unknown = raw
+            let metadata: CommandMetadata | undefined
             if (msgType === SocketMsgType.MSG_TALK) {
               if (TalkRequest.is(raw)) {
                 requestId = raw.requestId
                 payload = raw.text
+                metadata = {
+                  panelId: raw.panelId,
+                  planeId: raw.planeId,
+                  requestId: raw.requestId,
+                }
               } else if (!CommandText.is(raw))
                 throw new Error('Expected command text (1–512 characters)')
             } else if (msgType === SocketMsgType.MSG_GENERAL) {
@@ -91,7 +98,7 @@ export function createNewSocket({ httpServer }: { httpServer: http.Server }) {
               throw new Error('Unsupported mouse payload')
             const handler = handlers.get(msgType)
             if (!handler) throw new Error('Handler unavailable')
-            const result = await handler(msgType, payload)
+            const result = await handler(msgType, payload, metadata)
             if (msgType === SocketMsgType.MSG_GENERAL && payload === 'SYNC')
               await sync()
             reply(result)
@@ -115,22 +122,30 @@ export function createNewSocket({ httpServer }: { httpServer: http.Server }) {
         // Each connection receives only its selected topics, including after reset.
         for (const socket of io.sockets.sockets.values()) {
           const snapshot = payload as SimulationSnapshot
-          const selected = (['scenario', 'planes'] as Subscription[]).filter(
-            (t) => socket.rooms.has(room(t))
-          )
+          const selected = (
+            ['scenario', 'planes', 'communications'] as Subscription[]
+          ).filter((t) => socket.rooms.has(room(t)))
           socket.emit('GEN', {
             ...snapshot,
             subscriptions: selected,
             scenario: selected.includes('scenario') ? snapshot.scenario : null,
             planes: selected.includes('planes') ? snapshot.planes : [],
+            communications: selected.includes('communications')
+              ? snapshot.communications
+              : [],
           })
         }
       } else if (msgType === 'TIME') io.emit('TIME', payload)
       else
-        io.to(room(msgType === 'PLANES' ? 'planes' : 'scenario')).emit(
-          msgType,
-          payload
-        )
+        io.to(
+          room(
+            msgType === 'PLANES'
+              ? 'planes'
+              : msgType === 'RADIO'
+                ? 'communications'
+                : 'scenario'
+          )
+        ).emit(msgType, payload)
     },
     attachHandler: (msgType, handler) => {
       handlers.set(msgType, handler)

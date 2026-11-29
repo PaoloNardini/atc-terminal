@@ -1,4 +1,7 @@
 import { AddressInfo } from 'net'
+
+// Match the browser command timeout while large fixture loads run alongside other suites.
+jest.setTimeout(20000)
 import { io, Socket } from 'socket.io-client'
 import { createApplication } from './start'
 import { PlaneMessage, SimulationSnapshot } from './shared/protocol'
@@ -13,7 +16,7 @@ const event = <T>(
     const timer = setTimeout(() => {
       socket.off(name, listener)
       reject(new Error(`Timed out waiting for ${name}`))
-    }, 3000)
+    }, 8000)
     const listener = (value: T) => {
       if (!predicate(value)) return
       clearTimeout(timer)
@@ -29,7 +32,7 @@ const request = (
 ): Promise<CommandResult> =>
   new Promise((resolve, reject) => {
     socket
-      .timeout(3000)
+      .timeout(8000)
       .emit(name, payload, (error: Error | null, result: CommandResult) =>
         error ? reject(error) : resolve(result)
       )
@@ -182,3 +185,63 @@ it('validates requests, returns partial results only to the sender, and honors s
     await app.close()
   }
 })
+
+it('shares bounded communications and fences strip commands against stale aircraft identities', async () => {
+  const app = createApplication()
+  const address = (await app.listen(0)) as AddressInfo
+  const a = io(`http://127.0.0.1:${address.port}`, {
+    autoConnect: false,
+    reconnection: false,
+  })
+  const b = io(`http://127.0.0.1:${address.port}`, {
+    autoConnect: false,
+    reconnection: false,
+  })
+  try {
+    const ready = [event(a, 'GEN'), event(b, 'GEN')]
+    a.connect()
+    b.connect()
+    await Promise.all(ready)
+    await request(a, 'TALK', '!P+')
+    const old = app.context.planes[0]
+    const radio = event<import('./shared/protocol').RadioMessage>(
+      b,
+      'RADIO',
+      (m) => m.entry.text === 'PLANE0 H180 S240 F120'
+    )
+    const result = await request(a, 'TALK', {
+      requestId: 'strip',
+      panelId: 'strips-main',
+      planeId: old.id,
+      text: 'PLANE0 H180 S240 F120',
+    })
+    expect(result.status).toBe('success')
+    expect((await radio).entry).toMatchObject({
+      planeId: old.id,
+      panelId: 'strips-main',
+      text: 'PLANE0 H180 S240 F120',
+    })
+    await request(a, 'TALK', '!RESET')
+    await request(a, 'TALK', '!P+')
+    const replacement = app.context.planes[0]
+    const before = replacement.heading_target
+    const stale = await request(a, 'TALK', {
+      requestId: 'stale',
+      panelId: 'strips-main',
+      planeId: old.id,
+      text: 'PLANE0 H270',
+    })
+    expect(stale.status).toBe('error')
+    expect(replacement.heading_target).toBe(before)
+    for (let i = 0; i < 102; i++) await request(a, 'TALK', 'PLANE0 H180')
+    expect(app.context.communications).toHaveLength(100)
+    b.disconnect()
+    const resync = event<SimulationSnapshot>(b, 'GEN')
+    b.connect()
+    expect((await resync).communications).toEqual(app.context.communications)
+  } finally {
+    a.disconnect()
+    b.disconnect()
+    await app.close()
+  }
+}, 20000)

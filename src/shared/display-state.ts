@@ -1,5 +1,7 @@
 import type {
   TimeMessage,
+  RadioMessage,
+  Communication,
   PlaneMessage,
   PlaneSnapshot,
   ScenarioMessage,
@@ -19,11 +21,17 @@ export class DisplayState {
     paused: false,
     discardedSeconds: 0,
   }
+  communications: Communication[] = []
   scenario: ScenarioSnapshot | null = null
   planes = new Map<string, PlaneSnapshot>()
 
   apply(
-    message: SimulationSnapshot | ScenarioMessage | PlaneMessage | TimeMessage
+    message:
+      | SimulationSnapshot
+      | ScenarioMessage
+      | PlaneMessage
+      | TimeMessage
+      | RadioMessage
   ): boolean {
     if (message.type === 'SNAPSHOT') {
       if (
@@ -34,6 +42,7 @@ export class DisplayState {
       this.simulationId = message.simulationId
       this.generation = message.generation
       this.scenario = message.scenario
+      this.communications = message.communications ?? []
       this.planes = new Map(message.planes.map((p) => [p.id, p]))
       this.synchronized = true
     } else {
@@ -44,7 +53,12 @@ export class DisplayState {
         message.revision <= this.revision
       )
         return false
-      if (message.type === 'SCENARIO') this.scenario = message.scenario
+      if (message.type === 'COMMUNICATION')
+        this.communications = [
+          ...this.communications.filter((e) => e.id !== message.entry.id),
+          message.entry,
+        ].slice(-100)
+      else if (message.type === 'SCENARIO') this.scenario = message.scenario
       else if (message.type !== 'TIME')
         this.planes.set(message.plane.id, message.plane)
     }

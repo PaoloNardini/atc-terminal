@@ -73,3 +73,50 @@ it('replaces snapshot state without duplicates and rejects stale incremental mes
     await app.close()
   }
 })
+
+it('deduplicates shared command history, rejects stale generations and clears history on replacement', async () => {
+  const app = createApplication()
+  try {
+    const state = new DisplayState(),
+      snapshot = simulationSnapshot(app.context)
+    state.apply(snapshot)
+    const entry = {
+      id: 'radio-1',
+      generation: snapshot.generation,
+      elapsedSeconds: 0,
+      text: 'PLANE0 H180',
+      result: {
+        status: 'success' as const,
+        message: 'applied',
+        appliedActions: ['H180'],
+      },
+    }
+    const message = {
+      ...snapshot,
+      type: 'COMMUNICATION' as const,
+      revision: 1,
+      entry,
+    }
+    expect(state.apply(message)).toBe(true)
+    expect(state.apply({ ...message, revision: 2 })).toBe(true)
+    expect(state.communications).toHaveLength(1)
+    expect(state.apply({ ...message, generation: -1, revision: 3 })).toBe(false)
+    expect(
+      state.apply({
+        ...snapshot,
+        generation: 1,
+        revision: 3,
+        communications: [],
+      })
+    ).toBe(true)
+    expect(state.communications).toEqual([])
+    expect(
+      TalkRequest.is({ requestId: 'a', text: 'PLANE0 H180', panelId: 17 })
+    ).toBe(false)
+    expect(
+      TalkRequest.is({ requestId: 'a', text: 'PLANE0 H180', planeId: '' })
+    ).toBe(false)
+  } finally {
+    await app.close()
+  }
+})

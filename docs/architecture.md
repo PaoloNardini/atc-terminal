@@ -15,7 +15,7 @@ This document describes the TypeScript implementation unless explicitly stated o
 
 ```mermaid
 flowchart LR
-    Browser[Browser: PixiJS radar and command form]
+    Browser[Browser windows: panel workspace]
     HTTP[Express HTTP server]
     Socket[Socket.IO transport adapter]
     UC[Core use cases]
@@ -56,7 +56,9 @@ There is one simulation context per server process. All connected browsers inter
 | `resources/index.html` | Active Vite HTML entry |
 | `resources/benchmark.html` | Development-only fixed-scene renderer benchmark |
 | `resources/js/` | Browser bootstrap, socket consumers, scenario/plane display adapters, and canvas graphics |
-| `resources/scss/` | Stylesheet source; see the asset-build caveat below |
+| `resources/js/workspace/` | Panel registry, local layout model, window coordination and Dockview shell |
+| `resources/scss/` | Workspace and panel styles |
+| `scripts/workspace-smoke.mjs` | Isolated multi-window Chrome regression |
 | `data/` | Scenery definitions, navigation cycle `1712`, airline data, and legacy audio assets |
 | `dist-client/` | Vite-generated HTML and hashed browser assets |
 | `public/` | Ignored output left by older Webpack builds; no longer served |
@@ -79,7 +81,7 @@ The core follows a ports-and-adapters structure: use cases consume interfaces fr
 
 ## State and domain model
 
-[`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, and the active `Plane[]`. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
+[`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, the active `Plane[]`, and the last 100 command communications. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
 
 `Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser owns a separate `ViewParameters` with projection and zoom state, importing no server parameter/entity implementation. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable ID independent of its callsign (generational IDs for simulation traffic and UUIDs for standalone instances).
 
@@ -134,19 +136,20 @@ Timing policy:
 
 ## Commands and real-time protocol
 
-The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates a canvas and socket wrapper and binds the bottom command form. The socket wrapper subscribes on every connection and applies complete initial/reconnect snapshots without resetting the simulation.
+The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates one Socket.IO connection and display store per window, then mounts the workspace and its panel instances. The socket wrapper subscribes on every connection and applies complete initial/reconnect snapshots without resetting the simulation.
 
 The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../src/shared/protocol.ts), using the existing io-ts dependency. [`snapshots.ts`](../src/core/snapshots.ts) explicitly projects domain state into serializable aircraft, scenario, runway, waypoint, and route data. Actors, methods, configuration, and navigation implementation internals are excluded. Plane snapshots add plain phase/ground and guidance mode/index/completion/issue metadata; legacy numeric wire names remain unchanged. The navdata parsers reject malformed numeric fields before installation; optional absent numbers remain omitted on the wire.
 
 | Event | Input or output behavior |
 | --- | --- |
-| `GEN` input | Typed `SYNC` with client/panel identity and `scenario`/`planes` subscriptions, or explicit `RESET` with a request ID. Legacy `INIT`/`SYNC` strings synchronize; `RESET` resets. |
-| `GEN` output | Full `SNAPSHOT` with simulation ID, generation, revision, selected subscriptions, scenario, and aircraft. Reset and successful scenario installation broadcast a replacement snapshot respecting each connection's subscriptions. |
-| `TALK` input | `{ requestId, text }` or a legacy command string, bounded to 512 characters |
+| `GEN` input | Typed `SYNC` with client/panel identity and `scenario`/`planes`/`communications` subscriptions, or explicit `RESET` with a request ID. Legacy `INIT`/`SYNC` strings synchronize; `RESET` resets. |
+| `GEN` output | Full `SNAPSHOT` with simulation ID, generation, revision, selected subscriptions, scenario, aircraft, and bounded command history. Reset and successful scenario installation broadcast a replacement snapshot respecting each connection's subscriptions. |
+| `TALK` input | `{ requestId, text, panelId?, planeId? }` or a legacy command string, bounded to 512 characters |
 | `MOUSE` input | Validated finite canvas click coordinates; no simulation mouse action is implemented |
 | `SCENARIO` output | Typed scenario replacement and state header |
 | `PLANES` output | Typed `ADD_PLANE` or `UPDATE_PLANE` with a stable aircraft ID and state header |
 | `TIME` output | Compact shared elapsed time, rate, pause state, and discarded catch-up time, with simulation identity and revision |
+| `RADIO` output | Ordered command communication with UUID, generation, simulation time, text, structured result and optional source panel/aircraft IDs |
 | Command result | Socket.IO acknowledgment to the sender, or requester-only `RESULT` if no acknowledgment callback was supplied |
 
 Commands return `success`, `partial`, or `error`, a message, and the ordered actions already applied. Results describe application of instructions, not completion of a physical maneuver. Unknown/malformed commands, parameter ranges, missing references, and ambiguous callsign prefixes are rejected. Multiple actions apply sequentially; later failure preserves and reports earlier applied instructions. The browser displays the outcome and retains unsuccessful drafts for review. It blocks disconnected/unsynchronized submission, clears the send buffer on disconnect, and does not automatically retry commands whose acknowledgment is lost.
@@ -160,7 +163,9 @@ Simulation commands use the configured prefix, default `!`:
 
 Pure [`parseRadio`](../src/core/commands.ts) converts text into validated domain actions before application, while the application layer resolves aircraft and returns partial results. Aircraft action aliases remain heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), flight level (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). Basic syntax bounds are heading/radial 0–360, speed 0–999 knots, and flight level 0–999 (converted to feet). These bounds do not implement aircraft-performance or traffic safety policy; those checks belong to later plan phases. The README's larger legacy command list is not the active parser contract.
 
-Socket.IO rooms group `scenario` and `planes` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application coordinator serializes command work, ticks, and snapshot reads, allowing ticks and reads against the old scenario while an isolated candidate is assembled, then installing it as one ordered change. Failed load requests do not block later requests.
+When a command includes `planeId`, the backend requires its current aircraft identity and full callsign to match. A draft referring to an aircraft removed by reset cannot command a replacement with the same callsign. Source IDs remain metadata, not authorization. TALK outcomes are retained in bounded shared history and published through Dispatch; reset and scenario replacement clear old history. These entries are command results, not pilot readbacks.
+
+Socket.IO rooms group `scenario`, `planes` and `communications` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application coordinator serializes command work, ticks, and snapshot reads, allowing ticks and reads against the old scenario while an isolated candidate is assembled, then installing it as one ordered change. Failed load requests do not block later requests.
 
 The browser-owned [`DisplayState`](../src/shared/display-state.ts) accepts validated messages, indexes planes by ID, rejects stale incremental updates, and replaces full snapshots. Canvas replacement clears old graphics before recreating the current scene, preserving local viewport transforms and preventing duplicate planes/runways/waypoints on repeated synchronization.
 
@@ -182,15 +187,55 @@ The active path has no database dependency. The unused SQLite adapter remains a 
 
 ## Browser rendering
 
-[`Canvas`](../resources/js/graphic/canvas.ts) initializes a private PixiJS 8.23.0 `Application` asynchronously, with WebGL, device-pixel-ratio resolution, automatic canvas density, a resize observer and explicit disposal. The socket consumer targets a small browser [`RadarDisplay`](../resources/js/display.ts) interface; validated `DisplayState` changes are separate from graphics. Only protocol snapshots and browser-owned projection parameters enter rendering. No server aircraft actor/entity is reconstructed or mutated.
+[`Canvas`](../resources/js/graphic/canvas.ts) initializes a private PixiJS 8.23.0 `Application` asynchronously, with WebGL, device-pixel-ratio resolution, automatic canvas density, a resize observer and explicit disposal. The socket consumer updates validated `DisplayState`; panels subscribe to changes independently of graphics. Each radar owns its canvas element and renderer. Only protocol snapshots and browser-owned projection parameters enter rendering. No server aircraft actor/entity is reconstructed or mutated.
 
 The map has ordered navigation, trails, symbols and label layers. Runways retain reciprocal half-strip geometry and dashed 10 NM extensions. Waypoints retain navaid/triangle styling; stable label offsets replace random jitter. Aircraft retain their square symbol, heading-based one-minute projected line, connector, callsign/model/flight-level/speed/heading labels and baseline box/text scale. Symbols and labels zoom with the map; they do not keep a constant screen size. Labels use one per-application Courier bitmap atlas. The projected line is the existing speed/heading display, not a newly introduced history trail.
 
-Pointer events support captured drag panning and aircraft selection; selecting a symbol highlights it locally and pre-fills the callsign. Wheel zoom is bounded to 0.2–5 and anchors the geographic point under the cursor. Resize preserves map centering using viewport deltas and updates the backing resolution. Static navigation and labels skip hit testing. A drag does not select an aircraft. Background clicks retain the existing canvas-coordinate socket message (no server mouse action is implemented).
+Pointer events support captured drag panning and aircraft selection; selecting a symbol highlights it locally and pre-fills the callsign. Wheel zoom is bounded to 0.2–5 and anchors the geographic point under the cursor. Resize preserves map centering using viewport deltas and updates the backing resolution. A resolution media-query watcher handles monitor DPR changes. Saved centers use world coordinates so a detached viewport retains the same view. Static navigation and labels skip hit testing. A drag does not select an aircraft. Background clicks retain the existing canvas-coordinate socket message (no server mouse action is implemented).
 
 Snapshot updates modify existing aircraft graphics by stable ID. Full replacements destroy prior objects and their owned GraphicsContexts, then rebuild the scene while preserving pan/zoom. Disposal removes DOM/Pixi/resize listeners, cancels pending animation frames, destroys the private renderer/ticker/scene, and uninstalls its bitmap font. It leaves a clean canvas element so a later mount does not reuse a destroyed WebGL context. Rendering is scheduled on a browser animation frame when state or view changes; the private ticker is stopped. Network/simulation cadence is unchanged, with no interpolation or client flight integration.
 
-The HTML still contains dormant strip/console canvases; the bottom form alone is wired for commands. Panel/workspace behavior remains Phase 7. `resources/benchmark.html` is a Vite development-only isolated entry using a frozen ROME scene and deterministic 20/500-aircraft layouts, excluded from the production HTML build. [Validation notes](validation/phase-5-6.md) record visual/interaction/resource checks and measured limits. CreateJS is absent from the active HTML, bundle, static directory, types and dependency graph; root legacy assets and references remain intact.
+Hidden radar panels stop rendering; inactive HTML panels rebuild from current display state when shown. `resources/benchmark.html` is a Vite development-only isolated entry using a frozen ROME scene and deterministic 20/500-aircraft layouts, excluded from the production HTML build. [Validation notes](validation/phase-5-6.md) record visual/interaction/resource checks and measured limits. CreateJS is absent from the active HTML, bundle, static directory, types and dependency graph; root legacy assets and references remain intact.
+
+## Panel workspace and window ownership
+
+The framework-free public `dockview` package (8.10.0) handles in-window docking, tabs,
+splits and divider resizing. The application owns detached-window lifecycle rather than
+relaying simulation traffic through a library popup. The registry offers radar, live strips,
+communications and simulation controls. Each instance has a stable ID, title, location,
+hidden flag and settings. Filters, sort order, selected aircraft, command drafts and radar
+view settings are panel-local. Strips project current/target flight values and available
+route/airport metadata; ETA/ETD and scheduled traffic are not yet modeled.
+
+[`model.ts`](../resources/js/workspace/model.ts) validates version-1 layouts with bounded
+panel/settings data, an epoch and revision, and Dockview arrangements per window.
+[`coordination.ts`](../resources/js/workspace/coordination.ts) stores committed layouts in
+localStorage and coordinates same-origin windows over BroadcastChannel. Web Locks grant
+exclusive window, panel and layout-writer leases. One writer commits layout actions;
+other windows send acknowledged requests. Origin checks fence settings/visibility changes
+to the owning window, and epoch checks reject edits from a superseded layout. Writer
+failure permits lock-based takeover. Heartbeats inform the panel list but do not justify
+stealing a live panel lock. Corrupt or obsolete saved data falls back to a usable layout.
+
+[`workspace.ts`](../resources/js/workspace/workspace.ts) opens a popup only after an explicit
+action and waits for its initialized, synchronized connection before transferring ownership.
+The source freezes and flushes its settings before moving; the destination acquires the
+panel lease before mounting. Attach-back uses the same readiness handshake and can explicitly
+reopen a closed main window. No opener reference is required. Popup rejection or readiness
+timeout retains the source. Closed-window panels can be explicitly reopened or recovered
+from the sidebar; saved popups never open automatically. An unresponsive window must release
+its lock (normally by closing) before recovery can complete safely.
+
+[`panels.ts`](../resources/js/workspace/panels.ts) owns each renderer's subscription, DOM,
+keyboard controls, animation-frame work and disposal. Settings are reread after a lease is
+acquired. Transfer, hide, window disposal and HMR release renderer resources. Each window
+connects directly to the backend and remains functional when another window closes.
+Workspace reset changes only local layout; simulation reset is an explicit shared command.
+
+Coordination requires HTTPS or localhost, Web Locks, BroadcastChannel and shared browser
+storage. Separate origins/profiles do not share layouts. Workspace names separate layouts,
+not backend simulations or authorization. Monitor placement is manual; no screen-placement
+permission is requested. See [Phase 7 validation](validation/phase-7.md) for browser evidence.
 
 ## HTTP and configuration
 
@@ -222,11 +267,12 @@ The repository uses pnpm 10.11.0 with a single `pnpm-lock.yaml`, imported from t
 | `pnpm build:assets` | Builds frontend HTML and assets into `dist-client/` using Vite |
 | `pnpm test` | Runs Jest with ts-jest in a Node environment |
 | `pnpm build` | Cleans both outputs, checks browser types, builds both outputs in parallel, then tests |
+| `pnpm test:workspace` | Runs an isolated backend and installed Chrome for multi-window lifecycle regression |
 | `pnpm start` | Runs `dist/start.js` with configuration from environment/dotenv |
 
 The server uses its existing CommonJS compiler configuration. `tsconfig-browser.json` uses ES modules and bundler resolution; Vite transpilation and TypeScript checking are separate steps. Socket.IO's browser client is imported as a declared dependency. Narrowed browser imports avoid pulling live aircraft actors and Node.js debug polyfills into the rendering bundle. PixiJS is imported through Vite, with asynchronous WebGL setup, frame invalidation and explicit renderer/listener/font/socket disposal.
 
-The stylesheet is imported by the frontend entry, although its current source contains no rules; visible console CSS remains inline in the HTML. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
+The frontend imports workspace SCSS and Dockview CSS. Dockview is a separate vendor chunk. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
 Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transitions, legacy callbacks, catch-up bounds, reset/disposal, and timer ordering without HTTP, navigation files, or real sleeps. Scheduler tests cover queue failures, pulse coalescing, and reset generations. Aircraft regressions additionally cover retargeting, exact capture and modes, forced/circular turns, short-sample fractions, direct-to crossings, basic procedure/radial/holding guidance, route replacement, and rejection without losing the current clearance. Other tests cover value objects, geographic helpers, aircraft movement/heading capture, initial procedure-leg selection, FSM guards/transitions, command validation and partial results, plain serialization, stale display messages, bundled ROME loading and failure rollback, two-client synchronization/reset/subscriptions, production assets and 404s, both socket transports, and application shutdown. The old FSM test remains a placeholder. These checks do not prove complete route navigation, independent simulation sessions, or operational readiness.
 
@@ -235,10 +281,10 @@ Pure simulation tests cover seeded replay, clock scaling/pause, timed FSM transi
 The current architecture is suitable for understanding a single shared simulation prototype. Its material constraints are:
 
 - The protocol intentionally replaces old entity payloads. The bundled browser and backend must be updated together. `INIT` now synchronizes; only explicit reset clears shared state.
-- State is lost on restart, and file loading blocks simulation ticks.
+- Simulation state is lost on restart. Scenario file reads are asynchronous; CPU parsing still uses the server event loop.
 - The supported guidance subset does not cover all bundled RNAV leg types or a complete altitude/speed-constraint engine. Unsupported procedures are rejected, and operational phase/safety behavior remains future work.
 - Acknowledgment timeout means the outcome is unknown; automatic replay/deduplication of aircraft commands is not implemented. Review the synchronized state before retrying.
-- Placeholder APIs, adapters, UI elements, and use cases coexist with implemented paths. In particular, `initializeUseCases()` imports `LoadProcedures` for the `loadAtsRoutes` registration; the separate `LoadAtsRoutes.ts` is not what that registration constructs.
+- Placeholder HTTP APIs and the SQLite adapter remain inactive. Full pilot behavior, speech, safety scoring and schedule-driven strips remain later phases.
 - Build output and lifecycle checks now cover the Phase 1 migration. Deployment image scripts still reference an absent `docker/Prod.dockerfile`; no deployment pipeline has been created or activated.
 
 For changes, follow the active chain from `src/start.ts` through use cases and adapters, then inspect the matching browser consumer. Root-level legacy code and the FSM design notes provide historical context, but do not by themselves establish active behavior.

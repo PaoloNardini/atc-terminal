@@ -12,6 +12,17 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: fileURLToPath(new URL('./dist-client', import.meta.url)),
       emptyOutDir: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (
+              id.includes('/node_modules/') &&
+              /\/dockview(?:-core)?\//.test(id)
+            )
+              return 'dockview'
+          },
+        },
+      },
     },
     server: {
       host: '127.0.0.1',

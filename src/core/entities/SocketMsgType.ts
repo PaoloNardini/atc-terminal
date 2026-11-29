@@ -4,6 +4,7 @@ export enum SocketMsgType {
     MSG_MOUSE = 'MOUSE',
     MSG_SCENARIO = 'SCENARIO',
     MSG_PLANES = 'PLANES',
+    MSG_RADIO = 'RADIO',
     MSG_TALK = 'TALK'
 }
 
