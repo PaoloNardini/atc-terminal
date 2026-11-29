@@ -81,7 +81,7 @@ The core follows a ports-and-adapters structure: use cases consume interfaces fr
 
 ## State and domain model
 
-[`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, the active `Plane[]`, and the last 100 command communications. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
+[`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, the active `Plane[]`, and the last 100 ATC/pilot radio entries. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
 
 `Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser owns a separate `ViewParameters` with projection and zoom state, importing no server parameter/entity implementation. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable ID independent of its callsign (generational IDs for simulation traffic and UUIDs for standalone instances).
 
@@ -209,7 +209,7 @@ Hidden radar panels stop rendering; inactive HTML panels rebuild from current di
 The framework-free public `dockview` package (8.10.0) handles in-window docking, tabs,
 splits and divider resizing. The application owns detached-window lifecycle rather than
 relaying simulation traffic through a library popup. The registry offers radar, live strips, communications, simulation controls, Schedule, METAR and Runways. Each instance has a stable ID, title, location,
-hidden flag and settings. Radar filters, strip sort order, selected aircraft, command drafts and radar
+hidden flag and settings. Radar filters, strip traffic filter, selected aircraft, command drafts and radar
 view settings are panel-local. Strips project current/target flight values and available
 route/airport metadata, ETA/ETD and pending scheduled handoffs grouped into arrivals and departures.
 
@@ -386,3 +386,17 @@ The current architecture is suitable for understanding a single shared simulatio
 - Build output and lifecycle checks now cover the Phase 1 migration. Deployment image scripts still reference an absent `docker/Prod.dockerfile`; no deployment pipeline has been created or activated.
 
 For changes, follow the active chain from `src/start.ts` through use cases and adapters, then inspect the matching browser consumer. Root-level legacy code and the FSM design notes provide historical context, but do not by themselves establish active behavior.
+
+### Pilot radio output and pre-handoff tracks
+
+Aircraft command application produces ordered ATC and pilot radio events; pilot replies
+reference their originating ATC event and acknowledge only applied actions. Communications
+always displays text. The optional `SpeechOutput` interface currently has a browser synthesis
+adapter, managed once per window by `WorkspaceSpeech`. Web Locks elect one playback window
+per workspace. Only new pilot events enter a bounded queue; disconnect/reset cancels it and
+snapshot history does not trigger playback. Recognition and push-to-talk remain future work.
+
+Traffic snapshots include optional `pendingTracks`, calculated on the server during the
+three-minute preview window. Arrivals approach their assigned STAR entry using synthetic
+geometry; departures wait at the holding point. Pixi renders these as non-interactive symbols
+and tails without labels; they never enter the active plane registry before handoff.

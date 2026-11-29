@@ -590,3 +590,14 @@ Safety warnings and player scoring must be integrated with pilot assessment and 
 Flight schedules must expose ETA/ETD and upcoming inactive traffic on strips, trigger physically coherent activation and initial radio calls, and retain baseline/estimated/actual milestones. Delay scoring must distinguish evidenced ATC failures from external, necessary safety, and unknown causes.
 
 The modernization is complete when the compiled application starts cleanly, all simulation mutations have defined ordering, refresh is nondestructive, messages have validated contracts, aircraft values have one authoritative owner, simulation time is controllable, scenario installation is atomic, and the documented browser flow passes against the packaged PixiJS application. Renderer parity, resource cleanup, and measured rendering performance are part of completion. The panel workspace must support arrangement, resizing, detachment, reattachment, saved layouts, and synchronized operation across browser windows through Socket.IO. Optional speech must provide replaceable recognition/synthesis adapters, reviewed push-to-talk commands, result-driven pilot readbacks, and reliable single-window audio ownership while preserving full text operation. Aircraft must follow active clearances autonomously, accept coherent ATC amendments, request missing onward instructions, and handle questionable or infeasible instructions through the defined clarification, confirmation, and refusal policy. Context-aware command look-ahead must provide relevant, explainable choices and parameter completions with explicit submission and current-state validation. Backend simulation persistence, independent multi-user sessions, free-form AI pilot conversation, and unrelated new aviation features remain separate future projects.
+
+### Additional improve1 delivery
+
+Implemented the staged command composer, graphical radar waypoint picking across windows,
+exclusive strip traffic filters and readable aircraft labels. Pilot text readbacks now derive
+from command results, with optional browser TTS behind a replaceable output interface and
+one speaking window per workspace. Reconnect does not replay historical audio. This delivers
+the initial speech-output slice of Phase 8; recognition, push-to-talk, aviation pronunciation
+and the remaining pilot/safety/scoring phases are still pending. Scheduled aircraft now have
+server-derived, unlabeled symbol/tail tracks for the three minutes before handoff. See
+[improve1](improve1.md) for behavior and validation details.

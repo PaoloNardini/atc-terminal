@@ -136,7 +136,7 @@ preference. Without a saved preference, existing working-layout restoration rema
 
 Airport/callsign filter inputs have been removed from Schedule, METAR, Runways and Strips.
 These views show all applicable traffic/airports regardless of old saved filter settings.
-Strip sorting and the independent radar filter remain available.
+Strips use exclusive Arrivals / Departures / All buttons; the independent radar filter remains available. Scheduled traffic also appears as unlabeled radar symbol/tail tracks in the three-minute preview window, before becoming controllable at handoff.
 
 ## Radar map visibility
 

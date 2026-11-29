@@ -91,13 +91,24 @@ export const ScheduledFlight = t.intersection([
   }),
 ])
 export type ScheduledFlight = t.TypeOf<typeof ScheduledFlight>
-export const TrafficSnapshot = t.type({
-  running: t.boolean,
-  complexity: finite,
-  previewSeconds: finite,
-  flights: t.array(ScheduledFlight),
-  issues: t.array(t.string),
+export const PendingTrack = t.type({
+  flightId: t.string,
+  latitude: finite,
+  longitude: finite,
+  heading: finite,
+  speed: finite,
 })
+export type PendingTrack = t.TypeOf<typeof PendingTrack>
+export const TrafficSnapshot = t.intersection([
+  t.type({
+    running: t.boolean,
+    complexity: finite,
+    previewSeconds: finite,
+    flights: t.array(ScheduledFlight),
+    issues: t.array(t.string),
+  }),
+  t.partial({ pendingTracks: t.array(PendingTrack) }),
+])
 export type TrafficSnapshot = t.TypeOf<typeof TrafficSnapshot>
 export const RoutePreviewLeg = t.intersection([
   t.type({ identifier: t.string }),

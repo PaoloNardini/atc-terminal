@@ -1,3 +1,5 @@
+import { LatLon } from '../helpers/latlon'
+import { routeKey } from './traffic'
 import { procedureSegments } from '../shared/route-preview'
 import type { Context } from './entities/Context'
 import type { Plane } from './entities/Plane'
@@ -211,4 +213,53 @@ export const trafficSnapshot = (context: Context) => ({
   ...context.traffic,
   flights: context.traffic.flights.map((f) => ({ ...f })),
   issues: [...context.traffic.issues],
+  pendingTracks: context.traffic.flights.flatMap((flight) => {
+    const remaining = flight.handoffSeconds - context.elapsedSeconds
+    if (
+      flight.status !== 'scheduled' ||
+      remaining <= 0 ||
+      remaining > context.traffic.previewSeconds
+    )
+      return []
+    const runway = context.scenario.runways.find(
+      (r) => r.icao === flight.airport && r.name === flight.runway
+    )
+    if (!runway?.coordinate1 || !runway.heading) return []
+    let latitude = runway.coordinate1.getLatitude(),
+      longitude = runway.coordinate1.getLongitude()
+    let heading = runway.heading.degrees ?? 0
+    if (flight.direction === 'arrival') {
+      if (!runway.landing) return []
+      const route = context.scenario.atsRoutes.find(
+        (r) => routeKey(r) === flight.routeKey
+      )
+      const entry = route?.legs.find((leg) => leg.coordinate)?.coordinate
+      if (!entry) return []
+      const origin = new LatLon(entry.getLatitude(), entry.getLongitude())
+      heading = origin.bearingTo(new LatLon(latitude, longitude))
+      const point = origin.destinationPoint(
+        (240 * 1852 * remaining) / 3600,
+        (heading + 180) % 360
+      )
+      latitude = point.lat
+      longitude = point.lon
+    } else {
+      if (!runway.takeoff) return []
+      const point = new LatLon(latitude, longitude).destinationPoint(
+        185.2,
+        (heading + 180) % 360
+      )
+      latitude = point.lat
+      longitude = point.lon
+    }
+    return [
+      {
+        flightId: flight.id,
+        latitude,
+        longitude,
+        heading,
+        speed: flight.direction === 'arrival' ? 240 : 0,
+      },
+    ]
+  }),
 })

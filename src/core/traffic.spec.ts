@@ -77,6 +77,29 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
     expect(
       traffic.flights[1].scheduledSeconds - traffic.flights[0].scheduledSeconds
     ).toBe(SLOT_INTERVALS[4])
+    const pending = traffic.flights.find((f) => f.direction === 'arrival')!
+    const previewTime = Math.max(0, pending.handoffSeconds - 100)
+    simulation.context.elapsedSeconds = previewTime
+    const track = trafficSnapshot(simulation.context).pendingTracks.find(
+      (t) => t.flightId === pending.id
+    )
+    expect(track).toBeDefined()
+    expect(simulation.context.planes).toHaveLength(0)
+    simulation.context.elapsedSeconds = pending.handoffSeconds - 50
+    const closer = trafficSnapshot(simulation.context).pendingTracks.find(
+      (t) => t.flightId === pending.id
+    )!
+    expect([closer.latitude, closer.longitude]).not.toEqual([
+      track!.latitude,
+      track!.longitude,
+    ])
+    simulation.context.elapsedSeconds = pending.handoffSeconds
+    expect(
+      trafficSnapshot(simulation.context).pendingTracks.some(
+        (t) => t.flightId === pending.id
+      )
+    ).toBe(false)
+    simulation.context.elapsedSeconds = 0
     const before = JSON.stringify(traffic)
     simulation.setPaused(true)
     advance(simulation, 60)
@@ -125,7 +148,7 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
     }
     expect(TimeMessage.is(update)).toBe(true)
     display.apply(update)
-    expect(display.traffic).toEqual(traffic)
+    expect(display.traffic).toEqual(trafficSnapshot(simulation.context))
     const weather = simulation.context.scenario.weather
     const oldId = departure.id
     simulation.startTraffic(1)

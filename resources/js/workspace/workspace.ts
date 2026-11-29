@@ -1,3 +1,4 @@
+import { WorkspaceSpeech } from './speech'
 import { RoutePreview } from './route-preview'
 import {
   createDockview,
@@ -19,6 +20,7 @@ import type { Connection } from '../socket'
 
 /** Placement coordination only. Each window connects to the simulation independently. */
 export class Workspace implements PanelHost {
+  readonly speech: WorkspaceSpeech
   readonly routePreview: RoutePreview
   readonly store: WorkspaceStore
   readonly token: string
@@ -63,6 +65,14 @@ export class Workspace implements PanelHost {
       for (const renderer of this.renderers.values())
         renderer.selectionChanged()
     })
+    this.speech = new WorkspaceSpeech(
+      workspace,
+      connection,
+      () => {
+        for (const renderer of this.renderers.values()) renderer.speechChanged()
+      },
+      this.notice
+    )
     this.routePreview.onWaypointChoose = (inputId, name) => {
       for (const renderer of this.renderers.values())
         renderer.insertWaypoint(inputId, name)
@@ -605,6 +615,7 @@ export class Workspace implements PanelHost {
     for (const d of this.listeners) d.dispose()
     document.body.classList.remove('layout-mode')
     this.api?.dispose()
+    this.speech.dispose()
     this.routePreview.dispose()
     this.store.dispose()
   }

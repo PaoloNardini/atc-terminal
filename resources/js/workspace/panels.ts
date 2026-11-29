@@ -1,3 +1,4 @@
+import type { WorkspaceSpeech } from './speech'
 import { CommandComposer } from './command-composer'
 import type { PreviewTarget } from '../../../src/shared/route-preview'
 import {
@@ -79,6 +80,7 @@ export const button = (
   return b
 }
 export type PanelHost = {
+  speech: WorkspaceSpeech
   routePreview: RoutePreview
   restoreSavedLayout: () => Promise<void>
   store: WorkspaceStore
@@ -106,6 +108,7 @@ export class PanelRenderer implements IContentRenderer {
   private sdkDisposables: { dispose: () => void }[] = []
   private input?: HTMLInputElement
   private composer?: CommandComposer
+  private voice?: HTMLInputElement
   private result?: HTMLElement
   private body?: HTMLElement
   private radarHost?: HTMLElement
@@ -258,6 +261,7 @@ export class PanelRenderer implements IContentRenderer {
       this.mountCommand()
       if (this.panel.type === 'radar') void this.mountRadar()
       else if (this.panel.type === 'strips') this.mountStrips()
+      else if (this.panel.type === 'communications') this.mountSpeech()
     }
     this.unsub = this.host.connection.subscribe((change, planeId) => {
       if (
@@ -514,6 +518,31 @@ export class PanelRenderer implements IContentRenderer {
       }
     }
   }
+  private mountSpeech() {
+    const controls = element('div', 'radio-controls'),
+      label = element('label')
+    this.voice = element('input')
+    this.voice.type = 'checkbox'
+    this.voice.setAttribute('aria-label', 'Voice pilot readbacks')
+    this.voice.addEventListener('change', () => {
+      if (this.voice!.checked) void this.host.speech.enable()
+      else this.host.speech.disable()
+    })
+    label.append(this.voice, document.createTextNode(' Voice pilot readbacks'))
+    controls.append(label)
+    this.element.insertBefore(controls, this.body!)
+    this.speechChanged()
+  }
+  speechChanged() {
+    if (this.voice) {
+      this.voice.checked = this.host.speech.enabled || this.host.speech.pending
+      this.voice.disabled =
+        !this.host.speech.supported || this.host.speech.pending
+      this.voice.title = this.host.speech.supported
+        ? 'One speaking window per workspace'
+        : 'Speech synthesis is unavailable in this browser'
+    }
+  }
   private mountStrips() {
     const tools = element('div', 'strip-tools')
     tools.setAttribute('role', 'group')
@@ -670,6 +699,7 @@ export class PanelRenderer implements IContentRenderer {
         const plane = state.planes.get(planeId)
         if (plane) this.canvas.upsertPlane(plane)
       }
+      this.canvas.setPendingTracks(state.traffic.pendingTracks ?? [])
       this.previewChanged()
     } else if (
       this.panel.type === 'strips' &&

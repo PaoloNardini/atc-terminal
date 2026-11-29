@@ -28,6 +28,19 @@ try {
   context.on('page', (page) =>
     page.on('pageerror', (e) => errors.push(e.message))
   )
+  await context.addInitScript(() => {
+    window.__spoken = []
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: {
+        getVoices: () => [],
+        cancel: () => {},
+        speak: (utterance) => {
+          window.__spoken.push(utterance.text)
+          setTimeout(() => utterance.onend?.({}), 0)
+        },
+      },
+    })
+  })
   const page = await context.newPage()
   await page.goto(`http://127.0.0.1:${address.port}/?workspace=schedule-test`)
   await page.waitForFunction(
@@ -171,6 +184,13 @@ try {
     `.inactive-strip[data-flight-id="${pending.id}"]`
   )
   await inactive.waitFor()
+  const previewTrack = app.simulation
+    .snapshot()
+    .traffic.pendingTracks.find((t) => t.flightId === pending.id)
+  assert.ok(
+    previewTrack,
+    'server supplies a non-controllable pre-handoff radar track'
+  )
   assert.equal(
     app.context.planes.some((p) => p.scheduleId === pending.id),
     false
@@ -571,6 +591,17 @@ try {
   const readbackInput = panel(page, 'communications-main').locator(
     '.command-form input'
   )
+  const voice = panel(page, 'communications-main').getByLabel(
+    'Voice pilot readbacks',
+    { exact: true }
+  )
+  assert.equal(await voice.isChecked(), false)
+  await voice.click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="Voice pilot readbacks"]')?.checked
+  )
+  assert.equal(await page.evaluate(() => window.__spoken.length), 0)
   await readbackInput.fill(
     `${airborne.callsign} S${Math.round(airborne.speed_target)}`
   )
@@ -590,6 +621,12 @@ try {
   await panel(page, 'communications-main').screenshot({
     path: 'docs/validation/pilot-readback.png',
   })
+  await page.waitForFunction(() => window.__spoken.length === 1)
+  assert.match(
+    await page.evaluate(() => window.__spoken[0]),
+    new RegExp(airborne.callsign)
+  )
+  await voice.click()
   const generation = app.context.generation
   await schedule
     .getByLabel('Simulation complexity', { exact: true })
@@ -718,7 +755,8 @@ try {
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
-      'server-owned pilot text readback linked to the accepted aircraft command',
+      'server-owned pilot text readback linked to the accepted aircraft command, optional TTS off by default, no history replay and one new spoken reply using a fake browser voice',
+      'server-owned unlabeled pre-handoff radar tracks, replaced by controllable aircraft at handoff',
       'mutually exclusive Arrivals/Departures/All strips filters replace sorting',
       'radar waypoint picking fills local and detached command drafts without submission',
       'saved per-radar label size, shared strip/schedule highlight and staged flight-level/direct-to mouse/keyboard command completion without submission',

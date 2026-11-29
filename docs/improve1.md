@@ -4,22 +4,29 @@
 
 [x] When waypoints and other points label are displayed, avoid overlapping labels. Also avoid labels overlapping with runways and centerlines, and overlapping routes when displayed.
 
-* In Radar panel add a Label font size selector as Small/Medium/Large. The current size 10px is the Small. Enlarge font size when zoom-in, up to 14px.
+[x] In Radar panel add a Label font size selector as Small/Medium/Large. The current size 10px is the Small. Enlarge font size when zoom-in, up to 14px.
 
-* When a plane is selected, highlight the Plane strip and Schedule.
+[x] When a plane is selected, highlight the Plane strip and Schedule.
 
-* When a callsign is selected in a communication box, open a drop-down to suggest the next command sort by probability based on plane route and FSM.
+[x] When a callsign is selected in a communication box, open a drop-down to suggest the next command sort by probability based on plane route and FSM.
 
-* When suggesting next command, use a step by step approach. e.g. for an arriving plane, show a first option "Descend to FL", then when selected, open a second option offering possible lower levels. e.g. show the option "Go direct to", then when selected open a second option with possible waypoints compatible with route or destination.
+[x] When suggesting next command, use a step by step approach. e.g. for an arriving plane, show a first option "Descend to FL", then when selected, open a second option offering possible lower levels. e.g. show the option "Go direct to", then when selected open a second option with possible waypoints compatible with route or destination.
 
-* When a waypoint is requested, allow clicking on a waypoint or its label on the radar to select it adding to command line.
+[x] When a waypoint is requested, allow clicking on a waypoint or its label on the radar to select it adding to command line.
 
-* Remove sort option in stripes panel. Add a "Arrivals", "Departures", "All" three buttons exclusive selector to quick filter the strips.
+[x] Remove sort option in stripes panel. Add a "Arrivals", "Departures", "All" three buttons exclusive selector to quick filter the strips.
 
-* Plane labels must not be zoomed-out but keep visible at at least 11px.
+[x] Plane labels must not be zoomed-out but keep visible at at least 11px.
 
-* Implement plane readback when a command is issued.
+[x] Implement plane readback when a command is issued.
 
+* Planes arriving must be visible on radar before hand-off, just with symbol and nose line, but without label.
+
+* In communication history, replace seconds with time UTC. Remove any info under the command (i.e. "Success: instructions applied ....")
+
+* Don't read back invalid commands.
+
+* Add a second option to read aloud also the ATC commands, with a different voice.
 
 ## Implemented behavior
 
@@ -33,9 +40,11 @@
   height. Each leg can expand to show coordinates, course, distance and readable constraints.
   Lists taller than the physical viewport remain scrollable. Route fitting reserves space
   beside this panel and preserves the prior saved view.
-- Route waypoint labels use a constant 14-pixel screen size; other map labels use their normal
-  10-pixel size. Placement is recalculated after zoom, pan, resize and state changes. Route
-  labels have first priority, then navaids/main points, then secondary points.
+- Route waypoint labels use a constant 14-pixel screen size; other map labels use the
+  selected Small/Medium/Large size (10/12/14 pixels), growing with zoom up to 14 pixels.
+  Aircraft labels retain a constant 14-pixel screen size. Placement is recalculated after
+  zoom, pan, resize and state changes. Route labels have first priority, then navaids/main
+  points, then secondary points.
 - A deterministic placement pass avoids overlapping label rectangles and visible runway,
   centerline and route segments, including stroke clearance. Duplicate map labels at route
   waypoints are suppressed. Labels without a clear on-screen position are hidden rather
@@ -47,3 +56,33 @@ expanded lists, cross-window clearing and exact viewport restoration. See
 [route preview](validation/route-preview.png),
 [pinned route with labels](validation/route-pinned-labels.png) and the
 [browser report](validation/schedule-browser.json).
+
+## Additional implemented features
+
+- Selecting an aircraft highlights its strip and Schedule row across workspace windows.
+- Command inputs offer ranked, context-sensitive action suggestions, followed by parameter
+  choices (including lower arrival flight levels and remaining route fixes). Rankings are
+  deterministic heuristics, not calibrated probabilities or a complete safety assessment.
+  Mouse/keyboard selection fills a draft; only submission sends a command.
+- Unfinished direct-to/holding commands accept a click on a radar waypoint symbol or label,
+  including from a detached command panel. Changing input, Escape, stale aircraft IDs and
+  ambiguous points cannot silently send a clearance.
+- Strips use exclusive Arrivals / Departures / All buttons instead of a sort selector.
+- Aircraft command results generate server-owned textual pilot readbacks in Communications.
+  Partial commands acknowledge only applied actions; rejected commands produce an unable
+  response where the aircraft can be identified. Readbacks acknowledge instructions rather
+  than claiming that maneuvers have completed. Radio history holds 100 ATC/pilot entries.
+- Communications offers **Voice pilot readbacks**, off by default. A provider-independent
+  output interface currently uses browser speech synthesis. One window owns playback per
+  workspace; disabling, disconnecting or resetting cancels queued speech. Restored history
+  is never replayed. Browser/OS voices determine actual audio availability. Speech recognition
+  and push-to-talk remain planned.
+- Scheduled aircraft appear during the existing three-minute preview window as symbol/tail
+  tracks without aircraft labels or command targets. Arrivals approach their STAR entry at
+  a synthetic 240 kt; departures wait at their synthetic holding point. The backend supplies
+  these positions, and handoff replaces the preview with the active, controllable aircraft.
+  This is synthetic pre-handoff geometry, not upstream-sector/taxi simulation.
+
+Additional validation covers staged command completion, local/detached waypoint picking,
+strip filtering, readback linkage, optional speech with a fake browser output, exclusive
+playback ownership and pre-handoff tracks. Actual audible OS voice output is not automated.

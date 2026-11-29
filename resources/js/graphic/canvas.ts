@@ -1,3 +1,4 @@
+import { LatLon } from '../../../src/helpers/latlon'
 import { placeLabel, LabelIndex, type Line } from './label-layout'
 import {
   Application,
@@ -9,6 +10,7 @@ import {
 } from 'pixi.js'
 import type {
   PlaneSnapshot,
+  PendingTrack,
   RunwaySnapshot,
   ScenarioSnapshot,
   WaypointSnapshot,
@@ -36,6 +38,7 @@ export class Canvas implements RadarDisplay {
   readonly mainContainer = new Container()
   readonly parameters = new ViewParameters()
   readonly planes = new Map<string, PlaneGraphic>()
+  private readonly pendingTracks = new Graphics()
   readonly routePreview = new Graphics()
   readonly routeLabels = new Container()
   readonly navigation = new Container()
@@ -662,6 +665,28 @@ export class Canvas implements RadarDisplay {
     }
     const graphic = this.planes.get(plane.id)
     if (graphic) this.filterGraphic(graphic)
+    this.invalidate()
+  }
+  setPendingTracks(tracks: PendingTrack[]) {
+    if (!this.ready) return
+    if (!this.pendingTracks.parent) this.symbols.addChild(this.pendingTracks)
+    this.pendingTracks.clear()
+    for (const track of tracks) {
+      const p = project(track.latitude, track.longitude, this.parameters)
+      this.pendingTracks
+        .rect(p.x, p.y, 6, 6)
+        .stroke({ color: 0x80a090, width: 1, alpha: 0.7 })
+      const tail = new LatLon(track.latitude, track.longitude).destinationPoint(
+        (Math.max(track.speed, 20) / 60) * 1852,
+        (track.heading + 180) % 360
+      )
+      const q = project(tail.lat, tail.lon, this.parameters)
+      this.pendingTracks
+        .moveTo(p.x + 3, p.y + 3)
+        .lineTo(q.x, q.y)
+        .stroke({ color: 0x80a090, width: 1, alpha: 0.7 })
+    }
+    this.pendingTracks.eventMode = 'none'
     this.invalidate()
   }
   setWaypointPicking(enabled: boolean) {
