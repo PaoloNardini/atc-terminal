@@ -2,8 +2,6 @@
 
 - [x] In plane readback messages, the plane callsign must be always at the end of the phrase, while for ATC message it's at the beginning.
 
-- * In plane messages, not readback, the plane callsing must be in front of the message.
-
 - [x] The ATC short commands must be translated in radio messages before sending to TTS and added to message history. The same as Pilot readback.
 
 - [x] Flight levels must be read as single digits, e.g. 120 become one-two-zero, 90 become nine-zero.
@@ -22,6 +20,9 @@ Planes could send radio messages when need further instructions or to solicitate
 
 - [x] When released from other ATCs, plane must call ATC to greet and wait for instructions. It might say just "<ATC name> this is <plane> with you, good <morning|afternoon|evening>"
 
+- In plane messages, not readback, the plane callsing must be in front of the message.
+
+- When a plane send a message and it's waiting for an answer, other planes must respect the radio blank, and only in case the ATC doesn't answer for 10 seconds, another plane could send its message, or the same plane could repeat its message.
 
 ## Implemented behavior
 
