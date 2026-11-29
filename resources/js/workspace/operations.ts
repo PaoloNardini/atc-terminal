@@ -1,3 +1,7 @@
+import {
+  runwayStatusLabel,
+  runwayWarnings,
+} from '../../../src/shared/runway-status'
 import type { DisplayState } from '../../../src/shared/display-state'
 import type { ScheduledFlight } from '../../../src/shared/protocol'
 const node = (tag: string, className: string, text = '') => {
@@ -19,8 +23,13 @@ export const renderOperations = (
   host: Element,
   type: string,
   state: DisplayState,
-  filter: string
+  filter: string,
+  cycleRunway?: (icao: string, name: string) => void,
+  disabled = false
 ) => {
+  const focusedRunway = host.contains(document.activeElement)
+    ? (document.activeElement as HTMLElement)?.dataset.runway
+    : undefined
   const fragment = document.createDocumentFragment()
   const query = filter.toUpperCase().trim()
   if (type === 'schedule') {
@@ -125,7 +134,7 @@ export const renderOperations = (
       node(
         'p',
         'operations-note',
-        'Wind-based selection · crosswind limit 15 kt · scenery flags replaced on load'
+        'Click status: CLSD → DEP → ARR → DEP/ARR → CLSD. Red indicates an advisory conflict.'
       )
     )
     for (const airport of state.scenario?.airports ?? []) {
@@ -135,14 +144,38 @@ export const renderOperations = (
       for (const runway of state.scenario!.runways.filter(
         (r) => r.icao === airport.icao
       )) {
-        const stateText = [runway.takeoff && 'DEP', runway.landing && 'ARR']
-          .filter(Boolean)
-          .join(' / ')
+        const warnings = runwayWarnings(
+          runway,
+          state.scenario!.runways,
+          state.scenario!.weather
+        )
         const row = node(
           'div',
-          `runway-row ${runway.active ? 'in-use' : 'closed'}`,
-          `RWY ${runway.name} · ${Math.round(runway.heading?.degrees ?? 0)}° · ${stateText || (runway.status === 'CLOSED' ? 'CLSD' : 'INACTIVE')}`
+          `runway-row ${runway.active ? 'in-use' : 'closed'}${warnings.length ? ' runway-conflict' : ''}`
         )
+        row.append(
+          node(
+            'span',
+            '',
+            `RWY ${runway.name} · ${Math.round(runway.heading?.degrees ?? 0)}° · `
+          )
+        )
+        const status = document.createElement('button')
+        status.type = 'button'
+        status.className = 'runway-status'
+        status.textContent = runwayStatusLabel(runway)
+        status.dataset.runway = `${runway.icao}/${runway.name}`
+        status.setAttribute(
+          'aria-label',
+          `${runway.icao} runway ${runway.name} status ${status.textContent}`
+        )
+        status.disabled = disabled || !cycleRunway
+        status.addEventListener('click', () =>
+          cycleRunway?.(runway.icao!, runway.name!)
+        )
+        row.append(status)
+        if (warnings.length)
+          row.append(node('p', 'runway-warning', warnings.join(' · ')))
         section.append(row)
       }
       fragment.append(section)
@@ -157,4 +190,8 @@ export const renderOperations = (
       )
     )
   host.replaceChildren(fragment)
+  if (focusedRunway)
+    [...host.querySelectorAll<HTMLButtonElement>('.runway-status')]
+      .find((button) => button.dataset.runway === focusedRunway)
+      ?.focus()
 }

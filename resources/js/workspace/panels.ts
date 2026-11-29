@@ -37,7 +37,7 @@ export const registry = {
   runways: {
     title: titles.runways,
     aircraftCommands: false,
-    simulationCommands: false,
+    simulationCommands: true,
   },
   controls: {
     title: titles.controls,
@@ -482,6 +482,11 @@ export class PanelRenderer implements IContentRenderer {
     return select
   }
   private mountOperations() {
+    if (this.panel.type === 'runways') {
+      this.result = element('div', 'command-result')
+      this.result.setAttribute('role', 'status')
+      this.element.append(this.result)
+    }
     if (this.panel.type === 'schedule') {
       this.result = element('div', 'command-result')
       this.result.setAttribute('role', 'status')
@@ -540,7 +545,7 @@ export class PanelRenderer implements IContentRenderer {
   }
   private updateEnabled() {
     for (const control of this.element.querySelectorAll<HTMLButtonElement>(
-      '.command-form button,.control-buttons button'
+      '.command-form button,.control-buttons button,.runway-status'
     ))
       control.disabled = !this.host.connection.state.synchronized || this.busy
   }
@@ -561,7 +566,13 @@ export class PanelRenderer implements IContentRenderer {
         this.body!.querySelector('.operations-content')!,
         this.panel.type,
         state,
-        this.settings.filter
+        this.settings.filter,
+        (icao, runway) => {
+          void this.send(`!RWY ${icao} ${runway}`).catch((e) =>
+            this.host.notice(String(e))
+          )
+        },
+        !state.synchronized || this.busy
       )
     } else if (this.panel.type === 'radar' && this.canvas && this.initReady) {
       if (change === 'snapshot')

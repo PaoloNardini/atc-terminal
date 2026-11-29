@@ -98,3 +98,22 @@ checking, and both browser suites with no page errors.
 See [browser report](validation/schedule-browser.json), [workspace regression](validation/schedule-workspace.json), [Schedule screenshot](validation/schedule-panel.png),
 [METAR screenshot](validation/metar-panel.png) and [Runways screenshot](validation/runways-panel.png).
 Future weather changes and automatic runway reassignment are intentionally deferred.
+
+## Operator runway overrides
+
+Click a runway's status button to cycle **CLSD → DEP → ARR → DEP/ARR → CLSD**.
+Keyboard activation works with Enter/Space. These are shared server-owned changes, visible
+in Runways and METAR across all windows. The equivalent command is `!RWY ICAO RUNWAY`,
+for example `!RWY LIRF 16L`; each accepted command advances the current server status once.
+
+Red rows and explanatory text flag both active directions of the same physical runway
+(including mixed departure/arrival use), tailwind, or crosswind above the modeled 15 kt
+limit. Conflicts are advisory and do not prevent an operator override. Parallel runways
+and identical runway names at different airports do not constitute reciprocal conflicts.
+These checks do not model crossing-runway geometry, occupancy or traffic separation.
+
+New schedule slots use the current runway settings. Existing scheduled and active flights
+retain their assignments; a pending handoff becomes blocked if its required operation is
+closed, and a waiting departure cannot take off from a runway without DEP enabled.
+Changing runway status does not reset time, aircraft, weather or simulation generation.
+Scenario reload regenerates wind-based defaults; Start/Reset retains manual selections.

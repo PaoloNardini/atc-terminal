@@ -376,3 +376,16 @@ summary:focus-visible {
   flex-direction: column;
   gap: 7px;
 }
+.runway-row.runway-conflict {
+  color: #ff8585;
+  background: #411e24;
+  border-left: 3px solid #ff5c68;
+}
+.runway-conflict .runway-status {
+  color: #ffaaaa;
+  border-color: #ff5c68;
+}
+.runway-warning {
+  margin: 4px 0;
+  font-size: 11px;
+}

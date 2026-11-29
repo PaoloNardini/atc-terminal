@@ -238,6 +238,30 @@ export class Simulation {
     this.aircraftSequence = 0
     this.clock.reset()
   }
+  cycleRunway(icao: string, name: string) {
+    this.assertActive()
+    const runway = this.context.scenario.runways.find(
+      (r) => r.icao === icao && r.name === name
+    )
+    if (!runway) throw Error('Runway not found')
+    const next = runway.takeoff
+      ? runway.landing
+        ? 0
+        : 2
+      : runway.landing
+        ? 3
+        : 1
+    runway.takeoff = next === 1 || next === 3
+    runway.landing = next === 2 || next === 3
+    runway.active = next !== 0
+    runway.status = ['CLOSED', 'DEPARTURE', 'ARRIVAL', 'ARRDEP'][next]
+    if (this.context.traffic.running) {
+      this.options = flightOptions(this.context.scenario)
+      this.context.traffic.issues = this.options.length
+        ? []
+        : ['No compatible runway/procedure available for new scheduled flights']
+    }
+  }
   startTraffic(complexity: number) {
     this.assertActive()
     if (!Number.isInteger(complexity) || complexity < 1 || complexity > 5)
@@ -281,7 +305,8 @@ export class Simulation {
     traffic.flights = traffic.flights.filter(
       (f) => f.status === 'scheduled' || f.handoffSeconds >= now - 900
     )
-    while (this.nextSlot <= now + 3600) {
+    if (this.options.length && this.nextSlot < now) this.nextSlot = now
+    while (this.options.length && this.nextSlot <= now + 3600) {
       const option =
         this.options[
           Math.min(

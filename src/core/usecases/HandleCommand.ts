@@ -54,6 +54,7 @@ export const createUseCase =
     if (parsed.type === 'control') {
       const [control, ...arguments_] = parsed.action.split(' ')
       if (
+        control !== 'RWY' &&
         arguments_.length &&
         (!['LS', 'LOADSCENARIO', 'START', 'RESET'].includes(control) ||
           arguments_.length !== 1 ||
@@ -69,6 +70,33 @@ export const createUseCase =
         }
       try {
         switch (control) {
+          case 'RWY':
+            if (
+              arguments_.length !== 2 ||
+              !/^[A-Z0-9]{4}$/.test(arguments_[0]) ||
+              !/^[0-9]{2}[LCR]?$/.test(arguments_[1])
+            )
+              return {
+                context,
+                result: {
+                  status: 'error',
+                  message: 'Use !RWY ICAO RUNWAY',
+                  appliedActions: [],
+                },
+              }
+            simulation.cycleRunway(arguments_[0], arguments_[1])
+            await useCases.dispatch({
+              context,
+              msgType: SocketMsgType.MSG_GENERAL,
+              payload: { type: 'SNAPSHOT' },
+            })
+            return {
+              context,
+              result: success(
+                'Runway status updated; review highlighted conflicts',
+                ['RWY']
+              ),
+            }
           case 'START':
           case 'RESET':
             simulation.startTraffic(
@@ -133,7 +161,8 @@ export const createUseCase =
           result: {
             status: 'error',
             message:
-              ['START', 'RESET'].includes(control) && error instanceof Error
+              ['START', 'RESET', 'RWY'].includes(control) &&
+              error instanceof Error
                 ? error.message
                 : 'Simulation command failed; no completion acknowledged',
             appliedActions: [],

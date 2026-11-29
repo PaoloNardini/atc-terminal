@@ -245,6 +245,12 @@ replaces scenery operation flags, including CLOSED flags, as confirmed for this 
 Generated winds are 0–25 kt. Reports are fixed until scenario reload, explicitly marked as
 simulation day 01 / 00:00Z; there is no external weather service or ATIS integration.
 
+Operators can cycle runway use through CLSD, DEP, ARR and DEP/ARR using the Runways panel
+or `!RWY ICAO RUNWAY`. The command joins the existing mutation coordinator and publishes a
+replacement snapshot to all windows. Shared pure runway rules flag reciprocal operations,
+tailwind and crosswind above 15 kt in red without rejecting configuration overrides. New
+schedule slots use refreshed runway/procedure options; existing assignments are retained.
+
 [`traffic.ts`](../src/core/traffic.ts) defines five slot intervals, signed timing variation,
 a small synthetic remote-airport network and geographic procedure selection. Only procedures
 accepted by existing guidance and matching airport/runway are eligible. Direction compatibility

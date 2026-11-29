@@ -155,12 +155,58 @@ try {
     app.context.planes.some((p) => p.id === plane.id),
     false
   )
+  const inUse = app.context.scenario.runways.find((r) => r.active && r.label2)
+  const opposite = app.context.scenario.runways.find(
+    (r) => r.icao === inUse.icao && r.name === inUse.label2
+  )
+  assert.ok(opposite)
+  const statusButton = () =>
+    panel(page, 'runways-main').locator(
+      `button[data-runway="${opposite.icao}/${opposite.name}"]`
+    )
+  for (const expected of ['DEP', 'ARR', 'DEP/ARR', 'CLSD']) {
+    await statusButton().click()
+    await page.waitForFunction(
+      ({ icao, name, expected }) =>
+        document.querySelector(`button[data-runway="${icao}/${name}"]`)
+          ?.textContent === expected,
+      { icao: opposite.icao, name: opposite.name, expected }
+    )
+  }
+  await statusButton().click()
+  await panel(page, 'runways-main')
+    .locator('.runway-conflict')
+    .first()
+    .waitFor()
+  assert.equal(opposite.takeoff, true)
+  assert.equal(
+    await panel(page, 'runways-main').locator('.runway-conflict').count(),
+    2
+  )
+  await panel(page, 'runways-main').screenshot({
+    path: 'docs/validation/runway-conflicts.png',
+  })
+  const peer = await context.newPage()
+  await peer.goto(`http://127.0.0.1:${address.port}/?workspace=runway-peer`)
+  await peer
+    .locator('.panel-list-row[data-panel-id="runways-main"]')
+    .getByRole('button', { name: 'Show', exact: true })
+    .click()
+  await peer
+    .locator(`button[data-runway="${opposite.icao}/${opposite.name}"]`)
+    .waitFor()
+  assert.equal(
+    await panel(peer, 'runways-main').locator('.runway-conflict').count(),
+    2
+  )
+  await peer.close()
   assert.deepEqual(errors, [])
   const report = {
     date: new Date().toISOString(),
     browser: browser.version(),
     checks: [
       'three panel types, shared synthetic METAR and all runway statuses',
+      'clickable four-state runway cycle, red reciprocal/wind warnings and cross-window synchronization',
       'five-level schedule start/reset and both traffic directions',
       'inactive strips three simulation minutes before handoff, stable automatic activation',
       'weather retained across traffic reset',
