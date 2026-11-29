@@ -18,6 +18,12 @@ export const createUseCase =
         msgType: SocketMsgType.MSG_PLANES,
         payload: { type: 'UPDATE_PLANE', plane },
       })
+    for (const entry of result.communications)
+      await input.useCases.dispatch({
+        context: simulation.context,
+        msgType: SocketMsgType.MSG_RADIO,
+        payload: { type: 'COMMUNICATION', entry },
+      })
     if (result.advancedSeconds > 0)
       await input.useCases.dispatch({
         context: simulation.context,

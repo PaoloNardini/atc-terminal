@@ -15,7 +15,7 @@ it('reads back the applied clearance without claiming maneuver completion', () =
     }
   )
   expect(text).toBe(
-    'TST1, turn left heading 270; maintain 240 knots; descend to flight level 100; direct FIX.'
+    'turn left heading 270; maintain 240 knots; descend to flight level 100; direct FIX, TST1.'
   )
 })
 it('acknowledges only applied partial actions and stays silent for invalid instructions', () => {
@@ -29,7 +29,7 @@ it('acknowledges only applied partial actions and stays silent for invalid instr
         appliedActions: ['S240'],
       }
     )
-  ).toBe('TST1, maintain 240 knots.')
+  ).toBe('maintain 240 knots, TST1.')
   expect(
     pilotReadback({ callsign: 'TST1', altitude: 0 }, [], {
       status: 'error',
@@ -57,6 +57,6 @@ it('reads back release, handoff, squawk, IDENT and CAI acknowledgments', () => {
       }
     )
   ).toBe(
-    'TST1, on your frequency, ready for instructions; squawk 0042; ident; continuing as instructed; contact tower.'
+    'on your frequency, ready for instructions; squawk 0042; ident; continuing as instructed; contact tower, TST1.'
   )
 })

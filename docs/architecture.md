@@ -401,7 +401,7 @@ three-minute preview window. Arrivals approach their assigned STAR entry using s
 geometry; departures have no pre-handoff radar track. Pixi renders arrivals as non-interactive symbols
 and forward nose lines without labels; they never enter the active plane registry before handoff.
 
-Radio events include optional server `recordedAt` ISO UTC timestamps for history display.
+Radio events include optional `recordedAt` ISO UTC simulation timestamps for history display.
 Fully rejected commands create no pilot event; partial replies contain only applied actions.
 `SpeechOutput.speak` accepts a pilot/ATC role. Independent role toggles share the workspace
 playback lock and queue, using separate browser voices when available and distinct pitch/rate
@@ -431,3 +431,18 @@ bridge to MAP before missed legs. Captured vertical guidance yields to explicit 
 or lateral overrides. Approach catalog/capture state is serialized for suggestions, overlays,
 strips and reconnects. New FSM events expose App, Final and Missed phases. No landing clearance
 or touchdown is inferred; MAP triggers missed approach. See [coverage and limitations](approaches.md).
+
+### Conversation formatting and pilot-initiated radio
+
+`core/readback.ts` provides applied-instruction phrases; `core/phraseology.ts` produces ATC
+and pilot ordering and provider-independent spoken digits/callsigns. Communications carries
+readable `text`, optional `rawCommand` and `speechText`. Invalid commands have no pilot reply;
+partial messages acknowledge only applied actions. The speech queue consumes `speechText`
+when supplied and accepts pilot request/check-in events without command actions.
+
+`core/pilot-radio.ts` evaluates check-in/descent/higher/onward conditions on authoritative
+simulation steps. Per-plane state bounds repetition and suppresses off-frequency/paused or
+obsolete conditions. It produces history events without changing clearances. `TimerTick`
+broadcasts the generated events once; reconnect snapshots restore the same history. Simulation
+UTC is initialized by the application and advances with the shared clock, keeping greetings
+and radio timestamps deterministic in tests. See [conversation policy](atc-plane-conversation.md).

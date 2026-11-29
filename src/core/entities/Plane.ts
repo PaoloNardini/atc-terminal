@@ -1,3 +1,4 @@
+import { newPilotRadio } from '../pilot-radio'
 import { updateApproach, approachAltitude } from '../navigation/approach'
 import type { ScheduledFlight } from '../../shared/protocol'
 import { randomUUID } from 'crypto'
@@ -35,6 +36,7 @@ export class Plane {
   private readonly random: () => number
   private readonly clock: AircraftClock
   private readonly delayed = new Set<unknown>()
+  pilotRadio = newPilotRadio()
   navigation = newNavigation()
   scheduleId?: string
   schedule?: ScheduledFlight

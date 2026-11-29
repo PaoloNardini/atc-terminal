@@ -65,16 +65,14 @@ try {
     () =>
       document.getElementById('connection-status')?.textContent === 'Connected'
   )
-  const comms = page.locator('[data-panel-id="communications-main"]')
+  const comms = page.locator(
+    'section.panel[data-panel-id="communications-main"]'
+  )
   const input = comms.locator('.command-form input')
   const send = async (text) => {
     await input.fill(text)
     await comms.getByRole('button', { name: 'Send', exact: true }).click()
-    await comms
-      .locator('.radio-entry')
-      .filter({ hasText: text })
-      .last()
-      .waitFor()
+    await comms.locator(`.radio-entry[data-command="${text}"]`).last().waitFor()
   }
   const sync = () =>
     app.useCases.dispatch({

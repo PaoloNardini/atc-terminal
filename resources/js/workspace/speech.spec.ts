@@ -32,6 +32,8 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
       id: string
       speaker: string
       text: string
+      kind?: string
+      speechText?: string
       result: { status: string; appliedActions: string[] }
     }[],
   }
@@ -112,6 +114,21 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
     first.disable('pilot')
     expect(first.enabled).toBe(false)
     expect(first.atcEnabled).toBe(true)
+    state.communications.push({
+      id: 'pilot-request',
+      speaker: 'pilot',
+      text: 'Request descent, BAW1250.',
+      kind: 'request',
+      speechText: 'Request descent, B A W one two five zero.',
+      result: { status: 'success', appliedActions: [] },
+    })
+    await first.enable('pilot')
+    listener('radio')
+    await Promise.resolve()
+    expect(speak).toHaveBeenLastCalledWith(
+      'Request descent, B A W one two five zero.',
+      'pilot'
+    )
     state.generation++
     listener('snapshot')
     expect(cancel).toHaveBeenCalled()

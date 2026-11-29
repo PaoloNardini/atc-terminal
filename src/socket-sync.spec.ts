@@ -207,7 +207,7 @@ it('shares bounded communications and fences strip commands against stale aircra
     const radio = event<import('./shared/protocol').RadioMessage>(
       b,
       'RADIO',
-      (m) => m.entry.text === 'PLANE0 H180 S240 F120'
+      (m) => m.entry.rawCommand === 'PLANE0 H180 S240 F120'
     )
     const pilot = event<import('./shared/protocol').RadioMessage>(
       b,
@@ -224,7 +224,8 @@ it('shares bounded communications and fences strip commands against stale aircra
     expect((await radio).entry).toMatchObject({
       planeId: old.id,
       panelId: 'strips-main',
-      text: 'PLANE0 H180 S240 F120',
+      rawCommand: 'PLANE0 H180 S240 F120',
+      text: expect.stringMatching(/^PLANE0, heading 180/),
     })
     const readback = (await pilot).entry
     expect(Number.isFinite(Date.parse(readback.recordedAt!))).toBe(true)
@@ -240,9 +241,12 @@ it('shares bounded communications and fences strip commands against stale aircra
     expect(readback.callsign).toBe(old.callsign)
     expect(readback.text).toContain('heading 180; maintain 240 knots;')
     expect(readback.text).toContain('flight level 120')
+    expect(readback.text).toMatch(/, PLANE0\.$/)
+    expect(readback.speechText).toContain('flight level one two zero')
+    expect(readback.speechText).toContain('P L A N E zero')
     expect(
       app.context.communications.find((entry) => entry.id === readback.replyTo)
-        ?.text
+        ?.rawCommand
     ).toBe('PLANE0 H180 S240 F120')
     const handoff = await request(a, 'TALK', 'PLANE0 SQ 0042 ID CH TWR')
     expect(handoff.status).toBe('success')

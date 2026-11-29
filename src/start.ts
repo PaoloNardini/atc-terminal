@@ -1,3 +1,5 @@
+import { atcRadioMessage, radioSpeech, timeGreeting } from './core/phraseology'
+import { stationName } from './core/pilot-radio'
 import { pilotReadback } from './core/readback'
 import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
@@ -20,9 +22,13 @@ export const createApplication = (
     now?: () => number
     random?: () => number
     simulationId?: string
+    utcStart?: number
   } = {}
 ) => {
-  const simulation = new Simulation(options)
+  const simulation = new Simulation({
+    ...options,
+    utcStart: options.utcStart ?? Date.now(),
+  })
   const context = simulation.context
   let isShuttingDown = false
   let interval: ReturnType<typeof setInterval> | undefined
@@ -70,16 +76,54 @@ export const createApplication = (
     metadata?: CommandMetadata
   ) => {
     if (typeof text !== 'string') return result
+    const parsed = parseRadio(text, config.PARAMS.talk_general_prefix)
+    const callsign = parsed.type === 'aircraft' ? parsed.callsign : undefined
+    const exact = callsign
+      ? context.planes.filter((p) =>
+          metadata?.planeId
+            ? p.id === metadata.planeId && p.callsign === callsign
+            : p.callsign === callsign
+        )
+      : []
+    const matches = !callsign
+      ? []
+      : metadata?.planeId || exact.length
+        ? exact
+        : context.planes.filter((p) => p.callsign?.startsWith(callsign))
+    const plane = matches.length === 1 ? matches[0] : undefined
+    const actions =
+      parsed.type === 'aircraft'
+        ? parsed.actions
+            .slice(0, result.appliedActions.length)
+            .map((item) => item.action)
+        : []
+    const aircraft = plane?.callsign
+      ? {
+          callsign: plane.callsign,
+          runway: plane.runway?.name,
+          altitude: plane.fl,
+          approach: plane.navigation.approach?.procedure,
+          station: stationName(context),
+          greeting: timeGreeting(simulation.utcNow),
+        }
+      : undefined
+    const radioText = aircraft ? atcRadioMessage(aircraft, actions, result) : ''
     const entry = {
       id: randomUUID(),
       generation: context.generation,
       elapsedSeconds: context.elapsedSeconds,
-      recordedAt: new Date().toISOString(),
-      text,
+      recordedAt: new Date(simulation.utcNow).toISOString(),
+      text: radioText || text,
+      rawCommand: text,
+      speechText: radioText
+        ? radioSpeech(radioText, aircraft?.callsign)
+        : undefined,
+      callsign: aircraft?.callsign,
+      kind: 'command' as const,
       result,
       speaker: 'atc' as const,
       panelId: metadata?.panelId,
-      planeId: metadata?.planeId,
+      planeId: plane?.id ?? metadata?.planeId,
     }
     context.communications = [...context.communications, entry].slice(-100)
     await useCases.dispatch({
@@ -87,56 +131,29 @@ export const createApplication = (
       msgType: SocketMsgType.MSG_RADIO,
       payload: { type: 'COMMUNICATION', entry },
     })
-    const parsed = parseRadio(text, config.PARAMS.talk_general_prefix)
-    if (
-      parsed.type === 'aircraft' &&
-      result.status !== 'error' &&
-      result.appliedActions.length > 0
-    ) {
-      const exact = context.planes.filter((p) =>
-        metadata?.planeId
-          ? p.id === metadata.planeId && p.callsign === parsed.callsign
-          : p.callsign === parsed.callsign
-      )
-      const matches =
-        metadata?.planeId || exact.length
-          ? exact
-          : context.planes.filter((p) =>
-              p.callsign?.startsWith(parsed.callsign)
-            )
-      if (matches.length === 1 && matches[0].callsign) {
-        const plane = matches[0]
-        const reply = {
-          id: randomUUID(),
-          generation: context.generation,
-          elapsedSeconds: context.elapsedSeconds,
-          recordedAt: entry.recordedAt,
-          panelId: metadata?.panelId,
-          planeId: plane.id,
-          speaker: 'pilot' as const,
-          callsign: plane.callsign,
-          replyTo: entry.id,
-          result,
-          text: pilotReadback(
-            {
-              callsign: plane.callsign!,
-              runway: plane.runway?.name,
-              altitude: plane.fl,
-              approach: plane.navigation.approach?.procedure,
-            },
-            parsed.actions
-              .slice(0, result.appliedActions.length)
-              .map((item) => item.action),
-            result
-          ),
-        }
-        context.communications = [...context.communications, reply].slice(-100)
-        await useCases.dispatch({
-          context,
-          msgType: SocketMsgType.MSG_RADIO,
-          payload: { type: 'COMMUNICATION', entry: reply },
-        })
+    if (aircraft && plane && result.status !== 'error' && actions.length) {
+      const replyText = pilotReadback(aircraft, actions, result)
+      const reply = {
+        id: randomUUID(),
+        generation: context.generation,
+        elapsedSeconds: context.elapsedSeconds,
+        recordedAt: entry.recordedAt,
+        panelId: metadata?.panelId,
+        planeId: plane.id,
+        speaker: 'pilot' as const,
+        callsign: aircraft.callsign,
+        replyTo: entry.id,
+        kind: 'readback' as const,
+        result,
+        text: replyText,
+        speechText: radioSpeech(replyText, aircraft.callsign),
       }
+      context.communications = [...context.communications, reply].slice(-100)
+      await useCases.dispatch({
+        context,
+        msgType: SocketMsgType.MSG_RADIO,
+        payload: { type: 'COMMUNICATION', entry: reply },
+      })
     }
     return result
   }

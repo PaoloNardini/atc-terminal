@@ -157,7 +157,7 @@ try {
   assert.equal(app.context.planes[0].fl_target, 12000)
   await until(
     async () =>
-      /PLANE0 H180 S240 F120/.test(
+      /PLANE0, heading 180; maintain 240 knots;.*flight level 120/.test(
         await panel(main, 'communications-main').innerText()
       ),
     'shared command history'

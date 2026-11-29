@@ -1,3 +1,4 @@
+import { pilotRadioMessages } from './pilot-radio'
 import { clearApproach, goAround } from './navigation/approach'
 import {
   flightOptions,
@@ -21,7 +22,7 @@ import {
 import { Coordinate } from './valueObjects/Coordinate'
 import { SimulationClock } from './SimulationClock'
 import { simulationSnapshot } from './snapshots'
-import type { Subscription } from '../shared/protocol'
+import type { Communication, Subscription } from '../shared/protocol'
 import type { AircraftCommand } from './commands'
 
 export const MAX_CATCH_UP_SECONDS = 10
@@ -29,6 +30,7 @@ export const MAX_STEP_SECONDS = 2
 
 export interface TickResult {
   planes: Plane[]
+  communications: Communication[]
   advancedSeconds: number
   discardedSeconds: number
 }
@@ -37,6 +39,7 @@ export interface TickResult {
 export class Simulation {
   readonly context: Context
   readonly clock = new SimulationClock()
+  private readonly utcStart: number
   private readonly random: () => number
   private disposed = false
   private aircraftSequence = 0
@@ -44,9 +47,19 @@ export class Simulation {
   private nextSlot = 600
   private options: FlightOption[] = []
 
-  constructor(options: { simulationId?: string; random?: () => number } = {}) {
+  constructor(
+    options: {
+      simulationId?: string
+      random?: () => number
+      utcStart?: number
+    } = {}
+  ) {
     this.context = new Context(options.simulationId)
     this.random = options.random ?? Math.random
+    this.utcStart = options.utcStart ?? 0
+  }
+  get utcNow() {
+    return this.utcStart + this.context.elapsedSeconds * 1000
   }
   private assertActive() {
     if (this.disposed) throw new Error('Simulation is disposed')
@@ -241,6 +254,8 @@ export class Simulation {
         plane.setTargetAltitudeFeet(plane.fl)
       plane.actor.send({ type: 'Approach Cancelled' })
     }
+    plane.pilotRadio.lastCommand = this.context.elapsedSeconds
+    plane.pilotRadio.awaitingCheckIn = false
     return plane
   }
   tick(elapsedSeconds: number): TickResult {
@@ -248,11 +263,17 @@ export class Simulation {
     if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0)
       throw new Error('Elapsed time must be finite and nonnegative')
     if (this.context.paused || elapsedSeconds === 0)
-      return { planes: [], advancedSeconds: 0, discardedSeconds: 0 }
+      return {
+        planes: [],
+        communications: [],
+        advancedSeconds: 0,
+        discardedSeconds: 0,
+      }
     const discardedSeconds = Math.max(0, elapsedSeconds - MAX_CATCH_UP_SECONDS)
     let remainingMs =
       Math.min(elapsedSeconds, MAX_CATCH_UP_SECONDS) * this.context.rate * 1000
     const advancedSeconds = remainingMs / 1000
+    const communications: Communication[] = []
     while (remainingMs > 0) {
       this.clock.advance(0)
       const milliseconds = Math.min(
@@ -265,6 +286,7 @@ export class Simulation {
       this.clock.advance(milliseconds)
       this.context.elapsedSeconds = this.clock.now / 1000
       this.advanceTraffic()
+      communications.push(...pilotRadioMessages(this.context, this.utcNow))
       remainingMs -= milliseconds
     }
     this.context.elapsedSeconds = this.clock.now / 1000
@@ -273,6 +295,7 @@ export class Simulation {
     this.context.parameters.mainTimer = this.context.elapsedSeconds
     return {
       planes: [...this.context.planes],
+      communications,
       advancedSeconds,
       discardedSeconds,
     }
@@ -449,6 +472,7 @@ export class Simulation {
         flight.planeId = plane.id
         flight.actualHandoffSeconds = now
         flight.status = 'active'
+        plane.pilotRadio.awaitingCheckIn = true
         this.context.planes.push(plane)
       } catch (error) {
         plane.dispose()

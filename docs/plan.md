@@ -630,3 +630,11 @@ readbacks, strip/radar indications and command suggestions are included. Atomic 
 covers incomplete procedures and ambiguous choices. This does not complete the navigation,
 landing, pilot or safety phases: touchdown, decision minima, additional leg kinds, certified
 VNAV/RNP behavior and current-chart reconciliation remain outstanding. See approaches.md.
+
+### Conversation increment
+
+Delivered callsign-last pilot replies, translated ATC history/audio, provider-independent
+spoken digit/callsign formatting, and backend-originated check-in/descent/higher/onward calls
+with simulation-time cooldowns and shared history. These are initial deterministic pilot
+request heuristics; complete aircraft performance prediction, natural-language input and
+safety/refusal/scoring rules remain pending. See [conversation policy](atc-plane-conversation.md).

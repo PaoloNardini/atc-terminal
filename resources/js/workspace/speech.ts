@@ -94,8 +94,14 @@ export class WorkspaceSpeech {
         return
       if (
         entry.result.status === 'error' ||
-        (entry.speaker === 'atc' && entry.result.status !== 'success') ||
-        !entry.result.appliedActions.length ||
+        (entry.speaker === 'atc' &&
+          entry.result.status !== 'success' &&
+          !entry.speechText) ||
+        (!entry.result.appliedActions.length &&
+          !(
+            entry.speaker === 'pilot' &&
+            ['request', 'check-in'].includes(entry.kind ?? '')
+          )) ||
         entry.text.trim().startsWith('!')
       )
         return
@@ -105,7 +111,10 @@ export class WorkspaceSpeech {
         )
         return
       }
-      this.queue.push({ text: entry.text, role: entry.speaker })
+      this.queue.push({
+        text: entry.speechText ?? entry.text,
+        role: entry.speaker,
+      })
       void this.pump()
     })
   }

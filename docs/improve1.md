@@ -90,14 +90,14 @@ playback ownership and pre-handoff tracks. Actual audible OS voice output is not
 
 ## Radio and arrival preview updates
 
-- Radio history shows server-recorded UTC time (`HH:mm:ssZ`) for both ATC commands and
+- Radio history shows shared simulation UTC time (`HH:mm:ssZ`) for both ATC commands and
   pilot replies. It displays only the timestamp, speaker and message. Command validation
   feedback remains beside the input; it is no longer repeated below each history message.
 - Invalid or fully rejected commands generate no pilot reply. A partially applied command
   reads back only its applied actions, without repeating the invalid remainder.
 - Pilot and ATC speech can be enabled independently in Communications and share one ordered
   playback queue and one speaking workspace window. Invalid commands and simulation controls
-  are not spoken. Original ATC commands are spoken only after complete successful application.
+  are not spoken. Translated ATC instructions are spoken only for applied actions; rejected portions are silent.
   The browser adapter chooses distinct English voices when installed; when only one is
   available, pitch/rate distinguish ATC from pilots. Both roles remain off by default.
 - Pre-handoff radar tracks are arrivals only. Their heading line extends forward from the

@@ -1,0 +1,11 @@
+{
+  "date": "2026-11-29T16:40:02.545Z",
+  "checks": [
+    "ATC translated phrases and pilot callsign at end",
+    "digit-by-digit flight levels and callsigns with fake browser voice",
+    "check-in with shared UTC greeting",
+    "descent, higher-level and onward requests without clearance changes",
+    "no duplicate requests, invalid readback or history replay on reconnect"
+  ],
+  "errors": []
+}

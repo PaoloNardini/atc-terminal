@@ -9,7 +9,7 @@ The bundled historical navigation database has broad geographic coverage. Active
    
 The operator is required to interact with planes sending commands and instructions based on the real radio communications and phraseology.
 
-A future audio expansion, will allow to hear the voices of pilots to increase the realism of simulation (a raw test is present in current version)
+Optional browser speech playback is available for pilot messages and ATC instructions. Keyboard commands remain the input; speech recognition is still planned.
 
 The active TypeScript application runs the authoritative simulation on Node.js and displays the radar in each browser. The root JavaScript application remains available as a legacy implementation.
 
@@ -105,6 +105,12 @@ Aircraft selection highlights its strips and Schedule rows across workspace wind
 Typing/selecting an exact callsign opens ranked command actions: choose an action, then
 its flight level, waypoint or other parameter. Options fill the draft; Send submits it.
 Use Up/Down and Enter/Tab to choose, or Escape to dismiss. See [interaction details](docs/improve1.md).
+
+Radio history translates accepted compact aircraft commands into ATC phrases (callsign first)
+and pilot replies (callsign last). Optional speech spells callsigns and numeric levels digit by
+digit. Pilots check in at scheduled handoff and request descent, higher levels or onward routing
+when needed, with simulation-time cooldowns. Requests do not change clearances. See
+[conversation behavior](docs/atc-plane-conversation.md).
 
 The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
 aircraft symbol to pre-fill its callsign. Viewport changes remain local to each radar panel.

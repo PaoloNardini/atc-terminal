@@ -317,6 +317,15 @@ export const Communication = t.intersection([
     callsign: t.string,
     replyTo: t.string,
     recordedAt: t.string,
+    rawCommand: t.string,
+    speechText: t.string,
+    kind: t.keyof({
+      command: null,
+      readback: null,
+      request: null,
+      'check-in': null,
+    }),
+    requestReason: t.keyof({ descent: null, higher: null, onward: null }),
   }),
 ])
 export type Communication = t.TypeOf<typeof Communication>

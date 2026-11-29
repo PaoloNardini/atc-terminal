@@ -612,7 +612,7 @@ try {
   await readbackInput.press('Enter')
   await panel(page, 'communications-main')
     .locator('.radio-entry')
-    .filter({ hasText: new RegExp(`PILOT.*${airborne.callsign}.*maintain`) })
+    .filter({ hasText: new RegExp(`PILOT.*maintain.*${airborne.callsign}`) })
     .waitFor()
   assert.ok(
     app.context.communications.some(
@@ -626,9 +626,13 @@ try {
     path: 'docs/validation/pilot-readback.png',
   })
   await page.waitForFunction(() => window.__spoken.length === 1)
-  assert.match(
-    await page.evaluate(() => window.__spoken[0]),
-    new RegExp(airborne.callsign)
+  assert.match(await page.evaluate(() => window.__spoken[0]), /maintain.*knots/)
+  assert.equal(
+    await page.evaluate(
+      (callsign) => window.__spoken[0].includes(callsign),
+      airborne.callsign
+    ),
+    false
   )
   const history = panel(page, 'communications-main')
     .locator('.radio-entry')
@@ -678,8 +682,7 @@ try {
     await readbackInput.fill(text)
     await readbackInput.press('Enter')
     await panel(page, 'communications-main')
-      .locator('.radio-entry')
-      .filter({ hasText: text })
+      .locator(`.radio-entry[data-command="${text}"]`)
       .last()
       .waitFor()
   }

@@ -843,6 +843,10 @@ export class PanelRenderer implements IContentRenderer {
       for (const entry of state.communications) {
         const row = element('p', `radio-entry ${entry.result.status}`)
         row.dataset.eventId = entry.id
+        if (entry.rawCommand) {
+          row.dataset.command = entry.rawCommand
+          row.title = entry.rawCommand
+        }
         const timestamp = entry.recordedAt
           ? new Date(entry.recordedAt)
           : undefined

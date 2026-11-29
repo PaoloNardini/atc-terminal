@@ -2,21 +2,25 @@ import type { AircraftAction } from './commands'
 import type { CommandResult } from '../shared/protocol'
 const heading = (degrees: number) => String(degrees % 360).padStart(3, '0')
 /** Acknowledges only applied instructions; never reports maneuver completion. */
-export const pilotReadback = (
+export const instructionPhrases = (
   plane: {
     callsign: string
     runway?: string
     altitude: number
     approach?: string
+    station?: string
+    greeting?: string
   },
   actions: AircraftAction[],
   result: CommandResult
-): string => {
-  if (result.status === 'error' || !actions.length) return ''
+): string[] => {
+  if (result.status === 'error' || !actions.length) return []
   const phrases = actions.map((action) => {
     switch (action.type) {
       case 'release':
-        return 'on your frequency, ready for instructions'
+        return plane.station
+          ? `${plane.station}, with you, good ${plane.greeting ?? 'morning'}`
+          : 'on your frequency, ready for instructions'
       case 'handoff':
         return `contact ${action.station === 'TWR' ? 'tower' : 'ATC'}`
       case 'squawk':
@@ -34,7 +38,7 @@ export const pilotReadback = (
       case 'speed':
         return `maintain ${action.knots} knots`
       case 'altitude':
-        return `${action.feet > plane.altitude ? 'climb to' : action.feet < plane.altitude ? 'descend to' : 'maintain'} flight level ${String(action.feet / 100).padStart(3, '0')}`
+        return `${action.feet > plane.altitude ? 'climb to' : action.feet < plane.altitude ? 'descend to' : 'maintain'} flight level ${String(action.feet / 100)}`
       case 'direct':
         return `direct ${action.waypoint}`
       case 'procedure':
@@ -47,5 +51,13 @@ export const pilotReadback = (
         return `cleared for takeoff${plane.runway ? ` runway ${plane.runway}` : ''}`
     }
   })
-  return `${plane.callsign}, ${phrases.join('; ')}.`
+  return phrases
+}
+export const pilotReadback = (
+  plane: Parameters<typeof instructionPhrases>[0],
+  actions: AircraftAction[],
+  result: CommandResult
+): string => {
+  const phrases = instructionPhrases(plane, actions, result)
+  return phrases.length ? `${phrases.join('; ')}, ${plane.callsign}.` : ''
 }
