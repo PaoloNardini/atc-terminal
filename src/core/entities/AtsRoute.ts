@@ -9,6 +9,9 @@ export enum RouteType {
 }
 
 export enum StepType {
+  AF = 'AF',
+  CR = 'CR',
+  FC = 'FC',
   DF = 'DF',
   IF = 'IF',
   TF = 'TF',
@@ -54,6 +57,7 @@ export class AtsRoute {
 }
 
 export class Step {
+  sourceFields?: string[] // Original navdata fields for leg kinds not yet executed by guidance
   coordinate?: Coordinate
   type?: StepType
   identifier: string = ''

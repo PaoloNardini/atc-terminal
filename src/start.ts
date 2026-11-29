@@ -6,13 +6,10 @@ import type { Subscription } from './shared/protocol'
 import { createNewSocket } from './infrastructure/socket'
 import { SocketMsgType } from './core/entities'
 import { makeScenarioGateway } from './infrastructure/navdata/plainTextGateway/Scenario'
-import { makeNavaidsGateway } from './infrastructure/navdata/plainTextGateway/NavaidsLoader'
 import { Simulation } from './core/Simulation'
+import { parseRadio } from './core/commands'
 import { Coordinator } from './application/Coordinator'
 import { Scheduler } from './infrastructure/timing/Scheduler'
-import { makeAtsRoutesGateway } from './infrastructure/navdata/plainTextGateway/AtsRoutesLoader'
-import { makeProceduresGateway } from './infrastructure/navdata/plainTextGateway/ProceduresLoader'
-import { makeAirportGateway } from './infrastructure/navdata/plainTextGateway/AirportLoader'
 const debug = D('app:start')
 
 export const createApplication = (
@@ -38,29 +35,22 @@ export const createApplication = (
     httpServer,
   })
 
-  // Build gateways from factory
-  const scenarioGateway = makeScenarioGateway(context)
-  const navaidsGateway = makeNavaidsGateway(context)
-  const atsRoutesGateway = makeAtsRoutesGateway(context)
-  const proceduresGateway = makeProceduresGateway(context)
-  const airportGateway = makeAirportGateway(context)
+  const scenarioGateway = makeScenarioGateway()
+  const coordinator = new Coordinator()
 
   debug(`Initialize use-cases...`)
   const useCases = initializeUseCases(
     {
       transportGateway,
       scenarioGateway,
-      navaidsGateway,
-      atsRoutesGateway,
-      proceduresGateway,
-      airportGateway,
     },
     simulation,
-    config.PARAMS.talk_general_prefix
+    config.PARAMS.talk_general_prefix,
+    coordinator,
+    () => scheduler.rebase()
   )
   debug(`Initialize use-cases: ok`)
 
-  const coordinator = new Coordinator()
   const scheduler = new Scheduler(
     coordinator,
     (elapsedSeconds) =>
@@ -76,8 +66,26 @@ export const createApplication = (
     SocketMsgType.MSG_GENERAL,
     SocketMsgType.MSG_MOUSE,
   ]) {
-    transportGateway.attachHandler(messageType, (msgType, payload) =>
-      coordinator.run(async () => {
+    transportGateway.attachHandler(messageType, (msgType, payload) => {
+      // Loading owns its own request queue and joins this coordinator only to install.
+      if (msgType === SocketMsgType.MSG_TALK && typeof payload === 'string') {
+        const parsed = parseRadio(payload, config.PARAMS.talk_general_prefix)
+        if (
+          parsed.type === 'control' &&
+          ['LS', 'LOADSCENARIO'].includes(parsed.action.split(' ')[0])
+        ) {
+          if (isShuttingDown)
+            return Promise.resolve({
+              status: 'error' as const,
+              message: 'Server is shutting down',
+              appliedActions: [],
+            })
+          return useCases
+            .handleCommand({ msgType, msgPayload: payload, context, useCases })
+            .then((output) => output.result)
+        }
+      }
+      return coordinator.run(async () => {
         if (isShuttingDown)
           return {
             status: 'error',
@@ -95,23 +103,28 @@ export const createApplication = (
         // Do not charge pre-command wall time at a newly selected speed or after reset.
         if (
           output.result.appliedActions.some((action) =>
-            ['RESET', 'PAUSE', 'RESUME', 'X1', 'X2'].includes(action)
+            ['RESET', 'PAUSE', 'RESUME', 'X1', 'X2', 'LOADSCENARIO'].includes(
+              action
+            )
           )
         )
           scheduler.rebase()
         return output.result
       })
-    )
+    })
   }
 
+  const drainLoads = useCases.loadScenario.drain
   const close = (): Promise<void> => {
     if (closing) return closing
     isShuttingDown = true
     if (interval) clearInterval(interval)
-    closing = coordinator.drain().then(async () => {
-      simulation.dispose()
-      await closeSocket()
-    })
+    closing = drainLoads()
+      .then(() => coordinator.drain())
+      .then(async () => {
+        simulation.dispose()
+        await closeSocket()
+      })
     return closing
   }
 

@@ -1,111 +1,69 @@
-import * as fs from 'fs'
-import * as path from 'path'
 import {
   AtsRoute,
-  Context,
   RouteType,
   Step,
   StepType,
+  Waypoint,
 } from '../../../core/entities'
-import { AtsRoutesGateway } from '../../../core/gateways'
-import { Coordinate } from '../../../core/valueObjects'
-import { addWaypoint, findWaypoint } from './NavaidsLoader'
-// import * as geomath from '../helpers/geomath'
-// import util from 'util'
-import D from 'debug'
-const debug = D('app:src:infrastructure:atsRoutesLoader')
+import {
+  addWaypoint,
+  Bounds,
+  coordinates,
+  inside,
+  numeric,
+  rows,
+} from './parse'
 
-export const makeAtsRoutesGateway = (context: Context): AtsRoutesGateway => {
-  void context
-  return {
-    async loadAtsRoutesByCoordinates(minCoordinates, maxCoordinates) {
-      const atsRoutes = await loadAtsRoutes(
-        context,
-        minCoordinates,
-        maxCoordinates
+export const parseAtsRoutes = (
+  text: string,
+  bounds: Bounds,
+  waypoints: Record<string, Waypoint>
+): AtsRoute[] => {
+  const routes: AtsRoute[] = []
+  let route: AtsRoute | undefined
+  const finish = () => {
+    if (
+      route?.legs.some(
+        (leg) => leg.coordinate && inside(leg.coordinate, bounds)
       )
-      // debug(`AtsRoutes loaded: ${util.inspect(atsRoutes, false, 5)}`)
-      return atsRoutes
-    },
-  }
-}
-
-const loadAtsRoutes = async (
-  context: Context,
-  minCoordinates: Coordinate,
-  maxCoordinates: Coordinate
-): Promise<AtsRoute[]> => {
-  debug(
-    `Load Ats Routes between ${minCoordinates.latitude}/${minCoordinates.longitude} and ${maxCoordinates.latitude}/${maxCoordinates.longitude}`
-  )
-  context.scenario.atsRoutes = []
-  if (!!!minCoordinates || !!!maxCoordinates) {
-    return context.scenario.atsRoutes
-  }
-  const data = fs.readFileSync(
-    path.join(__dirname, '../../../../data/1712/ATS.txt'),
-    'utf8'
-  )
-  if (data) {
-    var lines = data.split('\n')
-    var words
-    var mode = -1
-    var valid = false
-    // var points = 0
-    var atsRoute = undefined
-    for (var i = 0; i < lines.length; i++) {
-      words = lines[i].split(',')
-      if (words.length < 3) {
-        mode = 0
-        if (atsRoute != undefined && valid == true) {
-          // Save last current route before change
-          context.scenario.atsRoutes.push(atsRoute)
-          var steps = atsRoute.getLegs()
-          for (var s = 0; s < steps.length; s++) {
-            const step = steps[s]
-            if (step.coordinate) {
-              var fix = findWaypoint(context, step.identifier, step.coordinate)
-              if (!fix) {
-                fix = addWaypoint(context, step.identifier, step.coordinate)
-              }
-              fix.isAts = true
-              fix.useCounter++
-            }
-          }
+    ) {
+      route.name2 = `${route.legs[0].identifier}-${route.legs[route.legs.length - 1].identifier}`
+      routes.push(route)
+      for (const leg of route.legs)
+        if (leg.coordinate) {
+          const fix = addWaypoint(waypoints, leg.identifier, leg.coordinate)
+          fix.isAts = true
+          fix.useCounter++
         }
-        atsRoute = undefined
-      }
-      if (words.length == 3) {
-        atsRoute = undefined
-        valid = false
-        mode = 1
-        // points = parseInt(words[2]);
-        atsRoute = new AtsRoute()
-        atsRoute.type = RouteType.ATS
-        atsRoute.name = words[1]
-      }
-      if (mode == 1 && words.length > 8) {
-        const latitude = parseFloat(words[2])
-        const longitude = parseFloat(words[3])
-        if (
-          latitude >= minCoordinates.getLatitude() &&
-          latitude <= maxCoordinates.getLatitude() &&
-          longitude >= minCoordinates.getLongitude() &&
-          longitude <= maxCoordinates.getLongitude()
-        ) {
-          valid = true
-        }
-        const step = new Step()
-        step.type = StepType.DF
-        step.identifier = words[1]
-        step.coordinate = new Coordinate(latitude, longitude)
-        step.heading = parseInt(words[8])
-        step.distance = parseFloat(words[9])
-        if (atsRoute) {
-          atsRoute.addLeg(step)
-        }
-      }
     }
   }
-  return context.scenario.atsRoutes
+  for (const w of rows(text)) {
+    if (w[0] === 'A' && w.length === 3) {
+      finish()
+      route = Object.assign(new AtsRoute(), { name: w[1], type: RouteType.ATS })
+    } else if (w[0] === 'S' && route && w.length >= 10) {
+      const start = Object.assign(new Step(), {
+        type: StepType.DF,
+        identifier: w[1],
+        coordinate: coordinates(w[2], w[3]),
+        heading: numeric(w[8]),
+        distance: numeric(w[9]),
+      })
+      route.addLeg(start)
+      // ATS rows describe segments: keep their final endpoint as well as starts.
+      const end = Object.assign(new Step(), {
+        type: StepType.DF,
+        identifier: w[4],
+        coordinate: coordinates(w[5], w[6]),
+      })
+      if (
+        route.legs.length > 1 &&
+        route.legs[route.legs.length - 2].identifier === start.identifier
+      )
+        route.legs.splice(route.legs.length - 2, 1)
+      route.addLeg(end)
+    } else throw new Error('Malformed ATS row')
+  }
+  finish()
+  return routes
 }

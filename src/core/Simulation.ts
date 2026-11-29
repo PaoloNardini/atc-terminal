@@ -1,4 +1,5 @@
 import { Context } from './entities/Context'
+import { validateScenario } from './scenario'
 import { Parameters } from './entities/Parameters'
 import { Scenario } from './entities/Scenario'
 import {
@@ -93,6 +94,10 @@ export class Simulation {
       return n
     }
     const waypoint = (name: string) => {
+      const matches = Object.values(this.context.scenario.waypoints).filter(
+        (w) => w.label === name || w.name === name
+      )
+      if (matches.length > 1) throw new Error(`Waypoint ${name} is ambiguous`)
       const fix = this.context.findWaypointByName(name)
       if (!fix) throw new Error(`Waypoint ${name} not found`)
       return fix
@@ -187,6 +192,18 @@ export class Simulation {
     this.context.generation++
     this.aircraftSequence = 0
     this.clock.reset()
+  }
+  installScenario(scenario: Scenario) {
+    this.assertActive()
+    validateScenario(scenario)
+    this.reset()
+    this.context.scenario = scenario
+    Object.assign(this.context.parameters, {
+      minCoordinates: scenario.minCoordinates,
+      maxCoordinates: scenario.maxCoordinates,
+      latitudeCenter: scenario.latitudeCenter,
+      longitudeCenter: scenario.longitudeCenter,
+    })
   }
   dispose() {
     if (this.disposed) return

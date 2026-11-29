@@ -1,8 +1,5 @@
 import * as LoadHandleCommand from './usecases/HandleCommand'
 import * as LoadScenario from './usecases/LoadScenario'
-import * as LoadAirlines from './usecases/LoadAirlines'
-import * as LoadProcedures from './usecases/LoadProcedures'
-import * as LoadAtsRoutes from './usecases/LoadProcedures'
 import * as LoadDispatch from './usecases/Dispatch'
 import * as TimerTick from './usecases/TimerTick'
 
@@ -10,11 +7,14 @@ import * as TestPlanes from './usecases/TestPlanes'
 
 import { Deps } from './gateways'
 import { Simulation } from './Simulation'
+import { Coordinator } from '../application/Coordinator'
 
 export const initializeUseCases = (
   deps: Deps,
   simulation: Simulation,
-  commandPrefix = '!'
+  commandPrefix = '!',
+  coordinator = new Coordinator(),
+  installed: () => void = () => undefined
 ) => {
   const dispatch = LoadDispatch.createUseCase({
     ...deps,
@@ -25,18 +25,12 @@ export const initializeUseCases = (
     simulation,
     commandPrefix
   )
-  const loadScenario = LoadScenario.createUseCase({
-    ...deps,
-  })
-  const loadAirlines = LoadAirlines.createUseCase({
-    ...deps,
-  })
-  const loadProcedures = LoadProcedures.createUseCase({
-    ...deps,
-  })
-  const loadAtsRoutes = LoadAtsRoutes.createUseCase({
-    ...deps,
-  })
+  const loadScenario = LoadScenario.createUseCase(
+    deps,
+    simulation,
+    coordinator,
+    installed
+  )
 
   const testPlanes = TestPlanes.createUseCase(simulation)
 
@@ -45,9 +39,6 @@ export const initializeUseCases = (
     timerTick,
     handleCommand,
     loadScenario,
-    loadAirlines,
-    loadProcedures,
-    loadAtsRoutes,
     testPlanes,
   }
 }

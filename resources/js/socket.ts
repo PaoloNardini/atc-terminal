@@ -7,7 +7,7 @@ import {
   PlaneMessage,
 } from '../../src/shared/protocol'
 import { CommandResult } from '../../src/shared/protocol'
-import type { Canvas } from './graphic/canvas'
+import type { RadarDisplay } from './display'
 import { DisplayState } from '../../src/shared/display-state'
 
 export interface SocketFactoryInterface {
@@ -19,7 +19,7 @@ export interface SocketFactoryInterface {
 }
 
 export const SocketFactory = (
-  canvas: Canvas,
+  canvas: RadarDisplay,
   status: (text: string) => void
 ): SocketFactoryInterface => {
   const socket = io({ autoConnect: false })

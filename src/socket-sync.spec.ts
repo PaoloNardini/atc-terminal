@@ -1,11 +1,7 @@
 import { AddressInfo } from 'net'
 import { io, Socket } from 'socket.io-client'
 import { createApplication } from './start'
-import {
-  PlaneMessage,
-  ScenarioMessage,
-  SimulationSnapshot,
-} from './shared/protocol'
+import { PlaneMessage, SimulationSnapshot } from './shared/protocol'
 import type { CommandResult } from './shared/protocol'
 
 const event = <T>(
@@ -49,11 +45,15 @@ it('synchronizes new/reconnected clients without resetting and broadcasts an exp
     const initial = event<SimulationSnapshot>(a, 'GEN')
     a.connect()
     expect(SimulationSnapshot.is(await initial)).toBe(true)
-    const scenario = event<ScenarioMessage>(a, 'SCENARIO')
+    const scenario = event<SimulationSnapshot>(
+      a,
+      'GEN',
+      (p) => p.scenario?.name === 'ROME'
+    )
     expect(
-      (await request(a, 'TALK', { requestId: 'load', text: '!LS' })).status
+      (await request(a, 'TALK', { requestId: 'load', text: '!LS ROME' })).status
     ).toBe('success')
-    expect(ScenarioMessage.is(await scenario)).toBe(true)
+    expect(SimulationSnapshot.is(await scenario)).toBe(true)
     const added = event<PlaneMessage>(
       a,
       'PLANES',
@@ -67,6 +67,11 @@ it('synchronizes new/reconnected clients without resetting and broadcasts an exp
     b.connect()
     expect((await joined).planes[0].id).toBe(plane.id)
     const before = app.context.planes[0]
+    const generationBeforeFailure = app.context.generation
+    expect((await request(a, 'TALK', '!LS MISSING')).status).toBe('error')
+    expect(app.context.planes[0]).toBe(before)
+    expect(app.context.generation).toBe(generationBeforeFailure)
+    expect((await request(a, 'TALK', '!LS ROME EXTRA')).status).toBe('error')
     b.disconnect()
     const rejoined = event<SimulationSnapshot>(b, 'GEN')
     b.connect()
@@ -81,12 +86,12 @@ it('synchronizes new/reconnected clients without resetting and broadcasts an exp
     const resetA = event<SimulationSnapshot>(
       a,
       'GEN',
-      (p) => p.generation === 1
+      (p) => p.generation === 2
     )
     const resetB = event<SimulationSnapshot>(
       b,
       'GEN',
-      (p) => p.generation === 1
+      (p) => p.generation === 2
     )
     expect(
       (await request(a, 'GEN', { type: 'RESET', requestId: 'reset' })).status

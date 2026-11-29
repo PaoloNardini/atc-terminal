@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Radar development benchmark</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      #radar-host {
+        width: 1280px;
+        height: 1024px;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="radar-host">
+      <canvas id="mainCanvas" width="1280" height="1024"></canvas>
+    </div>
+    <input id="input" />
+    <script type="module" src="/js/benchmark.ts"></script>
+  </body>
+</html>

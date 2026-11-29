@@ -1,0 +1,44 @@
+{
+  "browser": "Chrome 157.0.0.0 on Linux",
+  "cpu": "12th Gen Intel Core i7-1255U",
+  "logicalCores": 12,
+  "gpu": "ANGLE (Intel, Mesa Intel Iris Xe Graphics ADL GT2, OpenGL ES 3.2)",
+  "viewport": [
+    1700,
+    1120
+  ],
+  "radarCssSize": [
+    1280,
+    1024
+  ],
+  "dpr": 1,
+  "samples": 80,
+  "navigationObjects": 1874,
+  "method": "Foreground browser measurements of JavaScript aircraft update plus render submission, captured during the migration before lifecycle hardening; GPU completion and end-to-end presentation are not measured.",
+  "scene": "rome-baseline.json with deterministic 20-aircraft and 500-aircraft layouts from resources/js/benchmark.ts",
+  "createjs": {
+    "representative": {
+      "count": 20,
+      "medianMs": 11.7,
+      "p95Ms": 31.7
+    },
+    "stress": {
+      "count": 500,
+      "medianMs": 17.3,
+      "p95Ms": 41.8
+    }
+  },
+  "pixi": {
+    "representative": {
+      "count": 20,
+      "medianMs": 4.5,
+      "p95Ms": 11.0
+    },
+    "stress": {
+      "count": 500,
+      "medianMs": 13.2,
+      "p95Ms": 18.8
+    }
+  },
+  "finalFunctionalReport": "browser-report.json records a separate X11 WebGL check after cleanup fixes; measured representative p95 there is 16 ms. Results are local observations, not a universal FPS guarantee."
+}

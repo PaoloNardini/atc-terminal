@@ -9,6 +9,8 @@ sources/
 docs/*
 !docs/architecture.md
 !docs/plan.md
+!docs/validation/
+!docs/validation/**
 master/
 *.log
 *.env

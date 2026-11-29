@@ -51,14 +51,32 @@ export const createUseCase =
     }
     const parsed = parseRadio(msgPayload, commandPrefix)
     if (parsed.type === 'control') {
-      const control = parsed.action
+      const [control, ...arguments_] = parsed.action.split(' ')
+      if (
+        arguments_.length &&
+        (!['LS', 'LOADSCENARIO'].includes(control) ||
+          arguments_.length !== 1 ||
+          !/^[A-Z0-9_-]{1,32}$/.test(arguments_[0]))
+      )
+        return {
+          context,
+          result: {
+            status: 'error',
+            message: 'Invalid simulation command arguments',
+            appliedActions: [],
+          },
+        }
       try {
         switch (control) {
           case 'RESET':
             return { context, result: await reset() }
           case 'LS':
           case 'LOADSCENARIO':
-            await useCases.loadScenario({ context, useCases })
+            await useCases.loadScenario({
+              context,
+              useCases,
+              name: arguments_[0],
+            })
             return {
               context,
               result: success('Scenario loaded', ['LOADSCENARIO']),

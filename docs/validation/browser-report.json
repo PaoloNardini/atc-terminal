@@ -1,0 +1,87 @@
+{
+  "browser": "Chrome/157.0.8103.78",
+  "errors": [],
+  "renderer": {
+    "type": "WebGLRenderer",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)"
+  },
+  "benchmark": {
+    "representative": {
+      "count": 20,
+      "medianMs": 9.5,
+      "p95Ms": 13.5,
+      "objects": 1934
+    },
+    "stress": null
+  },
+  "lifecycle": {
+    "nav": 1874,
+    "planes": 20,
+    "layers": 4,
+    "trails": 20,
+    "symbols": 20,
+    "labels": 20,
+    "eventTypes": 5,
+    "tickerStarted": false,
+    "tickerListeners": 1,
+    "heaps": [
+      32878183,
+      33257835,
+      34717855,
+      33472079
+    ]
+  },
+  "zoom": {
+    "scale": 1.1111111111111112,
+    "anchor": {
+      "x": 600.0000000000001,
+      "y": 500
+    }
+  },
+  "pan": {
+    "x": 53.33333333333326,
+    "y": 24.444444444444457
+  },
+  "selection": "T0 ",
+  "resize": {
+    "width": 1100,
+    "height": 850
+  },
+  "disposal": [
+    {
+      "stage": true,
+      "ticker": true,
+      "context": true,
+      "planes": 0
+    },
+    {
+      "stage": true,
+      "ticker": true,
+      "context": true,
+      "planes": 0
+    },
+    {
+      "stage": true,
+      "ticker": true,
+      "context": true,
+      "planes": 0
+    },
+    {
+      "stage": true,
+      "ticker": true,
+      "context": true,
+      "planes": 0
+    },
+    {
+      "stage": true,
+      "ticker": true,
+      "context": true,
+      "planes": 0
+    }
+  ],
+  "highDensity": {
+    "dpr": 2,
+    "width": 2560,
+    "height": 2048
+  }
+}

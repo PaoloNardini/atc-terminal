@@ -1,164 +1,128 @@
-import * as fs from 'fs'
+import { readFile } from 'fs/promises'
 import * as path from 'path'
-import { Airport, Context, Runway, Scenario } from '../../../core/entities'
-import { ScenarioGateway } from '../../../core/gateways'
-import D from 'debug'
-// import { Bearing } from '../../../core/valueObjects'
-import { Coordinate } from '../../../core/valueObjects'
-// import * as geomath from '../../../helpers/geomath'
-import util from 'util'
-const debug = D('app:src:infrastructure:scenarioGateway')
+import { Scenario } from '../../../core/entities/Scenario'
+import { Airport } from '../../../core/entities/Airport'
+import { Runway } from '../../../core/entities/Runway'
+import { ScenarioGateway } from '../../../core/gateways/ScenarioGateway'
+import { validateScenario } from '../../../core/scenario'
+import { coordinates, rows } from './parse'
+import { parseAirport } from './AirportLoader'
+import { parseNavaids, parseWaypoints } from './NavaidsLoader'
+import { parseAtsRoutes } from './AtsRoutesLoader'
+import { parseProcedures } from './ProceduresLoader'
 
-export const makeScenarioGateway = (context: Context): ScenarioGateway => {
-  return {
-    async loadScenarioByName(name: string) {
-      const scenario = await loadScenario(context, name)
-      debug(`Scenario loaded: ${util.inspect(scenario, false, 5)}`)
-      return scenario
-    },
-    async loadScenarioByAirportCode(icao: string) {
-      // TODO
-      const scenario = await loadScenario(context, icao)
-      debug(`Scenario loaded: ${util.inspect(scenario, false, 5)}`)
-      return scenario
-    },
+export const parseScenery = (text: string, name: string): Scenario => {
+  let scenario: Scenario | undefined
+  for (const w of rows(text)) {
+    if (w[0] === 'SCENERY') {
+      if (scenario) break
+      if (w[1].toUpperCase() !== name.toUpperCase()) continue
+      scenario = Object.assign(new Scenario(), {
+        name: w[1],
+        minCoordinates: coordinates(w[2], w[3]),
+        maxCoordinates: coordinates(w[4], w[5]),
+      })
+      scenario.latitudeCenter =
+        (scenario.minCoordinates!.getLatitude() +
+          scenario.maxCoordinates!.getLatitude()) /
+        2
+      scenario.longitudeCenter =
+        (scenario.minCoordinates!.getLongitude() +
+          scenario.maxCoordinates!.getLongitude()) /
+        2
+    } else if (scenario && w[0] === 'AIRP')
+      scenario.airports.push(Object.assign(new Airport(), { icao: w[1] }))
+    else if (scenario && w[0] === 'RWY')
+      scenario.runways.push(
+        Object.assign(new Runway(), { icao: w[1], name: w[2], status: w[3] })
+      )
+    else if (scenario) throw new Error('Malformed scenery row')
   }
+  if (!scenario) throw new Error(`Unknown scenario ${name}`)
+  if (
+    scenario.minCoordinates!.getLatitude() >=
+      scenario.maxCoordinates!.getLatitude() ||
+    scenario.minCoordinates!.getLongitude() >=
+      scenario.maxCoordinates!.getLongitude()
+  )
+    throw new Error('Scenario bounds must be ordered')
+  return scenario
 }
 
-const loadScenario = async (
-  context: Context,
-  name: string
-): Promise<Scenario> => {
-  debug(`Load scenario`)
-  const scenario = new Scenario()
-  scenario.airports = []
-  scenario.runways = []
-  scenario.atsRoutes = []
-  scenario.initialPlanes = []
-  scenario.waypoints = {}
-  const data = fs.readFileSync(
-    path.join(__dirname, '../../../../data/scenery.txt'),
-    'utf8'
-  )
-  if (data) {
-    // let icao: any[] = []
-    // let runways: any[] = []
-    // debug(`data: ${data}`)
-    var lines: string[] = data.split('\n')
-    var words: string[]
-    var mode = ''
-    // debug(`lines: ${lines.length}`)
-    for (var i = 0; i < lines.length; i++) {
-      words = lines[i].split(',')
-      // debug(`words: ${words} - ${words[0]} - ${words[1]}`)
-      if (words[0] == 'SCENERY') {
-        if (mode == '') {
-          if (name && words[1].toUpperCase() == name.toUpperCase()) {
-            debug(`name: ${name}`)
-            scenario.name = name
-            mode = 'scenery'
-            context.parameters.minCoordinates = new Coordinate(
-              parseFloat(words[2]),
-              parseFloat(words[3])
-            )
-            context.parameters.maxCoordinates = new Coordinate(
-              parseFloat(words[4]),
-              parseFloat(words[5])
-            )
-            context.parameters.latitudeCenter =
-              (context.parameters.minCoordinates.getLatitude() +
-                context.parameters.maxCoordinates.getLatitude()) /
-              2
-            context.parameters.longitudeCenter =
-              (context.parameters.minCoordinates.getLongitude() +
-                context.parameters.maxCoordinates.getLongitude()) /
-              2
-            scenario.latitudeCenter = context.parameters.latitudeCenter
-            scenario.longitudeCenter = context.parameters.longitudeCenter
-          }
-        } else if (mode == 'scenery') {
-          // End of scenery
-          debug(`End of scenery: ${name}`)
-          return scenario
-          break
-        }
-      }
-      if (mode == 'scenery') {
-        if (words[0] == 'AIRP') {
-          const airport_icao = words[1]
-          debug(`airport: ${airport_icao}`)
-          const airport = new Airport()
-          airport.icao = airport_icao
-          scenario.airports.push(airport)
-          /*
-          icao[icao.length] = airport_icao
-          context = await loadAirport(context, airport_icao)
-          */
-        }
-        if (words[0] == 'RWY' && words.length > 3) {
-          // Runway open/close status
-          var r = new Runway()
-          r.icao = words[1]
-          r.name = words[2]
-          r.status = words[3]
-          scenario.runways.push(r)
-        }
-      }
+/** File work owns only a candidate and never closes over the live simulation. */
+export const makeScenarioGateway = (
+  root = path.join(__dirname, '../../../../data')
+): ScenarioGateway => {
+  const load = async (name: string) => {
+    const scenario = parseScenery(
+      await readFile(path.join(root, 'scenery.txt'), 'utf8'),
+      name
+    )
+    const bounds = {
+      minCoordinates: scenario.minCoordinates!,
+      maxCoordinates: scenario.maxCoordinates!,
     }
-    // context.scenario.runways = runways
+    const read = (file: string) =>
+      readFile(path.join(root, '1712', file), 'utf8')
+    const statuses = scenario.runways
+    if (
+      new Set(statuses.map((r) => `${r.icao}/${r.name}`)).size !==
+      statuses.length
+    )
+      throw new Error('Duplicate scenery runway status')
+    const airportText = await read('Airports.txt')
+    scenario.airports = scenario.airports.map((a) =>
+      parseAirport(airportText, a.icao!)
+    )
+    scenario.runways = scenario.airports.flatMap((a) => a.runways ?? [])
+    for (const status of statuses) {
+      const runway = scenario.runways.find(
+        (r) => r.icao === status.icao && r.name === status.name
+      )
+      if (
+        !runway ||
+        !['ARRIVAL', 'DEPARTURE', 'ARRDEP', 'CLOSED'].includes(
+          status.status ?? ''
+        )
+      )
+        throw new Error(`Invalid runway status ${status.icao}/${status.name}`)
+      runway.status = status.status
+      // Rendering/status policy is preserved; operational use is deferred to pilot/safety work.
+    }
+    scenario.waypoints = parseWaypoints(await read('Waypoints.txt'), bounds)
+    parseNavaids(await read('Navaids.txt'), bounds, scenario.waypoints)
+    scenario.atsRoutes = parseAtsRoutes(
+      await read('ATS.txt'),
+      bounds,
+      scenario.waypoints
+    )
+    for (const airport of scenario.airports) {
+      if (!/^[A-Z0-9]{4}$/.test(airport.icao!))
+        throw new Error('Invalid airport identifier')
+      scenario.atsRoutes.push(
+        ...parseProcedures(
+          await read(`PROC/${airport.icao}.txt`),
+          airport.icao!,
+          airport.runways!,
+          scenario.waypoints
+        )
+      )
+    }
+    validateScenario(scenario)
+    return scenario
   }
-  return scenario // context
-  /*
-        promiseScenery.then(function () {
-            if (icao.length > 0) {
-                // Load Navaids & Waypoints between coordinates
-                loadNavaids().then(function () {
-                    loadWaypoints().then(function () {
-                        loadATS().then(function () {
-                            loadAirlines().then(function () {
-                                // Load a maximum of 3 airports
-                                // CASCADE PROMISES: UGLY BUT WORKS!!
-                                var a = 0;
-                                if (a < icao.length) {
-                                    loadAirport(icao[a]).then(function () {
-                                        if (LATITUDE_CENTER == 0 && LONGITUDE_CENTER == 0) {
-                                            LATITUDE_CENTER = Math.floor(airports[0].latitude * 10) / 10;
-                                            LONGITUDE_CENTER = Math.floor(airports[0].longitude * 10) / 10;
-                                            MIN_LATITUDE = LATITUDE_CENTER - 5;
-                                            MAX_LATITUDE = LATITUDE_CENTER + 5;
-                                            MIN_LONGITUDE = LONGITUDE_CENTER - 5;
-                                            MAX_LONGITUDE = LONGITUDE_CENTER + 5;
-                                        }
-                                        loadProcedures(icao[a]).then(function () {
-                                            a++;
-                                            if (a < icao.length) {
-                                                loadAirport(icao[a]).then(function () {
-                                                    loadProcedures(icao[a]).then(function () {
-                                                        a++;
-                                                        if (a < icao.length) {
-                                                            loadAirport(icao[a]).then(function () {
-                                                                loadProcedures(icao[a]).then(function () {
-                                                                    resolve(true);
-                                                                });
-                                                            });
-                                                        }
-                                                        else {
-                                                            resolve(true);
-                                                        }
-                                                    });
-                                                });
-                                            }
-                                            else {
-                                                resolve(true);
-                                            }
-                                        });
-                                    });
-                                }
-                            });
-                        });
-                    });
-                });
-            }
-        }); 
-        */
+  return {
+    loadScenarioByName: load,
+    loadScenarioByAirportCode: async (icao) => {
+      const scenery = rows(
+        await readFile(path.join(root, 'scenery.txt'), 'utf8')
+      )
+      let name = ''
+      for (const w of scenery) {
+        if (w[0] === 'SCENERY') name = w[1]
+        if (w[0] === 'AIRP' && w[1] === icao) return load(name)
+      }
+      throw new Error(`No scenario for airport ${icao}`)
+    },
+  }
 }

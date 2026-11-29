@@ -1,0 +1,26 @@
+{
+  "heaps": [
+    33544509,
+    33261373,
+    34060105
+  ],
+  "counts": [
+    {
+      "nav": 1874,
+      "planes": 20,
+      "events": 5
+    },
+    {
+      "nav": 1874,
+      "planes": 20,
+      "events": 5
+    },
+    {
+      "nav": 1874,
+      "planes": 20,
+      "events": 5
+    }
+  ],
+  "errors": [],
+  "afterSettling": 34084853
+}

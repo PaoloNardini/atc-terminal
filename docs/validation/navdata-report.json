@@ -1,0 +1,22 @@
+{
+  "node": "v22.22.0",
+  "cpu": "12th Gen Intel(R) Core(TM) i7-1255U",
+  "runs": [
+    {
+      "durationMs": 1510.191538,
+      "eventLoopMaxMs": 527.695871,
+      "airports": 3,
+      "runways": 12,
+      "waypoints": 1937,
+      "routes": 912
+    },
+    {
+      "durationMs": 1229.154953,
+      "eventLoopMaxMs": 538.443775,
+      "airports": 3,
+      "runways": 12,
+      "waypoints": 1937,
+      "routes": 912
+    }
+  ]
+}

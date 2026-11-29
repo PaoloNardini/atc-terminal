@@ -1,46 +1,19 @@
-import * as constants from '../../../src/core/constants'
-import type { Parameters } from '../../../src/core/entities/Parameters'
-import * as geomath from '../../../src/helpers/geomath'
+import { Graphics } from 'pixi.js'
+import { project, ViewParameters } from './view'
 
-export class GridGraphic extends createjs.Container {
-
-    p1_latitude = 0;
-    p1_longitude = 0;
-    p2_latitude = 0;
-    p2_longitude = 0;
-    visible = true;
-
-    // Graphic object
-    gLabel: createjs.Text
-    gLine: createjs.Shape
-
-    constructor() {
-        super()
-        this.gLabel = new createjs.Text("", "normal 10px Courier", constants.RWY_TEXT_COLOR);
-        this.gLabel.x = -20;
-        this.gLabel.y = -10;
-        this.gLabel.lineHeight = 9;
-    
-        this.gLine = new createjs.Shape();
-        this.gLine.x = 0;
-        this.gLine.y = 0;
-    
-        this.gLine.graphics.setStrokeStyle(1).beginStroke(constants.GRID_COLOR).moveTo(0,0).lineTo(1,1).endStroke();
-        super.addChild(this.gLine, this.gLabel)
+export class GridGraphic extends Graphics {
+  constructor(view: ViewParameters) {
+    super()
+    this.eventMode = 'none'
+    for (let i = -25; i <= 25; i++) {
+      const lat = view.latitudeCenter + i * 0.2,
+        lon = view.longitudeCenter + i * 0.2
+      const a = project(lat, view.longitudeCenter - 5, view),
+        b = project(lat, view.longitudeCenter + 5, view)
+      const c = project(view.latitudeCenter - 5, lon, view),
+        d = project(view.latitudeCenter + 5, lon, view)
+      this.moveTo(a.x, a.y).lineTo(b.x, b.y).moveTo(c.x, c.y).lineTo(d.x, d.y)
     }
-
-
-    setPosition(parameters: Parameters) {
-        var gridP1 = geomath.coordsToScreen(this.p1_latitude, this.p1_longitude, parameters)
-        var gridP2 = geomath.coordsToScreen(this.p2_latitude, this.p2_longitude, parameters)
-
-        this.x = gridP1.x;
-        this.y = gridP1.y;
-
-        this.gLine.graphics.clear();
-        this.gLine.graphics.setStrokeStyle(3).beginStroke(constants.GRID_COLOR).moveTo(0,0).lineTo(gridP2.x - gridP1.x, gridP2.y - gridP1.y).endStroke();
-
-        this.gLabel.text = `${this.p1_latitude} - ${this.p1_longitude}`
-        this.gLabel.scaleX = this.gLabel.scaleY = 1.5
-    }
+    this.stroke({ color: 0x5050ff, alpha: 0.2, width: 3 })
+  }
 }

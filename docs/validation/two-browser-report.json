@@ -1,0 +1,66 @@
+{
+  "browser": "Chrome/157.0.8103.78",
+  "commands": [
+    [
+      "!RESET",
+      "success: Simulation reset — RESET"
+    ],
+    [
+      "!LS ROME",
+      "success: Scenario loaded — LOADSCENARIO"
+    ],
+    [
+      "!P+",
+      "success: Aircraft added — ADDPLANE"
+    ],
+    [
+      "!PAUSE",
+      "success: Simulation timing updated — PAUSE"
+    ],
+    [
+      "PLANE0 H180 S240 F120",
+      "success: Instructions applied; maneuver completion is separate — H180; S240; F120"
+    ],
+    [
+      "!RESUME",
+      "success: Simulation timing updated — RESUME"
+    ],
+    [
+      "!LS MISSING",
+      "error: Simulation command failed; no completion acknowledged"
+    ],
+    [
+      "!LS ROME",
+      "success: Scenario loaded — LOADSCENARIO"
+    ],
+    [
+      "!P+",
+      "success: Aircraft added — ADDPLANE"
+    ],
+    [
+      "!RESET",
+      "success: Simulation reset — RESET"
+    ]
+  ],
+  "errors": [],
+  "sharedTargets": [
+    {
+      "id": "308567c9-b64f-469c-8a5a-2f652da11231:8:0",
+      "heading": 180,
+      "speed": 240,
+      "altitude": 12000
+    },
+    {
+      "id": "308567c9-b64f-469c-8a5a-2f652da11231:8:0",
+      "heading": 180,
+      "speed": 240,
+      "altitude": 12000
+    }
+  ],
+  "movement": true,
+  "refreshPreserved": true,
+  "reconnectPreserved": true,
+  "failedLoadPreserved": true,
+  "replacementClearedBoth": true,
+  "resetClearedBoth": true
+}

@@ -5,20 +5,17 @@ This is a radar console simulation for ATC (air traffic control) of a TMA (termi
 
 This is not a game, but a real simulation of what an air traffic controller is required to manage every day, handling arrivals and departures in more than one airport in the same area.
 
-The planes follows the standard RNAV routes as published by the international authorities, and the database coverage is almost worldwide.
+The bundled historical navigation database has broad geographic coverage. Active guidance currently supports the procedure subset listed below; complete RNAV execution remains planned.
    
 The operator is required to interact with planes sending commands and instructions based on the real radio communications and phraseology.
 
 A future audio expansion, will allow to hear the voices of pilots to increase the realism of simulation (a raw test is present in current version)
 
-The simulation works fully in the browser and require only minimal server installation.
+The active TypeScript application runs the authoritative simulation on Node.js and displays the radar in each browser. The root JavaScript application remains available as a legacy implementation.
 
 Due to screen graphic complexity a high resolution screen (at least 1920x1080 and 24") is recommended. A normal graphic card is acceptable. 
 
-The software is written in plain Javascript and use the following libraries:
-- createjs: a powerful canvas base graphic library to handle all the aspects of the screen rendering and future audio playing - www.createjs.com
-- jQuery + jQuery mousewheel: to handle mouse interactions and others minor aspects
-- Geo mathematical functions by Chris Veness - www.movable-type.co.uk
+The active application uses TypeScript, Node.js, Socket.IO and PixiJS. Geographic calculations use Chris Veness's functions (www.movable-type.co.uk). The retained root browser application uses CreateJS and jQuery from its own static assets.
 
 # Project Status
 
@@ -63,15 +60,17 @@ pnpm build:assets
 pnpm test --runInBand
 ```
 
-The temporary CreateJS compatibility asset in `resources/static/` remains until the
-planned PixiJS migration. Socket.IO's browser client is imported through Vite.
+The active radar uses pinned PixiJS 8.23.0 through Vite (WebGL required).
+Socket.IO's browser client is also imported through Vite.
 The bundled stylesheet currently contains no rules; the existing console styles live
 in the HTML entry. Do not use generated `public/` output from the former Webpack build.
 
-Enter `!LS` to load the ROME scenario and `!P+` to add a test aircraft in the bottom
+Enter `!LS` (or `!LS ROME`) to load the ROME scenario and `!P+` to add a test aircraft in the bottom
 command form. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
 simulation. Use `!RESET` explicitly to clear aircraft, scenario, and simulation timing
-for every connected browser. Command results appear beside the console; partial
+for every connected browser. A successful scenario load also clears aircraft and resets time;
+a failed load preserves the running state. `!LS NAME` selects a configured scenery.
+Command results appear beside the console; partial
 results list instructions already applied, so review state before resubmitting. Aircraft commands
 include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
 Use `!PAUSE`, `!RESUME`, `!X2`, and `!X1` to control simulation time. The shared
@@ -84,6 +83,12 @@ previous lateral guidance; speed/altitude changes preserve it. Procedure guidanc
 currently supports IF/TF/DF/CF/CA/VA/VM/HM; unsupported legs or missing required
 geometry return an error without replacing the active route. Full RNAV constraints
 and pilot requests remain planned work.
+
+The radar supports drag panning, wheel zoom anchored under the pointer, and clicking an
+aircraft symbol to pre-fill its callsign. Viewport changes remain local to each browser.
+For the fixed renderer benchmark, open `/benchmark.html` on Vite and run
+`await window.radarBenchmark.run(20)` (or `500`) in the browser console. It has no
+simulation connection and is excluded from production. See [validation notes](docs/validation/phase-5-6.md).
 
 # Legacy browser application
 

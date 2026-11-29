@@ -1,10 +1,13 @@
 import { Airport, Plane } from '.'
+import { Coordinate } from '../valueObjects'
 import { AtsRoute } from './AtsRoute'
 import { Runway } from './Runway'
 import { Waypoint } from './Waypoint'
 
 export class Scenario {
   name: string = ''
+  minCoordinates?: Coordinate
+  maxCoordinates?: Coordinate
   airports: Airport[] = []
   runways: Runway[] = []
   procedures: AtsRoute[] = []

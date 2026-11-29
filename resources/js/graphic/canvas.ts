@@ -1,295 +1,270 @@
-import type { PlaneSnapshot, WaypointSnapshot, RunwaySnapshot, ScenarioSnapshot } from '../../../src/shared/protocol'
-import * as socket from '../socket'
-import * as constants from '../../../src/core/constants'
-import { MouseMsg, SocketMsgType } from '../../../src/core/entities/SocketMsgType'
-import { Parameters } from '../../../src/core/entities/Parameters'
+import { Application, BitmapFont, Container, Rectangle } from 'pixi.js'
+import type {
+  PlaneSnapshot,
+  RunwaySnapshot,
+  ScenarioSnapshot,
+  WaypointSnapshot,
+} from '../../../src/shared/protocol'
+import type { RadarDisplay } from '../display'
+import type { SocketFactoryInterface } from '../socket'
+import { SocketMsgType } from '../../../src/core/entities/SocketMsgType'
+import { ViewParameters, zoomAt } from './view'
 import { RunwayGraphic } from './runway'
 import { WaypointGraphic } from './waypoint'
-import { GridGraphic } from './grid'
 import { PlaneGraphic } from './plane'
-// import { NavaidType } from '../../../src/core/entities'
-// import { Bearing, Coordinate } from '../../../src/core/valueObjects'
-// import * as geomath from '../math/geomath'
-// import * as mouse from '../controls/mouse'
-// import util from 'util'
+import { GridGraphic } from './grid'
 
-export class Canvas {
+let sequence = 0
+export class Canvas implements RadarDisplay {
+  readonly app = new Application()
+  readonly mainContainer = new Container()
+  readonly parameters = new ViewParameters()
+  readonly planes = new Map<string, PlaneGraphic>()
+  readonly navigation = new Container()
+  readonly trails = new Container()
+  readonly symbols = new Container()
+  readonly labels = new Container()
+  private readonly fontFamily = `Radar${sequence++}`
+  private element?: HTMLCanvasElement
+  private observer?: ResizeObserver
+  private socket?: SocketFactoryInterface
+  private frame?: number
+  private disposed = false
+  private ready = false
+  private drag?: {
+    pointerId: number
+    x: number
+    y: number
+    mapX: number
+    mapY: number
+    moved: boolean
+  }
+  private selectedId?: string
+  private suppressSelection = false
 
-    mainStage: createjs.Stage
-    mainContainer: createjs.Container
-    parameters: Parameters
-
-    planesRef: PlaneGraphic[] = []
-    private wheelHandler?: (event: WheelEvent) => void
-
-    constructor() {
-        void constants
-        this.mainStage  = new createjs.Stage("mainCanvas");
-        // const arrStage     = new createjs.Stage("arrStripsCanvas");
-        // const depStage     = new createjs.Stage("depStripsCanvas");
-        // const consoleStage = new createjs.Stage("consoleCanvas");
-
-        // Main container
-        this.mainContainer = new createjs.Container();
-        // mainContainer.id = 'mainContainer';
-
-        this.parameters = new Parameters
-
-        // console.log(this.parameters.maxArrivals)
-
+  async init() {
+    const canvas = document.getElementById('mainCanvas') as HTMLCanvasElement
+    this.element = canvas
+    const host = canvas.parentElement!
+    await this.app.init({
+      canvas,
+      width: 1280,
+      height: 1024,
+      preference: ['webgl'],
+      resolution: window.devicePixelRatio || 1,
+      autoDensity: true,
+      antialias: true,
+      background: 0x000000,
+      autoStart: false,
+      sharedTicker: false,
+    })
+    if (this.disposed) {
+      this.app.destroy(false, { children: true, context: true, style: true })
+      return
     }
-
-    tickFunction = (event: any) => {
-        void event
-        // console.log('tick')
-        if (this.parameters.speedX2) {
-            this.parameters.mainTimer = new Date().getTime() / 500;
-        }
-        else {
-            this.parameters.mainTimer = new Date().getTime() / 1000;
-        }
-        for (const plane of this.planesRef ) {
-            // Update all planes position and refresh on screen
-            plane.moveAndDisplay(this.parameters)
-        }
-
-        this.mainStage.update()
+    BitmapFont.install({
+      name: this.fontFamily,
+      style: { fontFamily: 'Courier', fontSize: 10, fill: 0xffffff },
+      chars: [[' ', '~'], '↑↓'],
+      resolution: Math.max(2, window.devicePixelRatio || 1),
+    })
+    this.ready = true
+    this.navigation.eventMode = 'none'
+    this.trails.eventMode = 'none'
+    this.labels.eventMode = 'none'
+    this.mainContainer.addChild(
+      this.navigation,
+      this.trails,
+      this.symbols,
+      this.labels
+    )
+    this.app.stage.addChild(this.mainContainer)
+    this.app.stage.eventMode = 'static'
+    this.app.stage.hitArea = new Rectangle(0, 0, 1280, 1024)
+    this.app.stage.on('pointerdown', this.pointerDown)
+    this.app.stage.on('globalpointermove', this.pointerMove)
+    this.app.stage.on('pointerup', this.pointerUp)
+    this.app.stage.on('pointerupoutside', this.pointerUp)
+    this.app.stage.on('pointercancel', this.pointerCancel)
+    canvas.addEventListener('wheel', this.wheel, { passive: false })
+    canvas.addEventListener('lostpointercapture', this.pointerCancel)
+    this.observer = new ResizeObserver(() =>
+      this.resize(host.clientWidth, host.clientHeight)
+    )
+    this.observer.observe(host)
+    this.invalidate()
+  }
+  connect(socket: SocketFactoryInterface) {
+    this.socket = socket
+  }
+  private pointerDown = (event: import('pixi.js').FederatedPointerEvent) => {
+    if (event.button !== 0) return
+    this.suppressSelection = false
+    this.drag = {
+      pointerId: event.pointerId,
+      x: event.global.x,
+      y: event.global.y,
+      mapX: this.mainContainer.x,
+      mapY: this.mainContainer.y,
+      moved: false,
     }
-    
-    init = (socketInstance: socket.SocketFactoryInterface) => {
-
-        var hit = new createjs.Shape();
-    	hit.graphics.beginFill("#808080").drawRect(0, 0, 10000, 10000);
-    	this.mainContainer.hitArea = hit;
-        this.mainContainer.addEventListener('click', function( event: any)  {
-            console.log('click', event.stageX, event.stageY, event.delta);
-            socketInstance.sendMessage(SocketMsgType.MSG_MOUSE, {
-                e: MouseMsg.CLICK,
-                x: event.stageX,
-                y: event.stageY,
-                delta: event.delta
-            })
-        })
-
-        this.wheelHandler = (event: WheelEvent) => {
-            console.log('wheel', event.deltaX, event.deltaY);
-            var oldScale: number = this.mainContainer.scaleX;
-            const delta = (event.deltaY > 0) ? -0.1 : 0.1
-            this.mainContainer.scaleX = this.mainContainer.scaleX + delta
-            this.mainContainer.scaleY = this.mainContainer.scaleY + delta
-            this.updateScale(oldScale)
-            console.log('NEW SCALE = ' + oldScale);
-            event.preventDefault();
-            event.stopImmediatePropagation();
-        }
-        window.addEventListener('wheel', this.wheelHandler, { passive: false })
-
-        this.mainContainer.addEventListener('pressmove', ( e: any ) => {
-            // console.log(`pressmove (${e.stageX}, ${e.stageY})`);
-            // Move stage center position following the mouse
-            if (e.stageX < this.parameters.mouseX) {
-                this.mainContainer.regX = this.parameters.currentX - ((e.stageX - this.parameters.mouseX) * (1 / this.parameters.currentScale));
-            } else {
-                this.mainContainer.regX = this.parameters.currentX + ((this.parameters.mouseX - e.stageX) * (1 / this.parameters.currentScale));
-            }
-            if (e.stageY < this.parameters.mouseY) {
-                this.mainContainer.regY = this.parameters.currentY - ((e.stageY - this.parameters.mouseY) * (1 / this.parameters.currentScale));
-            } else {
-                this.mainContainer.regY = this.parameters.currentY + ((this.parameters.mouseY - e.stageY) * (1 / this.parameters.currentScale));
-            }
-            console.log(`pressmove: regX:  ${this.mainContainer.regX} regY: ${this.mainContainer.regY}`)
-            // updatePlanes(masterTimer);
-            this.mainStage.update();
-
-        })
-    
-        this.mainContainer.addEventListener('pressup', ( e: any ) => {
-            console.log(`pressup (${e.stageX}, ${e.stageY})`);
-        })
-    
-        this.mainContainer.addEventListener('mouseup', ( e: any ) => {
-            console.log(`mouseup (${e.stageX}, ${e.stageY})`);
-        })
-    
-        this.mainContainer.addEventListener('mousedown', ( e: any ) => {
-            // Save current position
-            this.parameters.mouseX = e.stageX
-            this.parameters.mouseY = e.stageY
-            this.parameters.currentX = this.mainContainer.regX
-            this.parameters.currentY = this.mainContainer.regY
-            console.log(`mousedown (${e.stageX}, ${e.stageY})`);
-        })
-
-        // mouse.mouseEventInit()
-
-        this.parameters.latitudeCenter = 41.7
-        this.parameters.longitudeCenter = 12.2
-        this.parameters.currentScale = 1
-        this.mainStage.addChild(this.mainContainer);
-
-        // COMMAND!
-        // this.addGrid()
-
-        /*
-        const planeGr = new PlaneGraphic()
-        planeGr.latitude = 41.6
-        planeGr.longitude = 12.1
-        planeGr.setPosition(this.parameters)
-        // planeGr.x = 100
-        // planeGr.y = 100
-        this.mainContainer.addChild(planeGr)
-
-        const wp = new Waypoint()
-        wp.name = 'TEST'
-        wp.label = 'TEST1'
-        wp.latitude = 41.5
-        wp.longitude = 12
-        wp.navaidType = NavaidType.NAVAID_TYPE_VORDME
-        wp.visible = true
-        this.addWaypoint(wp)
-
-        const wp2 = new Waypoint()
-        wp2.name = 'TEST2'
-        wp2.label = 'TEST2'
-        wp2.latitude = 41.7
-        wp2.longitude = 12.2
-        wp2.navaidType = NavaidType.NAVAID_TYPE_VORDME
-        wp2.visible = true
-        this.addWaypoint(wp2)
-
-        const rw = new Runway()
-        rw.active = true
-        rw.coordinate1 = new Coordinate(41.5,12)
-        rw.coordinate2 = new Coordinate(41.7,12.2)
-        rw.strip_length = 12802
-        rw.strip_width = 197
-        rw.heading = new Bearing(45)
-        this.addRunway(rw)
-
-        const rw1 = new Runway()
-        rw1.active = false
-        rw1.coordinate1 = new Coordinate(41.7,12.2)
-        rw1.coordinate2 = new Coordinate(41.5,12)
-        rw1.strip_length = 12802
-        rw1.strip_width = 197
-        rw1.heading = new Bearing(180+45)
-        this.addRunway(rw1)
-        */
-
-
-        createjs.Ticker.addEventListener("tick", this.tickFunction);
-        createjs.Ticker.framerate = 1;
+    this.app.canvas.setPointerCapture(event.pointerId)
+  }
+  private pointerMove = (event: import('pixi.js').FederatedPointerEvent) => {
+    const d = this.drag
+    if (!d || d.pointerId !== event.pointerId) return
+    if (Math.hypot(event.global.x - d.x, event.global.y - d.y) > 3) {
+      d.moved = true
+      this.suppressSelection = true
     }
-
-    dispose = () => {
-        if (this.wheelHandler) window.removeEventListener('wheel', this.wheelHandler)
-        createjs.Ticker.off('tick', this.tickFunction)
-        this.mainContainer.removeAllEventListeners()
-        this.mainContainer.removeAllChildren()
-        this.mainStage.removeAllChildren()
-        this.mainStage.enableDOMEvents(false)
-        this.planesRef = []
+    if (d.moved) {
+      this.mainContainer.position.set(
+        d.mapX + event.global.x - d.x,
+        d.mapY + event.global.y - d.y
+      )
+      this.invalidate()
     }
-
-    updateScale = (oldScale: number) => {
-        // var scale = (1 / this.mainContainer.scaleX);
-        console.log(`updateScale: scale: ${oldScale} currentScale: ${this.parameters.currentScale}`)
-        const factor: number = (oldScale - this.parameters.currentScale) * 400
-        this.mainContainer.regX = this.mainContainer.regX + factor
-        this.mainContainer.regY = this.mainContainer.regY + factor
-        console.log(`regX:  ${this.mainContainer.regX} regY: ${this.mainContainer.regY}`)
-        this.parameters.currentScale = oldScale;
-        // DEBUG
-        // $('#scale').html( Math.round(mainContainer.scaleX * 100) + ' - ' + currentScale); //  + ' / ' + mainContainer.regX + ' - ' + mainContainer.regY);
-
-        // updateWaypoints();
-        // // updateFixes();
-        // // updateNavaids();
-        // updateRoutes();
-        this.mainStage.update();
+  }
+  private pointerUp = (event: import('pixi.js').FederatedPointerEvent) => {
+    const d = this.drag
+    if (!d || d.pointerId !== event.pointerId) return
+    if (this.app.canvas.hasPointerCapture(event.pointerId))
+      this.app.canvas.releasePointerCapture(event.pointerId)
+    this.drag = undefined
+    if (!d.moved && event.target === this.app.stage)
+      void this.socket?.sendMessage(SocketMsgType.MSG_MOUSE, {
+        e: 'click',
+        x: event.global.x,
+        y: event.global.y,
+      })
+  }
+  private pointerCancel = () => {
+    this.drag = undefined
+  }
+  private wheel = (event: WheelEvent) => {
+    event.preventDefault()
+    const rect = this.app.canvas.getBoundingClientRect()
+    const x =
+        ((event.clientX - rect.left) * this.app.screen.width) / rect.width,
+      y = ((event.clientY - rect.top) * this.app.screen.height) / rect.height
+    const next = zoomAt(
+      {
+        x: this.mainContainer.x,
+        y: this.mainContainer.y,
+        scale: this.mainContainer.scale.x,
+      },
+      x,
+      y,
+      event.deltaY > 0 ? 0.9 : 1 / 0.9
+    )
+    this.mainContainer.position.set(next.x, next.y)
+    this.mainContainer.scale.set(next.scale)
+    this.parameters.currentScale = next.scale
+    this.invalidate()
+  }
+  resize(width: number, height: number) {
+    if (!this.ready || this.disposed || width <= 0 || height <= 0) return
+    const dx = (width - this.app.screen.width) / 2,
+      dy = (height - this.app.screen.height) / 2
+    this.mainContainer.x += dx
+    this.mainContainer.y += dy
+    this.app.renderer.resize(width, height, window.devicePixelRatio || 1)
+    this.app.stage.hitArea = new Rectangle(0, 0, width, height)
+    this.invalidate()
+  }
+  invalidate = () => {
+    if (!this.ready || this.disposed || this.frame !== undefined) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = undefined
+      if (!this.disposed) this.app.render()
+    })
+  }
+  addRunway = (runway: RunwaySnapshot) => {
+    this.navigation.addChild(new RunwayGraphic(runway, this.parameters))
+    this.invalidate()
+  }
+  addWaypoint = (waypoint: WaypointSnapshot) => {
+    this.navigation.addChild(
+      new WaypointGraphic(waypoint, this.parameters, this.fontFamily)
+    )
+    this.invalidate()
+  }
+  addGrid = () => {
+    this.navigation.addChild(new GridGraphic(this.parameters))
+    this.invalidate()
+  }
+  replaceState = (
+    scenario: ScenarioSnapshot | null,
+    planes: PlaneSnapshot[]
+  ) => {
+    if (!this.ready || this.disposed) return
+    this.selectedId = undefined
+    for (const graphic of this.planes.values()) graphic.destroy()
+    this.planes.clear()
+    for (const child of this.navigation.removeChildren())
+      child.destroy({ children: true, context: true, style: true })
+    // Full replacements can arrive in quick succession. Compact Pixi's released-resource
+    // hashes now rather than retaining tombstones until its periodic GC pass.
+    this.app.renderer.gc.run()
+    if (scenario) {
+      this.parameters.latitudeCenter = scenario.latitudeCenter
+      this.parameters.longitudeCenter = scenario.longitudeCenter
+      for (const runway of scenario.runways) this.addRunway(runway)
+      for (const waypoint of Object.values(scenario.waypoints))
+        this.addWaypoint(waypoint)
     }
-
-    addRunway = (runway: RunwaySnapshot) => {
-        const runwayGr = new RunwayGraphic()
-        runwayGr.latitude = runway.coordinate1?.latitude || 0
-        runwayGr.longitude = runway.coordinate1?.longitude || 0
-        runwayGr.latitude_end = runway.coordinate2?.latitude || 0
-        runwayGr.longitude_end = runway.coordinate2?.longitude || 0
-        runwayGr.strip_length = runway.strip_length || 0
-        runwayGr.strip_width = runway.strip_width || 0
-        runwayGr.heading = runway.heading?.degrees || 0
-        // console.log(`runway heading = ${runwayGr.heading}`)
-        this.mainContainer.addChild(runwayGr)
-        // runwayGr.plotRunway(this.parameters)
-        runwayGr.display(this.parameters)
+    for (const plane of planes) this.upsertPlane(plane)
+    this.invalidate()
+  }
+  upsertPlane = (plane: PlaneSnapshot) => {
+    if (!this.ready || this.disposed) return
+    const existing = this.planes.get(plane.id)
+    if (existing) existing.update(plane, this.parameters)
+    else {
+      const graphic = new PlaneGraphic(
+        plane,
+        this.parameters,
+        this.fontFamily,
+        this.select
+      )
+      this.planes.set(plane.id, graphic)
+      this.trails.addChild(graphic.trail)
+      this.symbols.addChild(graphic.symbol)
+      this.labels.addChild(graphic.annotation)
     }
-
-    addWaypoint = (waypoint: WaypointSnapshot) => {
-        const wp = new WaypointGraphic(waypoint)
-        this.mainContainer.addChild(wp)
-        // console.log(`add waypoint at ${wp.latitude} / ${wp.longitude}`)
-        wp.display(this.parameters)
+    this.invalidate()
+  }
+  private select = (plane: PlaneSnapshot) => {
+    if (this.suppressSelection) return
+    this.selectedId = plane.id
+    for (const [id, graphic] of this.planes)
+      graphic.setSelected(id === this.selectedId)
+    const input = document.getElementById('input') as HTMLInputElement | null
+    if (input) {
+      input.value = `${plane.callsign} `
+      input.focus()
     }
-
-    addGrid = () => {
-        const step = 0.2
-        for(var lat=this.parameters.latitudeCenter -5; lat < this.parameters.latitudeCenter +5; lat += step) {
-            for(var lon= this.parameters.longitudeCenter -5; lon < this.parameters.longitudeCenter +5; lon += step) {
-                lat = Math.round(lat * 10)/10;
-                lon = Math.round(lon * 10)/10;
-                const grid = new GridGraphic();
-                grid.p1_latitude = lat;
-                grid.p1_longitude = lon;
-                grid.p2_latitude = lat+step;
-                grid.p2_longitude = lon;
-                grid.setPosition(this.parameters);
-                this.mainContainer.addChild(grid);
-    
-                const gridv = new GridGraphic();
-                gridv.p1_latitude = lat;
-                gridv.p1_longitude = lon;
-                gridv.p2_latitude = lat;
-                gridv.p2_longitude = lon+step;
-                gridv.setPosition(this.parameters)
-                this.mainContainer.addChild(gridv);
-            }
-        }
-    }
-
-    replaceState = (scenario: ScenarioSnapshot | null, planes: PlaneSnapshot[]) => {
-        for (const child of this.mainContainer.children) child.removeAllEventListeners()
-        this.mainContainer.removeAllChildren()
-        this.planesRef = []
-        if (scenario) {
-            this.parameters.latitudeCenter = scenario.latitudeCenter
-            this.parameters.longitudeCenter = scenario.longitudeCenter
-            for (const runway of scenario.runways) this.addRunway(runway)
-            for (const waypoint of Object.values(scenario.waypoints)) this.addWaypoint(waypoint)
-        }
-        for (const plane of planes) this.addPlane(plane)
-        this.mainStage.update()
-    }
-
-    upsertPlane = (plane: PlaneSnapshot) => {
-        const graphic = this.planesRef.find(ref => ref.plane.id === plane.id)
-        if (graphic) graphic.plane = plane
-        else this.addPlane(plane)
-        this.mainStage.update()
-    }
-
-    addPlane = (plane: PlaneSnapshot) => {
-        const planeGr = new PlaneGraphic(plane)
-        // planeGr.latitude = plane.coordinate?.latitude || 0
-        // planeGr.longitude = plane.coordinate?.longitude || 0
-        planeGr.setPosition(this.parameters)
-        console.log(`Added plane at ${plane.latitude} - ${plane.longitude} - ${planeGr.x}/${planeGr.y}`)
-        this.mainContainer.addChild(planeGr)
-        this.planesRef.push(planeGr)
-    }
-
-    findPlaneGraphicByCallsign = (callsign: string): PlaneGraphic | undefined => {
-        return this.planesRef.find(planeRef => {
-            return (planeRef.plane?.callsign == callsign)
-        })
-    }
+    this.invalidate()
+  }
+  dispose = () => {
+    if (this.disposed) return
+    this.disposed = true
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame)
+    this.observer?.disconnect()
+    // A destroyed WebGL context cannot be reused on the same canvas. Leave a clean
+    // element for remount/HMR, including when disposal races asynchronous init.
+    if (this.element?.isConnected)
+      this.element.replaceWith(this.element.cloneNode(false))
+    if (!this.ready) return // init releases its application if disposal races asynchronous setup
+    this.app.canvas.removeEventListener('wheel', this.wheel)
+    this.app.canvas.removeEventListener(
+      'lostpointercapture',
+      this.pointerCancel
+    )
+    for (const graphic of this.planes.values()) graphic.destroy()
+    this.planes.clear()
+    this.app.stage.removeAllListeners()
+    this.app.destroy(false, { children: true, context: true, style: true })
+    BitmapFont.uninstall(this.fontFamily)
+  }
 }

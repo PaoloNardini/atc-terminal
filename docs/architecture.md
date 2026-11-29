@@ -15,7 +15,7 @@ This document describes the TypeScript implementation unless explicitly stated o
 
 ```mermaid
 flowchart LR
-    Browser[Browser: CreateJS radar and command form]
+    Browser[Browser: PixiJS radar and command form]
     HTTP[Express HTTP server]
     Socket[Socket.IO transport adapter]
     UC[Core use cases]
@@ -54,11 +54,11 @@ There is one simulation context per server process. All connected browsers inter
 | `src/infrastructure/navdata/plainTextGateway/` | Active file-backed navigation-data adapters |
 | `src/infrastructure/navdata/sqlLiteGateway/` | Placeholder scenario adapter, unused by startup |
 | `resources/index.html` | Active Vite HTML entry |
-| `resources/static/` | Temporary CreateJS compatibility asset |
+| `resources/benchmark.html` | Development-only fixed-scene renderer benchmark |
 | `resources/js/` | Browser bootstrap, socket consumers, scenario/plane display adapters, and canvas graphics |
 | `resources/scss/` | Stylesheet source; see the asset-build caveat below |
 | `data/` | Scenery definitions, navigation cycle `1712`, airline data, and legacy audio assets |
-| `dist-client/` | Vite-generated HTML, hashed browser assets, and compatibility library |
+| `dist-client/` | Vite-generated HTML and hashed browser assets |
 | `public/` | Ignored output left by older Webpack builds; no longer served |
 | `dist/` | Compiled server output |
 | Root JavaScript and `assets/` | Legacy browser implementation and its libraries |
@@ -69,19 +69,19 @@ There is one simulation context per server process. All connected browsers inter
 
 1. Creates a `Simulation` owning its mutable `Context`, virtual clock, and random source.
 2. Creates the Express HTTP server and attaches Socket.IO.
-3. Creates scenario, navaid, ATS-route, procedure, and airport adapters, each closing over the context.
-4. Injects those adapters and the transport into `initializeUseCases()`.
+3. Creates a file-backed scenario gateway with no live-context reference; its pure parsers assemble navigation data.
+4. Injects the scenario gateway, transport, simulation, coordinator, and post-install scheduler hook into `initializeUseCases()`.
 5. Starts listening on the configured port; the placeholder screen factory is no longer invoked.
 6. Registers handlers for `TALK`, `GEN`, and `MOUSE` socket events.
 7. Starts an infrastructure scheduler pulse every 2,000 milliseconds. A coordinator serializes it with command work and snapshots.
 
-The core follows a ports-and-adapters structure: use cases consume interfaces from `core/gateways`, while startup chooses concrete infrastructure implementations. The boundary is pragmatic rather than strict: entities depend on XState, and navigation adapters mutate shared state directly.
+The core follows a ports-and-adapters structure: use cases consume interfaces from `core/gateways`, while startup chooses concrete infrastructure implementations. The boundary is pragmatic rather than strict: entities depend on XState; navigation adapters return an isolated, validated scenario.
 
 ## State and domain model
 
 [`Context`](../src/core/entities/Context.ts) owns `Scenario`, `Parameters`, and the active `Plane[]`. Its lookup helpers find planes by callsign prefix, waypoints by dictionary key, runways by airport/name, and routes by name.
 
-`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser creates its own `Parameters` instance; it is not the same object as server parameters. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable ID independent of its callsign (generational IDs for simulation traffic and UUIDs for standalone instances).
+`Scenario` groups airports, runways, waypoints, routes, procedures, initial planes, and map-center coordinates. `Parameters` holds simulation timing and display/navigation settings. The browser owns a separate `ViewParameters` with projection and zoom state, importing no server parameter/entity implementation. Context also holds a stable simulation ID, reset generation, and monotonic revision; each plane has a stable ID independent of its callsign (generational IDs for simulation traffic and UUIDs for standalone instances).
 
 `AtsRoute` represents ATS routes and airport procedures, including SID, STAR, approach transition, and final routes. Its ordered `Step` legs carry identifiers, coordinates, headings, distances, turn information, and speed/altitude constraints. Procedures loaded by the active adapter are appended to `scenario.atsRoutes`, so that collection also supports procedure lookup.
 
@@ -118,7 +118,7 @@ The actor context is the sole owner of current/target altitude, heading, speed, 
 
 [`SimulationClock`](../src/core/SimulationClock.ts) is a virtual millisecond clock shared by simulation-owned XState actors and legacy status callbacks. Timer ordering is deadline then insertion order, and chained timers start at their simulated callback time. Standalone `new Plane()` retains a host-clock default for legacy callers; the active runtime creates planes through `Simulation` with its virtual clock.
 
-`TimerTick` is an application adapter: it calls the simulation and publishes plain aircraft updates plus a compact `TIME` event. It no longer reads wall time or performs motion itself. `Dispatch` remains outside the simulation object and translates application changes into transport payloads. The existing context-based navigation adapters still mutate scenario state inside the coordinator; their pure loading/installation boundary remains Phase 5 work.
+`TimerTick` is an application adapter: it calls the simulation and publishes plain aircraft updates plus a compact `TIME` event. It no longer reads wall time or performs motion itself. `Dispatch` remains outside the simulation object and translates application changes into transport payloads. Scenario reads/parsing happen outside the coordinator. A separate load-request queue preserves request order and joins the mutation coordinator only for validated installation and publication.
 
 The infrastructure [`Scheduler`](../src/infrastructure/timing/Scheduler.ts) samples `performance.now()` or an injected monotonic source. It coalesces pending pulses, calculates elapsed time when queued work executes, and discards old-generation pulses after reset. Before applying a command, it settles elapsed time under the previous settings; reset/rate/pause operations then rebase sampling. [`Coordinator`](../src/application/Coordinator.ts) keeps later work usable after a rejected operation.
 
@@ -136,12 +136,12 @@ Timing policy:
 
 The browser bootstrap in [`resources/js/main.ts`](../resources/js/main.ts) creates a canvas and socket wrapper and binds the bottom command form. The socket wrapper subscribes on every connection and applies complete initial/reconnect snapshots without resetting the simulation.
 
-The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../src/shared/protocol.ts), using the existing io-ts dependency. [`snapshots.ts`](../src/core/snapshots.ts) explicitly projects domain state into serializable aircraft, scenario, runway, waypoint, and route data. Actors, methods, configuration, and navigation implementation internals are excluded. Plane snapshots add plain phase/ground and guidance mode/index/completion/issue metadata; legacy numeric wire names remain unchanged. Optional non-finite legacy procedure numbers are omitted instead of becoming JSON nulls.
+The runtime schemas and plain-data types live in [`src/shared/protocol.ts`](../src/shared/protocol.ts), using the existing io-ts dependency. [`snapshots.ts`](../src/core/snapshots.ts) explicitly projects domain state into serializable aircraft, scenario, runway, waypoint, and route data. Actors, methods, configuration, and navigation implementation internals are excluded. Plane snapshots add plain phase/ground and guidance mode/index/completion/issue metadata; legacy numeric wire names remain unchanged. The navdata parsers reject malformed numeric fields before installation; optional absent numbers remain omitted on the wire.
 
 | Event | Input or output behavior |
 | --- | --- |
 | `GEN` input | Typed `SYNC` with client/panel identity and `scenario`/`planes` subscriptions, or explicit `RESET` with a request ID. Legacy `INIT`/`SYNC` strings synchronize; `RESET` resets. |
-| `GEN` output | Full `SNAPSHOT` with simulation ID, generation, revision, selected subscriptions, scenario, and aircraft. Reset broadcasts a replacement snapshot respecting each connection's subscriptions. |
+| `GEN` output | Full `SNAPSHOT` with simulation ID, generation, revision, selected subscriptions, scenario, and aircraft. Reset and successful scenario installation broadcast a replacement snapshot respecting each connection's subscriptions. |
 | `TALK` input | `{ requestId, text }` or a legacy command string, bounded to 512 characters |
 | `MOUSE` input | Validated finite canvas click coordinates; no simulation mouse action is implemented |
 | `SCENARIO` output | Typed scenario replacement and state header |
@@ -160,32 +160,37 @@ Simulation commands use the configured prefix, default `!`:
 
 Pure [`parseRadio`](../src/core/commands.ts) converts text into validated domain actions before application, while the application layer resolves aircraft and returns partial results. Aircraft action aliases remain heading (`H`, `HDG`, `L`, `LEFT`, `R`, `RIGHT`), speed (`S`, `SPD`), flight level (`F`, `FL`), direct-to (`TO`), procedure (`PROC`), radial interception (`RAD`), and holding (`HOLD`). Basic syntax bounds are heading/radial 0–360, speed 0–999 knots, and flight level 0–999 (converted to feet). These bounds do not implement aircraft-performance or traffic safety policy; those checks belong to later plan phases. The README's larger legacy command list is not the active parser contract.
 
-Socket.IO rooms group `scenario` and `planes` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application coordinator serializes command work, ticks, and snapshot reads, preventing snapshots during a partially assembled load and allowing later requests to continue after failure.
+Socket.IO rooms group `scenario` and `planes` subscriptions for the one shared simulation; client/panel IDs are metadata, not authentication. New connections receive a complete snapshot. The application coordinator serializes command work, ticks, and snapshot reads, allowing ticks and reads against the old scenario while an isolated candidate is assembled, then installing it as one ordered change. Failed load requests do not block later requests.
 
 The browser-owned [`DisplayState`](../src/shared/display-state.ts) accepts validated messages, indexes planes by ID, rejects stale incremental updates, and replaces full snapshots. Canvas replacement clears old graphics before recreating the current scene, preserving local viewport transforms and preventing duplicate planes/runways/waypoints on repeated synchronization.
 
 ## Navigation-data loading
 
-[`LoadScenario`](../src/core/usecases/LoadScenario.ts) orchestrates:
+[`makeScenarioGateway`](../src/infrastructure/navdata/plainTextGateway/Scenario.ts) uses asynchronous `fs/promises` reads and pure text parsers, without a simulation context:
 
-1. Read the `ROME` entry from `data/scenery.txt` and establish geographic bounds and map center.
-2. Load airport/runway details from `data/1712/Airports.txt`.
-3. Load bounded waypoints from `Waypoints.txt` and navaids from `Navaids.txt`.
-4. Load ATS routes from `ATS.txt`.
-5. Load each airport's procedures from `data/1712/PROC/<ICAO>.txt`.
-6. Broadcast the assembled scenario.
+1. Parse the selected `scenery.txt` entry, geographic bounds and map center.
+2. Parse airports and reciprocal runway geometry from `1712/Airports.txt`, reconciling scenery runway-status references.
+3. Parse bounded waypoints and navaids, then intersecting ATS segments, including their terminal endpoint.
+4. Parse each airport's required procedure file, retaining original leg types, turn direction, feet/knots/degrees/NM and constraint fields.
+5. Validate identifiers, bounds/airport membership, route/runway/fix/navaid references, numeric fields and supported constraint encodings.
 
-A failed load restores the prior scenario and geographic parameters; pure adapter loading and full validation remain future work. These adapters return promises but read files synchronously with `fs.readFileSync()`. Loading therefore blocks the Node.js event loop while files are read and parsed. Several adapters mutate `context.scenario` or parameters as well as returning values, making load order significant. Paths are resolved relative to adapter modules and expect the repository's `data/` tree alongside the source/build layout.
+Generic terminal identifiers can occur at different coordinates. Both are retained with coordinate-qualified dictionary keys and their original display label; a bare ambiguous direct-to/radial/hold identifier is rejected. Survey differences within 0.05 degrees retain the existing fix. ATS segments use start/end identifiers as their secondary route identity. Procedures appear once; named transitions remain distinct. Unsupported guidance leg types remain identifiable and retain raw source fields; parsing them does not make them executable. Range constraint endpoints retain their source ordering.
 
-The active path has no external database dependency. The SQLite-named adapter is a stub returning the existing scenario, and startup never selects it. Airline and standalone procedure/ATS-loading use cases are placeholders; actual procedure and ATS loading happens through adapters inside `LoadScenario`.
+[`LoadScenario`](../src/core/usecases/LoadScenario.ts) serializes load requests in arrival order, including failure recovery. Its disk work runs outside the mutation coordinator, so the old state remains available until validation succeeds. Installation calls `Simulation.installScenario()`: validate again, stop old actors, clear aircraft, reset virtual timing/rate/pause, increment generation, install the candidate and geographic parameters, rebase wall-time sampling, then publish a full `GEN` snapshot to all subscribed views. A failed candidate changes no live state. An already accepted load is drained during shutdown; reset does not cancel a pending load. `!LS` defaults to ROME; `!LS NAME` / `!LOADSCENARIO NAME` select a configured scenery. Missing/invalid scenery fails safely (the bundled historical LONDON entry has reversed latitude bounds).
+
+The active path has no database dependency. The unused SQLite adapter remains a stub. Standalone airline/procedure/ATS use-case placeholders and their unused gateway contracts were removed after verifying no callers; complete assembly is the scenario gateway's responsibility. Files are still expected beside the compiled output in the repository `data/` tree. Parsing is synchronous CPU work after asynchronous reads; measured duration and event-loop impact are recorded in [validation notes](validation/phase-5-6.md). No cache or worker was introduced.
 
 ## Browser rendering
 
-[`Canvas`](../resources/js/graphic/canvas.ts) owns a CreateJS stage, a map container, local display parameters, and aircraft graphic references. Scenario messages set the map center and create runway and waypoint graphics. Plane additions create `PlaneGraphic` objects; updates replace their plain display data by stable aircraft ID.
+[`Canvas`](../resources/js/graphic/canvas.ts) initializes a private PixiJS 8.23.0 `Application` asynchronously, with WebGL, device-pixel-ratio resolution, automatic canvas density, a resize observer and explicit disposal. The socket consumer targets a small browser [`RadarDisplay`](../resources/js/display.ts) interface; validated `DisplayState` changes are separate from graphics. Only protocol snapshots and browser-owned projection parameters enter rendering. No server aircraft actor/entity is reconstructed or mutated.
 
-The CreateJS ticker runs at one frame per second and redraws plane symbols, labels, and tails. The browser's `PlaneGraphic` does not run the server's `planeMove()` calculation; it projects received positions using the shared geographic helpers. Panning and wheel zoom modify the local map container. Clicks are also forwarded over Socket.IO.
+The map has ordered navigation, trails, symbols and label layers. Runways retain reciprocal half-strip geometry and dashed 10 NM extensions. Waypoints retain navaid/triangle styling; stable label offsets replace random jitter. Aircraft retain their square symbol, heading-based one-minute projected line, connector, callsign/model/flight-level/speed/heading labels and baseline box/text scale. Symbols and labels zoom with the map; they do not keep a constant screen size. Labels use one per-application Courier bitmap atlas. The projected line is the existing speed/heading display, not a newly introduced history trail.
 
-The HTML shell contains additional strip and console canvases, but the active canvas initialization leaves their stages commented out. The bottom form is wired for commands; the separate `talk` input is not wired by `main.ts`. The unused server-side `createNewScreen()` remains a status stub. The active HTML entry is `resources/index.html`.
+Pointer events support captured drag panning and aircraft selection; selecting a symbol highlights it locally and pre-fills the callsign. Wheel zoom is bounded to 0.2–5 and anchors the geographic point under the cursor. Resize preserves map centering using viewport deltas and updates the backing resolution. Static navigation and labels skip hit testing. A drag does not select an aircraft. Background clicks retain the existing canvas-coordinate socket message (no server mouse action is implemented).
+
+Snapshot updates modify existing aircraft graphics by stable ID. Full replacements destroy prior objects and their owned GraphicsContexts, then rebuild the scene while preserving pan/zoom. Disposal removes DOM/Pixi/resize listeners, cancels pending animation frames, destroys the private renderer/ticker/scene, and uninstalls its bitmap font. It leaves a clean canvas element so a later mount does not reuse a destroyed WebGL context. Rendering is scheduled on a browser animation frame when state or view changes; the private ticker is stopped. Network/simulation cadence is unchanged, with no interpolation or client flight integration.
+
+The HTML still contains dormant strip/console canvases; the bottom form alone is wired for commands. Panel/workspace behavior remains Phase 7. `resources/benchmark.html` is a Vite development-only isolated entry using a frozen ROME scene and deterministic 20/500-aircraft layouts, excluded from the production HTML build. [Validation notes](validation/phase-5-6.md) record visual/interaction/resource checks and measured limits. CreateJS is absent from the active HTML, bundle, static directory, types and dependency graph; root legacy assets and references remain intact.
 
 ## HTTP and configuration
 
@@ -219,7 +224,7 @@ The repository uses pnpm 10.11.0 with a single `pnpm-lock.yaml`, imported from t
 | `pnpm build` | Cleans both outputs, checks browser types, builds both outputs in parallel, then tests |
 | `pnpm start` | Runs `dist/start.js` with configuration from environment/dotenv |
 
-The server uses its existing CommonJS compiler configuration. `tsconfig-browser.json` uses ES modules and bundler resolution; Vite transpilation and TypeScript checking are separate steps. Socket.IO's browser client is imported as a declared dependency. Narrowed browser imports avoid pulling live aircraft actors and Node.js debug polyfills into the rendering bundle. CreateJS remains a classic script from `resources/static/` until the planned PixiJS phase. Its ticker, DOM listeners, and socket connection have explicit disposal hooks for reload/unmount.
+The server uses its existing CommonJS compiler configuration. `tsconfig-browser.json` uses ES modules and bundler resolution; Vite transpilation and TypeScript checking are separate steps. Socket.IO's browser client is imported as a declared dependency. Narrowed browser imports avoid pulling live aircraft actors and Node.js debug polyfills into the rendering bundle. PixiJS is imported through Vite, with asynchronous WebGL setup, frame invalidation and explicit renderer/listener/font/socket disposal.
 
 The stylesheet is imported by the frontend entry, although its current source contains no rules; visible console CSS remains inline in the HTML. Backend watching is limited to server sources, so frontend edits do not restart the simulation process. Vite HMR uses its own WebSocket independently of application Socket.IO.
 
