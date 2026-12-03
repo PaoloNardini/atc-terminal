@@ -103,6 +103,7 @@ export const createApplication = (
           runway: plane.runway?.name,
           altitude: plane.fl,
           approach: plane.navigation.approach?.procedure,
+          turnQuestion: plane.pilotRadio.turnQuestion,
           station: stationName(context),
           greeting: timeGreeting(simulation.utcNow),
         }

@@ -21,6 +21,8 @@ export interface ApproachState {
   verticalMode: 'glideslope' | 'advisory'
   reason?: string
   verticalOverride?: boolean
+  descending?: boolean
+  holdUntilSlope?: boolean
   threshold: { latitude: number; longitude: number; altitude: number }
   finalStart: { latitude: number; longitude: number; altitude: number }
   glideAngle: number
@@ -141,7 +143,8 @@ export const approachAvailability = (scenario: Scenario) =>
 export const clearApproach = (
   plane: Plane,
   scenario: Scenario,
-  request: { runway: string; procedure?: string; transition?: string }
+  request: { runway: string; procedure?: string; transition?: string },
+  confirmed = false
 ) => {
   if (plane.motion.GROUND || plane.fl <= 0 || plane.speed <= 0)
     throw Error('Approach requires an airborne aircraft')
@@ -198,24 +201,27 @@ export const clearApproach = (
     legs: [...prefix, ...final.legs.slice(0, geometry.map + 1)],
   })
   const steps = prepareProcedure(route, scenario.waypoints)
-  const entry = point(steps[0]),
-    entryAltitude = steps[0].altitude_1
-  if (
-    entryAltitude !== undefined &&
-    entryAltitude < plane.fl &&
-    ((plane.getLatLon().distanceTo(entry) / Math.max(plane.speed, 1) / 1852) *
-      3600 *
-      2000) /
-      60 +
-      150 <
-      plane.fl - entryAltitude
+  const entry = point(steps[0])
+  const turn = headingDifference(
+    plane.heading,
+    plane.getLatLon().bearingTo(entry)
   )
-    throw Error(
-      'Too high to reach the approach entry altitude; issue vectors/descent first'
-    )
+  if (
+    !confirmed &&
+    plane.getLatLon().distanceTo(entry) > 92.6 &&
+    Math.abs(turn) > 90
+  ) {
+    plane.pilotRadio.pendingApproach = { ...request }
+    plane.pilotRadio.turnQuestion = `Confirm turning ${turn < 0 ? 'left' : 'right'} inbound to ${steps[0].identifier}`
+    return
+  }
+  plane.pilotRadio.pendingApproach = undefined
+  plane.pilotRadio.turnQuestion = undefined
+  plane.setTargetAltitudeFeet(plane.fl)
   assignProcedure(plane, route, scenario.waypoints)
   plane.runway = runway
   plane.navigation.approach = {
+    holdUntilSlope: plane.fl < (steps[0].altitude_1 ?? plane.fl),
     airport,
     runway: request.runway,
     procedure: final.name,
@@ -365,20 +371,51 @@ export const approachAltitude = (
   seconds: number
 ) => {
   const app = plane.navigation.approach
-  if (
-    !app ||
-    app.phase === 'missed' ||
-    app.verticalOverride ||
-    !app.verticalCaptured ||
-    !app.lateralCaptured
-  )
-    return motion.FL
-  const target = altitudeOnPath(plane, motion.latitude, motion.longitude)
-  const delta = Math.max(
-    (-2000 * seconds) / 60,
-    Math.min((2000 * seconds) / 60, target - plane.fl)
-  )
-  const altitude = Math.max(app.threshold.altitude, plane.fl + delta)
+  if (!app || app.phase === 'missed' || app.verticalOverride) return motion.FL
+  let target = plane.fl
+  if (app.verticalCaptured && app.lateralCaptured) {
+    target = Math.min(
+      plane.fl,
+      altitudeOnPath(plane, motion.latitude, motion.longitude)
+    )
+  } else {
+    const step = plane.navigation.steps[Math.max(0, plane.navigation.index)]
+    if (
+      !app.holdUntilSlope &&
+      plane.navigation.index <= app.fafIndex &&
+      step?.coordinate &&
+      step.altitude_1 !== undefined
+    ) {
+      const secondsToFix =
+        (plane.getLatLon().distanceTo(point(step)) /
+          1852 /
+          Math.max(plane.speed, 1)) *
+        3600
+      target =
+        plane.fl -
+        Math.max(0, plane.fl - step.altitude_1) *
+          Math.min(
+            1,
+            seconds /
+              Math.max(
+                seconds,
+                secondsToFix,
+                plane.navigation.index === 0 && secondsToFix < seconds ? 60 : 0
+              )
+          )
+    }
+  }
+  const delta = target - plane.fl
+  const altitude = Math.max(app.threshold.altitude, target)
+  if (delta < -0.001 && !app.descending)
+    plane.pilotRadio.descentReports.push(
+      `Leaving flight level ${Math.round(plane.fl / 100)}, descending on the published approach`
+    )
+  app.descending = delta < -0.001
+  if (delta === 0) {
+    plane.actor.send({ type: 'Level' })
+    return altitude
+  }
   plane.actor.send({
     type: delta > 0 ? 'Climb' : 'Descent',
     ROC: seconds ? (delta * 60) / seconds : 0,

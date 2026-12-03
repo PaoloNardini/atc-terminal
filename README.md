@@ -37,7 +37,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-Open http://127.0.0.1:5173. Vite serves the browser client and proxies Socket.IO
+Open http://127.0.0.1:5174. Vite serves the browser client and proxies Socket.IO
 and `/healthcheck` to Express. Browser changes do not restart the backend.
 `pnpm dev:server` and `pnpm dev:client` can also run in separate terminals.
 The browser always connects through its own origin; use the Vite URL during development.

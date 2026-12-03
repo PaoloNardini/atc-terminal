@@ -150,6 +150,16 @@ export class Simulation {
         'Aircraft is at the holding point; issue TAKEOFF before flight instructions'
       )
     switch (action.type) {
+      case 'confirm': {
+        const pending = plane.pilotRadio.pendingApproach
+        if (!pending) throw Error('No approach turn awaiting confirmation')
+        clearApproach(plane, this.context.scenario, pending, true)
+        break
+      }
+      case 'correction':
+        plane.pilotRadio.pendingApproach = undefined
+        plane.pilotRadio.turnQuestion = undefined
+        break
       case 'release':
         plane.control = 'local'
         break

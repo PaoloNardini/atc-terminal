@@ -1,4 +1,6 @@
 export type AircraftAction =
+  | { type: 'confirm' }
+  | { type: 'correction' }
   | { type: 'takeoff' }
   | { type: 'release' }
   | { type: 'handoff'; station: 'TWR' | 'ATC' }
@@ -56,7 +58,9 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
         remaining.match(
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
-        remaining.match(/^(TAKEOFF|REL|ID|CAI|GA)()(?=\s|$)/) ||
+        remaining.match(
+          /^(CONFIRM|CORRECTION|TAKEOFF|REL|ID|CAI|GA)()(?=\s|$)/
+        ) ||
         remaining.match(
           /^(C)\s+(\d{2}[LCR]?)(?:\s+APP\s+([A-Z][A-Z0-9-]{0,15}))?(?:\s+VIA\s+([A-Z0-9]{1,10}))?(?!\s+(?:APP|VIA)(?:\s|$))(?=\s|$)/
         ) ||
@@ -76,6 +80,14 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
       const [text, alias, a, b, c] = match
       let action: AircraftAction
       switch (alias) {
+        case 'CONFIRM':
+          action = { type: 'confirm' }
+          break
+        case 'CORRECTION':
+          if (!remaining.slice(text.length).trim())
+            throw Error('CORRECTION requires a replacement instruction')
+          action = { type: 'correction' }
+          break
         case 'REL':
           action = { type: 'release' }
           break
@@ -155,7 +167,9 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
       return {
         type: 'aircraft',
         callsign,
-        actions,
+        actions: actions.some((item) => item.action.type === 'correction')
+          ? []
+          : actions,
         error: error instanceof Error ? error.message : 'Invalid instruction',
       }
     }

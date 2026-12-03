@@ -191,15 +191,7 @@ export const planeAdvance2NextStep = (plane: Plane) => {
     nav.turnDirection = step.turn_direction
     const missed = nav.approach.phase === 'missed'
     const bridge = missed && nav.index < nav.approach.missedStartIndex
-    if (
-      !bridge &&
-      !nav.approach.verticalOverride &&
-      !(
-        nav.approach.kind === 'ILS' &&
-        !missed &&
-        nav.index >= nav.approach.fafIndex
-      )
-    ) {
+    if (!bridge && missed && !nav.approach.verticalOverride) {
       const a = step.altitude_1,
         b = step.altitude_2
       if (a !== undefined && step.altitude_constraint) {
@@ -429,6 +421,7 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
       nav.approach &&
       nav.approach.phase !== 'missed' &&
       !nav.approach.verticalOverride &&
+      plane.fl > (step?.altitude_1 ?? Infinity) + 500 &&
       step?.altitude_constraint &&
       step.altitude_1 !== undefined
     ) {

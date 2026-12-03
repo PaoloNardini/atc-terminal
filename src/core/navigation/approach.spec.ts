@@ -296,3 +296,115 @@ it('does not silently drop an invalid APP/VIA qualifier and clear a different ap
     error: expect.any(String),
   })
 })
+
+it('holds below entry altitude and reports leaving level when the slope is captured', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    plane.setCurrentAltitudeFeet(1800)
+    plane.setTargetAltitudeFeet(500)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: {
+        type: 'approach',
+        runway: route.runwayName!,
+        procedure: route.name,
+      },
+    })
+    sim.tick(2)
+    expect(plane.fl).toBe(1800)
+    let reported = false
+    for (let seconds = 0; seconds < 600; seconds += 2) {
+      const messages = sim.tick(2).communications
+      reported =
+        messages.some((c) => c.text.includes('Leaving flight level')) ||
+        reported
+      if (plane.navigation.approach?.verticalCaptured && reported) break
+    }
+    expect(plane.navigation.approach?.verticalCaptured).toBe(true)
+    reported =
+      sim
+        .tick(2)
+        .communications.some((c) => c.text.includes('Leaving flight level')) ||
+      reported
+    expect(reported).toBe(true)
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('waits for confirmation before reversing toward the initial fix and accepts a correction', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    const entry = new LatLon(
+      route.legs[0].coordinate!.getLatitude(),
+      route.legs[0].coordinate!.getLongitude()
+    )
+    const origin = entry.destinationPoint(18520, 180)
+    plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+    plane.setCurrentHeadingDegrees(180)
+    const nav = plane.navigation
+    const action = {
+      type: 'approach' as const,
+      runway: route.runwayName!,
+      procedure: route.name,
+    }
+    sim.applyCommand({ planeId: plane.id, action })
+    expect(plane.navigation).toBe(nav)
+    expect(plane.pilotRadio.turnQuestion).toContain('inbound to')
+    sim.applyCommand({ planeId: plane.id, action: { type: 'confirm' } })
+    expect(plane.navigation).not.toBe(nav)
+    expect(plane.pilotRadio.pendingApproach).toBeUndefined()
+    sim.applyCommand({ planeId: plane.id, action })
+    sim.applyCommand({ planeId: plane.id, action: { type: 'correction' } })
+    sim.applyCommand({
+      planeId: plane.id,
+      action: { type: 'heading', heading: 90 },
+    })
+    expect(plane.navigation.mode).toBe('vector')
+    expect(plane.pilotRadio.pendingApproach).toBeUndefined()
+    expect(parseRadio('TST1 CORRECTION')).toMatchObject({
+      actions: [],
+      error: expect.any(String),
+    })
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('calculates descent to the initial fix from above and reports leaving its level', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    const entry = new LatLon(
+      route.legs[0].coordinate!.getLatitude(),
+      route.legs[0].coordinate!.getLongitude()
+    )
+    const origin = entry.destinationPoint(18520, 343)
+    plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+    plane.setCurrentHeadingDegrees(origin.bearingTo(entry))
+    const altitude = route.legs[0].altitude_1!
+    plane.setCurrentAltitudeFeet(altitude + 3000)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: {
+        type: 'approach',
+        runway: route.runwayName!,
+        procedure: route.name,
+      },
+    })
+    const messages = sim.tick(2).communications
+    expect(plane.fl).toBeLessThan(altitude + 3000)
+    expect(messages.some((c) => c.text.includes('Leaving flight level'))).toBe(
+      true
+    )
+    for (
+      let seconds = 0;
+      seconds < 300 && plane.navigation.index === 0;
+      seconds += 2
+    )
+      sim.tick(2)
+    expect(Math.abs(plane.fl - altitude)).toBeLessThanOrEqual(500)
+    expect(plane.navigation.issue).toBeUndefined()
+  } finally {
+    sim.dispose()
+  }
+})

@@ -20,6 +20,11 @@ export const awaitPilotAnswer = (
 export const PILOT_REQUEST_REPEAT_SECONDS = 120
 export const PILOT_RADIO_GAP_SECONDS = 30
 export const newPilotRadio = () => ({
+  pendingApproach: undefined as
+    | { runway: string; procedure?: string; transition?: string }
+    | undefined,
+  turnQuestion: undefined as string | undefined,
+  descentReports: [] as string[],
   awaitingCheckIn: false,
   awaitingReply: undefined as AwaitingReply | undefined,
   lastCommand: -Infinity,
@@ -126,7 +131,11 @@ export const pilotRadioMessages = (
   utcMillis: number
 ): Communication[] => {
   const now = context.elapsedSeconds
-  if (context.radioChannel.waitingFor && now < context.radioChannel.until)
+  if (
+    !context.planes.some((p) => p.pilotRadio.descentReports.length) &&
+    context.radioChannel.waitingFor &&
+    now < context.radioChannel.until
+  )
     return []
   const candidates = context.planes
     .filter((plane) => plane.control === 'local' && plane.callsign)
@@ -142,7 +151,14 @@ export const pilotRadioMessages = (
       kind: 'check-in' | 'request',
       key: string,
       reason: 'descent' | 'higher' | 'onward' | undefined
-    if (state.awaitingCheckIn || state.awaitingReply?.kind === 'check-in') {
+    if (state.descentReports.length) {
+      text = `${plane.callsign}, ${state.descentReports.shift()}.`
+      kind = 'request'
+      key = 'descent-report'
+    } else if (
+      state.awaitingCheckIn ||
+      state.awaitingReply?.kind === 'check-in'
+    ) {
       if (now - state.lastSpoken < RADIO_REPLY_WAIT_SECONDS) continue
       state.awaitingCheckIn = false
       text = `${plane.callsign}, ${stationName(context)}, with you, good ${timeGreeting(utcMillis)}.`
@@ -175,7 +191,8 @@ export const pilotRadioMessages = (
       key = request.key
       reason = request.reason
     }
-    awaitPilotAnswer(context, plane, { kind, key })
+    if (key !== 'descent-report')
+      awaitPilotAnswer(context, plane, { kind, key })
     const message: Communication = {
       id: `pilot:${context.simulationId}:${context.generation}:${plane.id}:${++state.sequence}`,
       generation: context.generation,

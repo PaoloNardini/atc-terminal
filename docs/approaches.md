@@ -96,3 +96,7 @@ and preservation of the current clearance on rejection. The isolated Chrome test
 suggestions, commands, route details, readbacks and reconnect restoration. See the
 [browser report](validation/approach-browser.json), [ILS](validation/approach-ils.png),
 [RNAV](validation/approach-rnav.png) and [missed approach](validation/approach-missed.png).
+
+After `C`, vertical guidance descends to published fix altitudes using the remaining distance and speed. An aircraft below the initial fix altitude levels off until it intercepts the final slope, then descends along it. Each new approach descent produces a leaving-flight-level pilot report. Explicit ATC altitude instructions still override approach guidance.
+
+An entry turn greater than 90 degrees is held pending a pilot request to confirm left/right inbound to the initial fix. Reply with `<callsign> CONFIRM` to execute the clearance, or `<callsign> CORRECTION <replacement instruction>` to replace it, for example `AZA123 CORRECTION H180`. Bare `CORRECTION` is invalid.

@@ -8,6 +8,7 @@ export const instructionPhrases = (
     runway?: string
     altitude: number
     approach?: string
+    turnQuestion?: string
     station?: string
     greeting?: string
   },
@@ -17,6 +18,10 @@ export const instructionPhrases = (
   if (result.status === 'error' || !actions.length) return []
   const phrases = actions.map((action) => {
     switch (action.type) {
+      case 'confirm':
+        return 'confirmed, turning inbound as cleared'
+      case 'correction':
+        return 'correction'
       case 'release':
         return plane.station
           ? `${plane.station}, with you, good ${plane.greeting ?? 'morning'}`
@@ -58,6 +63,11 @@ export const pilotReadback = (
   actions: AircraftAction[],
   result: CommandResult
 ): string => {
+  if (
+    plane.turnQuestion &&
+    actions.some((a) => a.type === 'approach' || a.type === 'procedure')
+  )
+    return `${plane.callsign}, ${plane.turnQuestion}?`
   const phrases = instructionPhrases(plane, actions, result)
   return phrases.length ? `${phrases.join('; ')}, ${plane.callsign}.` : ''
 }
