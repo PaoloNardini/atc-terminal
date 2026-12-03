@@ -11,7 +11,7 @@ describe('Airplane FSM', () => {
   })
 
   it('should initialize in parallel Rest states with default context', () => {
-    const actor = createActor(machine).start()
+    const actor = createActor(machine, { input: undefined }).start()
     const snapshot = actor.getSnapshot()
 
     expect(snapshot.value).toMatchObject({
@@ -39,6 +39,7 @@ describe('Airplane FSM', () => {
   describe('Vertical Flow', () => {
     it('should allow Climbing if ROC > 0 and TARGET_FL > current FL and assign targets', () => {
       const actor = createActor(machine, {
+        input: undefined,
         state: machine.resolveState({
           value: {
             Vertical: 'Rest',
@@ -77,6 +78,7 @@ describe('Airplane FSM', () => {
 
     it('should allow Descending if ROC < 0 and TARGET_FL < current FL and assign targets', () => {
       const actor = createActor(machine, {
+        input: undefined,
         state: machine.resolveState({
           value: {
             Vertical: 'Rest',
@@ -115,6 +117,7 @@ describe('Airplane FSM', () => {
 
     it('should reject Climbing if ROC <= 0', () => {
       const actor = createActor(machine, {
+        input: undefined,
         state: machine.resolveState({
           value: {
             Vertical: 'Rest',
@@ -150,7 +153,7 @@ describe('Airplane FSM', () => {
 
   describe('Horizontal Flow', () => {
     it('should allow Turn Right if ROT > 0 and assign targets', () => {
-      const actor = createActor(machine).start()
+      const actor = createActor(machine, { input: undefined }).start()
       actor.send({ type: 'Turn Right', ROT: 3, TARGET_HDG: 90 })
       expect(actor.getSnapshot().value).toMatchObject({
         Horizontal: 'Turning Right',
@@ -160,7 +163,7 @@ describe('Airplane FSM', () => {
     })
 
     it('should allow Turn Left if ROT < 0 and assign targets', () => {
-      const actor = createActor(machine).start()
+      const actor = createActor(machine, { input: undefined }).start()
       actor.send({ type: 'Turn Left', ROT: -3, TARGET_HDG: 270 })
       expect(actor.getSnapshot().value).toMatchObject({
         Horizontal: 'Turning Left',
@@ -173,6 +176,7 @@ describe('Airplane FSM', () => {
   describe('Speed Flow', () => {
     it('should allow Increase Speed if TARGET_KTS > current KTS and assign targets', () => {
       const actor = createActor(machine, {
+        input: undefined,
         state: machine.resolveState({
           value: {
             Vertical: 'Rest',
@@ -208,6 +212,7 @@ describe('Airplane FSM', () => {
 
     it('should allow Decrease Speed if TARGET_KTS < current KTS and assign targets', () => {
       const actor = createActor(machine, {
+        input: undefined,
         state: machine.resolveState({
           value: {
             Vertical: 'Rest',
@@ -243,7 +248,7 @@ describe('Airplane FSM', () => {
   })
 
   it('ground readiness does not grant takeoff authority', () => {
-    const actor = createActor(machine).start()
+    const actor = createActor(machine, { input: undefined }).start()
     actor.send({ type: 'Ground movement', now: 0, duration: 20 })
     expect(actor.getSnapshot().context.PHASE).toBe('GroundTransit')
     actor.send({

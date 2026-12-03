@@ -147,3 +147,42 @@ it('rejects ambiguous callsign prefixes and converts high flight levels to feet'
     await app.close()
   }
 })
+
+it('adds explicit or Auto compatible types and rejects incompatible or unknown types', async () => {
+  const app = createApplication()
+  const { Scenario } = await import('../entities/Scenario')
+  const { Runway } = await import('../entities/Runway')
+  const { Coordinate } = await import('../valueObjects/Coordinate')
+  const scenario = new Scenario()
+  scenario.name = 'TEST'
+  scenario.runways = [
+    Object.assign(new Runway(), {
+      icao: 'TEST',
+      name: '09',
+      coordinate1: new Coordinate(0, 0),
+      heading: { degrees: 90 },
+      strip_length: 5118,
+      strip_width: 148,
+      thresholdCrossingFeet: 50,
+    }),
+  ]
+  app.context.scenario = scenario
+  const command = (msgPayload: string) =>
+    app.useCases.handleCommand({
+      context: app.context,
+      useCases: app.useCases,
+      msgType: SocketMsgType.MSG_TALK,
+      msgPayload,
+    })
+  try {
+    for (const text of ['!P+ A319', '!ADDPLANE AUTO'])
+      expect((await command(text)).result.status).toBe('success')
+    expect(app.context.planes.map((p) => p.aircraft)).toEqual(['A319', 'A319'])
+    for (const text of ['!P+ B787', '!P+ B738', '!P+ UNKNOWN']) {
+      expect((await command(text)).result.status).toBe('error')
+      expect(app.context.planes).toHaveLength(2)
+    }
+  } finally {
+    await app.close()
+  }
+})

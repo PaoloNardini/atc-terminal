@@ -1,4 +1,4 @@
-import { simplifiedTrainingProfile } from './landing'
+import { aircraftProfile, type AircraftType } from '../../aircraft-types'
 import { setup, assign } from 'xstate'
 import { newNavigation, type NavigationState } from './navigation'
 import { newPilotRadio } from './radio'
@@ -9,6 +9,7 @@ import type { Runway } from '../../entities/Runway'
 import type { ScheduledFlight } from '../../../shared/protocol'
 
 export interface AirplaneContext {
+  aircraftType: AircraftType
   navigation: NavigationState
   pilotRadio: ReturnType<typeof newPilotRadio>
   operations: FlightOperations
@@ -128,8 +129,11 @@ export type AirplaneEvents =
   | { type: 'Update Speed'; KTS: number }
   | { type: 'Update Altitude'; FL: number }
 
-export const initialAircraftContext = (): AirplaneContext => ({
-  landingProfile: simplifiedTrainingProfile,
+export const initialAircraftContext = (
+  type: AircraftType = 'B738'
+): AirplaneContext => ({
+  aircraftType: type,
+  landingProfile: aircraftProfile(type).landing,
   navigation: newNavigation(),
   pilotRadio: newPilotRadio(),
   operations: newOperations(),
@@ -143,8 +147,8 @@ export const initialAircraftContext = (): AirplaneContext => ({
   KTS: 0,
   GROUND: true,
   PHASE: 'Rest',
-  V2: 150,
-  MAS: 120,
+  V2: aircraftProfile(type).rotationSpeedKnots,
+  MAS: aircraftProfile(type).minimumAirborneSpeedKnots,
   isDeparting: true,
   latitude: 0,
   longitude: 0,
@@ -173,6 +177,7 @@ export const machine = setup({
   types: {
     context: {} as AirplaneContext,
     events: {} as AirplaneEvents,
+    input: {} as { aircraftType?: AircraftType } | undefined,
   },
   actions: {
     aircraftOperation: assign(({ context, event }) =>
@@ -340,7 +345,7 @@ export const machine = setup({
 }).createMachine({
   id: 'Airplane',
   type: 'parallel',
-  context: initialAircraftContext,
+  context: ({ input }) => initialAircraftContext(input?.aircraftType),
 
   on: {
     'Configure landing profile': { actions: 'aircraftOperation' },

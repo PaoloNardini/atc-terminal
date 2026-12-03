@@ -174,7 +174,7 @@ Scheduled handoff automatically puts an aircraft on your frequency. After `CH TW
 state, not a simulation of another controller's decisions or a real radio frequency.
 Administrative instructions are allowed at the holding point; flight instructions still
 require takeoff first. `CAI` / `MAINTAIN` reject a completed or failed route needing new instructions.
-`HOLD` assigns the standard 250 kt approach-speed target while inbound, entering and holding; actual speed changes smoothly, and later explicit speed instructions override the default. After `HOLD GONGA 90 FL75`, the pilot reports holding entry or reaching FL75 without requesting further instructions. It may request onward instructions only after a full holding circuit and reaching FL75. Answering `CAI` or `MAINTAIN` keeps the current hold and defers the next request until another completed circuit.
+`HOLD` assigns the category approach-speed target (A319 220 kt; B738/B787 250 kt) while inbound, entering and holding; actual speed changes smoothly, and later explicit speed instructions override the default. After `HOLD GONGA 90 FL75`, the pilot reports holding entry or reaching FL75 without requesting further instructions. It may request onward instructions only after a full holding circuit and reaching FL75. Answering `CAI` or `MAINTAIN` keeps the current hold and defers the next request until another completed circuit.
 Use `TST1 ROGER` to acknowledge non-request pilot messages; it transmits `TST1, ROGER.` and produces no pilot readback. Requests still need an appropriate instruction. `TST1 MAINTAIN` transmits `TST1, Ok Maintain.`
 IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
 IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
@@ -282,3 +282,15 @@ Aircraft operation is now actor-owned; see [the FSM implementation record](docs/
 Database traffic now requires a published airway connection and a valid local fallback hold. Missing dependencies can reduce the available schedule or leave no compatible candidate. Runtime landing uses the labelled, user-approved simplified training profile; issue `LAND` independently of approach clearance. Approach clearance alone executes the published missed procedure at MAP. The existing motion model and physical runway occupancy do not implement aircraft-specific performance, protected holding airspace, wake rules or separation minima.
 
 After building, `node scripts/fsm-smoke.mjs` runs the isolated multiwindow coordination check.
+
+### Aircraft training profiles
+
+Add aircraft offers Auto (default) or an explicit A319, B738 or B787. Auto chooses only types that can both land and take off on at least one runway at the loaded airport. Commands `!P+ A319`, `!P+ B738`, `!P+ B787` and `!P+ AUTO` use the same checks. Scheduled traffic also uses runway-compatible types.
+
+| Type | Training category | Minimum runway | Landing target | Approach/holding target |
+| --- | --- | --- | --- | --- |
+| A319 Airbus A319 | light | 5,000 ft | 125 kt | 220 kt |
+| B738 Boeing 737-800 | medium | 7,000 ft | 150 kt | 250 kt |
+| B787 Boeing 787 | heavy | 9,000 ft | 160 kt | 250 kt |
+
+These are simplified simulator categories and performance defaults. Runway checks also require known geometry, sufficient modeled stopping/takeoff distance, and width of 98 ft for A319/B738 or 148 ft for B787. Takeoff acceleration is 5/4/3 kt/s respectively, rotation speed 130/150/170 kt, and rollout deceleration 3.5/3/3 kt/s. Approach, LAND, LINEUP, TAKEOFF and runway-specific procedure/coordination commands reject an unsuitable runway before changing the clearance. Runway opening and occupancy checks still apply separately.

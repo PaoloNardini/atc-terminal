@@ -13,6 +13,7 @@ import { machine, type AirplaneContext } from '../fsm/plane'
 import type { SimulationClock } from '../SimulationClock'
 import { normalizeHeading, headingDifference } from '../motion'
 import { assignProcedure, directTo } from '../navigation/guidance'
+import { aircraftProfile } from '../aircraft-types'
 export {
   planeInterceptRadial,
   planeHoldingPattern,
@@ -58,7 +59,12 @@ export class Plane {
   airline?: Airline
   callsign?: string
   completeCallsign = 'NONE'
-  aircraft = 'B738'
+  get aircraft() {
+    return this.motion.aircraftType
+  }
+  get category() {
+    return aircraftProfile(this.aircraft).category
+  }
   vfr = false
   airp_dep?: string
   get airp_dest() {
@@ -96,6 +102,7 @@ export class Plane {
       voiceIndex?: number
       random?: () => number
       clock?: SimulationClock
+      aircraft?: import('../aircraft-types').AircraftType
     } = {}
   ) {
     this.id = options.id ?? randomUUID()
@@ -104,7 +111,11 @@ export class Plane {
       setTimeout: (callback, delay) => setTimeout(callback, delay),
       clearTimeout: (id) => clearTimeout(id),
     }
-    this.actor = createActor(machine, { clock: this.clock }).start()
+    const type = aircraftProfile(options.aircraft ?? 'B738').type
+    this.actor = createActor(machine, {
+      clock: this.clock,
+      input: { aircraftType: type },
+    }).start()
   }
   get motion(): Readonly<AirplaneContext> {
     const c = this.actor.getSnapshot().context

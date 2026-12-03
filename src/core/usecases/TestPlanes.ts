@@ -4,10 +4,14 @@ import { SocketMsgType } from '../entities/SocketMsgType'
 import type { Simulation } from '../Simulation'
 
 export const useCaseName = 'test-planes'
-export type Input = { context: Context; useCases: UseCases }
+export type Input = {
+  context: Context
+  useCases: UseCases
+  aircraft?: import('../aircraft-types').AircraftType
+}
 export const createUseCase =
   (simulation: Simulation) => async (input: Input) => {
-    const plane = simulation.createPlane()
+    const plane = simulation.createPlane(input.aircraft)
     await input.useCases.dispatch({
       context: simulation.context,
       msgType: SocketMsgType.MSG_PLANES,

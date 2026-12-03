@@ -5,6 +5,7 @@ import type { AircraftAction } from '../../commands'
 import type { Scenario } from '../../entities/Scenario'
 import { AtsRoute, Step, StepType } from '../../entities/AtsRoute'
 import { LatLon } from '../../../helpers/latlon'
+import { assertRunwaySuitable } from '../../aircraft-types'
 import { Coordinate } from '../../valueObjects/Coordinate'
 import {
   assignProcedure,
@@ -155,6 +156,7 @@ export const executeClearance = (
     case 'lineup':
       if (!c.GROUND || c.PHASE !== 'Hold' || !c.runway?.takeoff)
         throw Error('Aircraft is not ready to line up')
+      assertRunwaySuitable(plane.profile, c.runway, 'takeoff')
       clearance.permissions.lineup = true
       c.PHASE = 'LinedUp'
       break
@@ -172,7 +174,12 @@ export const executeClearance = (
         c.navigation.steps.find((s) => s.altitude_1 !== undefined)?.altitude_1
       if (altitude === undefined || altitude <= c.groundElevation)
         throw Error('Assign a departure altitude before takeoff')
+      assertRunwaySuitable(plane.profile, c.runway, 'takeoff')
       clearance.permissions.lineup = clearance.permissions.takeoff = true
+      c.latitude = c.runway.coordinate1!.getLatitude()
+      c.longitude = c.runway.coordinate1!.getLongitude()
+      c.HDG = c.TARGET_HDG = c.runway.heading!.degrees!
+      c.ROT = 0
       c.PHASE = 'Take-Off-Run'
       c.ROC = 0
       c.TARGET_FL = c.FL
@@ -193,8 +200,17 @@ export const executeClearance = (
         throw Error(
           'Landing requires an assigned active approach and open runway'
         )
+      assertRunwaySuitable(
+        plane.profile,
+        c.runway!,
+        'landing',
+        c.landingProfile
+      )
       clearance.permissions.landing = true
-      clearance.speed = Math.min(c.TARGET_KTS || c.V2, c.V2)
+      clearance.speed = Math.min(
+        c.TARGET_KTS || plane.profile.landingSpeedKnots,
+        plane.profile.landingSpeedKnots
+      )
       plane.setSpeedKts(clearance.speed)
       break
     case 'approach':
@@ -265,6 +281,23 @@ export const executeClearance = (
             : `Procedure ${action.name} not found`
         )
       const route = routes[0]
+      if (route.type !== 'FINAL') {
+        const runway =
+          route.runwayName && route.runwayName !== 'ALL'
+            ? scenario.runways.find(
+                (r) => r.icao === route.icao && r.name === route.runwayName
+              )
+            : c.runway
+        if (route.runwayName && route.runwayName !== 'ALL' && !runway)
+          throw Error('Procedure runway not found')
+        if (runway)
+          assertRunwaySuitable(
+            plane.profile,
+            runway,
+            route.type === 'SID' ? 'takeoff' : 'landing',
+            c.landingProfile
+          )
+      }
       if (route.type === 'FINAL')
         clearApproach(plane, scenario, {
           runway: route.runwayName ?? c.runway?.name ?? '',
@@ -377,6 +410,12 @@ export const coordinateClearance = (
       )
     : c.runway
   if (!runway) throw Error('Coordinated runway not found')
+  assertRunwaySuitable(
+    plane.profile,
+    runway,
+    c.isDeparting ? 'takeoff' : 'landing',
+    c.landingProfile
+  )
   const route = amendment.route ?? clearance.route
   if (!route) throw Error('Coordinated route is required')
   if (route.icao && route.icao !== (c.schedule?.airport ?? c.runway?.icao))

@@ -5,6 +5,7 @@ import type { Simulation } from '../Simulation'
 import { parseRadio } from '../commands'
 import type { CommandResult } from '../../shared/protocol'
 import { CoordinationRequest, CommandText } from '../../shared/protocol'
+import { aircraftProfile } from '../aircraft-types'
 
 export const useCaseName = 'handle-command'
 export type Input = {
@@ -83,7 +84,9 @@ export const createUseCase =
       if (
         control !== 'RWY' &&
         arguments_.length &&
-        (!['LS', 'LOADSCENARIO', 'START', 'RESET'].includes(control) ||
+        (!['LS', 'LOADSCENARIO', 'START', 'RESET', 'P+', 'ADDPLANE'].includes(
+          control
+        ) ||
           arguments_.length !== 1 ||
           !/^[A-Z0-9_-]{1,32}$/.test(arguments_[0]))
       )
@@ -177,7 +180,14 @@ export const createUseCase =
           case 'ADDPLANE':
             if (!context.scenario.name)
               throw Error('Select an airport before adding aircraft')
-            await useCases.testPlanes({ context, useCases })
+            await useCases.testPlanes({
+              context,
+              useCases,
+              aircraft:
+                arguments_[0] && arguments_[0] !== 'AUTO'
+                  ? aircraftProfile(arguments_[0]).type
+                  : undefined,
+            })
             return { context, result: success('Aircraft added', ['ADDPLANE']) }
           default:
             return {

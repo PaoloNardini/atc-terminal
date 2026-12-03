@@ -114,6 +114,7 @@ export const ScheduledFlight = t.intersection([
   }),
   t.partial({
     planeId: t.string,
+    category: t.keyof({ light: null, medium: null, heavy: null }),
     actualHandoffSeconds: finite,
     groundDurationSeconds: finite,
     lifecycle: t.string,
@@ -221,6 +222,7 @@ export const PlaneSnapshot = t.intersection([
   }),
   t.partial({
     squack: t.string,
+    category: t.keyof({ light: null, medium: null, heavy: null }),
     control: t.keyof({ local: null, tower: null, enroute: null }),
     identifying: t.boolean,
     departure: t.string,

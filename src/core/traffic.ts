@@ -5,6 +5,11 @@ import { Plane } from './entities/Plane'
 import { AtsRoute, RouteType } from './entities/AtsRoute'
 import { LatLon } from '../helpers/latlon'
 import type { ScheduledFlight } from '../shared/protocol'
+import {
+  compatibleAircraftTypes,
+  aircraftProfile,
+  type AircraftType,
+} from './aircraft-types'
 
 export const SLOT_INTERVALS = [360, 240, 180, 120, 60] as const
 export const PREVIEW_SECONDS = 180
@@ -18,6 +23,7 @@ export type FlightOption = {
   route: AtsRoute
   plan?: FlightPlan
   fallback?: HoldAuthority
+  aircraftTypes: AircraftType[]
 }
 const difference = (a: number, b: number) =>
   Math.abs(((a - b + 540) % 360) - 180)
@@ -48,6 +54,11 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
     for (const direction of ['departure', 'arrival'] as const) {
       if (!(direction === 'departure' ? runway.takeoff : runway.landing))
         continue
+      const aircraftTypes = compatibleAircraftTypes(
+        runway,
+        direction === 'arrival' ? 'landing' : 'takeoff'
+      )
+      if (!aircraftTypes.length) continue
       const routes = executable.filter(
         (r) =>
           r.icao === airport.icao &&
@@ -130,6 +141,7 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
             route,
             plan,
             fallback,
+            aircraftTypes,
           })
           break
         }
@@ -153,10 +165,13 @@ export const makeFlight = (
     option.direction === 'departure' ? option.airport : option.remote
   const destination =
     option.direction === 'arrival' ? option.airport : option.remote
+  const aircraft = option.aircraftTypes[sequence % option.aircraftTypes.length]
+  if (!aircraft) throw Error('No compatible aircraft for scheduled runway')
   return {
     id: `flight-${generation}-${sequence}`,
     callsign: `${['AZA', 'DLH', 'BAW', 'AFR', 'KLM'][sequence % 5]}${100 + sequence}`,
-    aircraft: 'B738',
+    aircraft,
+    category: aircraftProfile(aircraft).category,
     direction: option.direction,
     airport: option.airport,
     departure,

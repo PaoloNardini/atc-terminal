@@ -1,4 +1,8 @@
 import { mapLayerControls, type RadarSettings } from '../graphic/view'
+import {
+  AIRCRAFT_TYPES,
+  type AircraftType,
+} from '../../../src/core/aircraft-types'
 export const panelTypes = [
   'radar',
   'strips',
@@ -16,6 +20,7 @@ export type PanelSettings = {
   stripView?: 'all' | 'arrival' | 'departure'
   selectedPlaneId?: string
   complexity?: number
+  aircraftType?: 'AUTO' | AircraftType
   radar?: RadarSettings
 }
 export type Panel = {
@@ -98,6 +103,14 @@ export const readSettings = (value: unknown): PanelSettings => {
     )
       throw Error('Invalid complexity')
     result.complexity = Number(value.complexity)
+  }
+  if (value.aircraftType !== undefined) {
+    if (
+      value.aircraftType !== 'AUTO' &&
+      !AIRCRAFT_TYPES.includes(value.aircraftType as AircraftType)
+    )
+      throw Error('Invalid aircraft type')
+    result.aircraftType = value.aircraftType as PanelSettings['aircraftType']
   }
   if (value.selectedPlaneId !== undefined) {
     if (

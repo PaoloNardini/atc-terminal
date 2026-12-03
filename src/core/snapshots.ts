@@ -21,6 +21,7 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   callsign: p.callsign || '',
   completeCallsign: p.completeCallsign,
   aircraft: p.aircraft,
+  category: p.category,
   latitude: p.latitude,
   longitude: p.longitude,
   heading: p.heading,

@@ -1,4 +1,10 @@
 import { runwayOccupied } from './runway-occupancy'
+import {
+  AIRCRAFT_TYPES,
+  aircraftProfile,
+  runwaySuitabilityIssue,
+  type AircraftType,
+} from './aircraft-types'
 import { resolveFlightPlan } from './flight-plan'
 import { pilotRadioMessages, reserveRadioConversation } from './pilot-radio'
 import {
@@ -76,14 +82,41 @@ export class Simulation {
     this.context.rate = rate
     this.context.parameters.speedX2 = rate === 2
   }
-  createPlane(): Plane {
+  createPlane(aircraft?: AircraftType): Plane {
     this.assertActive()
     const context = this.context
+    const airport = context.scenario.airports[0]?.icao
+    const runways = context.scenario.runways.filter(
+      (r) => !airport || r.icao === airport
+    )
+    const hasAirport =
+      !!context.scenario.name ||
+      !!context.scenario.airports.length ||
+      !!runways.length
+    const eligible = hasAirport
+      ? AIRCRAFT_TYPES.filter((type) =>
+          runways.some(
+            (runway) =>
+              !runwaySuitabilityIssue(
+                aircraftProfile(type),
+                runway,
+                'landing'
+              ) &&
+              !runwaySuitabilityIssue(aircraftProfile(type), runway, 'takeoff')
+          )
+        )
+      : ['B738' as const]
+    const type = aircraft ?? eligible[this.aircraftSequence % eligible.length]
+    if (!type || (hasAirport && !eligible.includes(type)))
+      throw Error(
+        `${aircraft ?? 'Supported aircraft'}: no suitable landing/takeoff runway at ${airport ?? context.scenario.name}; select another type or airport`
+      )
     const plane = new Plane({
       id: `${context.simulationId}:${context.generation}:${this.aircraftSequence++}`,
       clock: this.clock,
       random: this.random,
       voiceIndex: this.voiceSequence++,
+      aircraft: type,
     })
     try {
       plane.setCoordinate(
@@ -413,6 +446,7 @@ export class Simulation {
         clock: this.clock,
         random: this.random,
         voiceIndex: this.voiceSequence++,
+        aircraft: aircraftProfile(flight.aircraft).type,
       })
       try {
         if (!runway?.coordinate1 || !route)

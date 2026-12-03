@@ -29,6 +29,10 @@ const fixture = () => {
   const runway = Object.assign(new Runway(), {
     icao: 'TEST',
     name: '09',
+    heading: { degrees: 90 },
+    strip_length: 10000,
+    strip_width: 148,
+    thresholdCrossingFeet: 50,
     elevationFeet: -100,
     takeoff: true,
     landing: true,

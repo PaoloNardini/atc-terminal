@@ -5,6 +5,7 @@ import type { Runway } from '../../entities/Runway'
 import { LatLon } from '../../../helpers/latlon'
 import { headingDifference } from '../../motion'
 import { assignProcedure, prepareProcedure } from './navigation'
+import { assertRunwaySuitable } from '../../aircraft-types'
 
 export interface ApproachState {
   airport: string
@@ -188,6 +189,12 @@ export const clearApproach = (
   )
   if (!runway?.landing)
     throw Error('Destination runway is not available for arrivals')
+  assertRunwaySuitable(
+    plane.profile,
+    runway,
+    'landing',
+    plane.state.landingProfile
+  )
   const options = approachAvailability(scenario).filter(
     (o) =>
       o.airport === airport &&

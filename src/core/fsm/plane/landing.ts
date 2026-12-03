@@ -6,35 +6,12 @@ import {
   integrateMotion,
 } from '../../motion'
 import { goAround } from './approach'
+import { AIRCRAFT_PROFILES, type LandingProfile } from '../../aircraft-types'
 /** Explicit simulation criteria. No defaults or published minima are inferred from navdata. */
-export type LandingProfile = {
-  name: string
-  provenance: string
-  minimumSpeed: number
-  maximumSpeed: number
-  maximumSinkFpm: number
-  maximumHeadingError: number
-  crossTrackMetres: number
-  maximumThresholdHeightFeet: number
-  touchdownHeightFeet: number
-  minimumRunwayFeet: number
-  rolloutKnotsPerSecond: number
-}
+export type { LandingProfile } from '../../aircraft-types'
 /** User-approved simplified training model. These values are simulator rules, not published minima. */
-export const simplifiedTrainingProfile: LandingProfile = Object.freeze({
-  name: 'Simplified training — prototype v1',
-  provenance:
-    'User-approved simulator training profile; prototype motion and approach capture tolerances; not published minima',
-  minimumSpeed: 120,
-  maximumSpeed: 180,
-  maximumSinkFpm: 2000,
-  maximumHeadingError: 5,
-  crossTrackMetres: 30,
-  maximumThresholdHeightFeet: 100,
-  touchdownHeightFeet: 1,
-  minimumRunwayFeet: 6000,
-  rolloutKnotsPerSecond: 3,
-})
+export const simplifiedTrainingProfile: LandingProfile =
+  AIRCRAFT_PROFILES.B738.landing
 
 export const validateLandingProfile = (p: LandingProfile) => {
   if (
@@ -105,7 +82,11 @@ export const captureLandingThreshold = (
     c.HDG + headingDifference(c.HDG, motion.HDG) * fraction
   )
   advanceLanding(plane, runwayAvailable)
-  return integrateMotion(c, seconds * (1 - fraction))
+  return integrateMotion(
+    c,
+    seconds * (1 - fraction),
+    c.PHASE === 'Landing' ? c.landingProfile?.rolloutKnotsPerSecond : undefined
+  )
 }
 export const advanceLanding = (
   plane: AircraftDraft,
@@ -127,10 +108,16 @@ export const advanceLanding = (
     !profile ||
     !r?.coordinate1 ||
     r.heading?.degrees === undefined ||
-    !r.strip_length ||
-    r.strip_length < profile.minimumRunwayFeet
+    !r.strip_length
   ) {
     goAround(plane, 'Landing criteria or runway data unavailable')
+    return
+  }
+  if (r.strip_length < profile.minimumRunwayFeet) {
+    goAround(
+      plane,
+      `Runway length ${Math.round(r.strip_length)} ft below ${Math.round(profile.minimumRunwayFeet)} ft training minimum`
+    )
     return
   }
   const threshold = new LatLon(

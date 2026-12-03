@@ -17,6 +17,7 @@ import {
   approachAltitude,
 } from './approach'
 import { LatLon } from '../../../helpers/latlon'
+import { assertRunwaySuitable } from '../../aircraft-types'
 import { integrateMotion } from '../../motion'
 import { evaluatePilotRequest } from './radio'
 import { routeLimit } from './contracts'
@@ -159,6 +160,12 @@ export const reduceAircraft = (
             break
           case 'flight': {
             const f = op.flight
+            assertRunwaySuitable(
+              plane.profile,
+              f.runway,
+              f.direction === 'departure' ? 'takeoff' : 'landing',
+              c.landingProfile
+            )
             prepareProcedure(f.route)
             if (f.fallback) validateFallback(f.fallback, f.altitude)
             c.runway = f.runway
@@ -336,7 +343,9 @@ export const reduceAircraft = (
           step.seconds,
           c.PHASE === 'Landing'
             ? c.landingProfile?.rolloutKnotsPerSecond
-            : undefined
+            : c.PHASE === 'Take-Off-Run'
+              ? plane.profile.takeoffAccelerationKnotsPerSecond
+              : undefined
         )
         if (
           c.PHASE !== 'Take-Off-Run' &&

@@ -128,7 +128,13 @@ it('supports C fix / C TO aliases but rejects unavailable approach and go-around
     plane.setCurrentAltitudeFeet(0)
     plane.setCurrentSpeedKts(0)
     plane.actor.send({ type: 'Schedule Departure' })
-    plane.runway = { takeoff: true } as typeof plane.runway
+    plane.runway = {
+      takeoff: true,
+      coordinate1: new Coordinate(42, 12),
+      heading: { degrees: 90 },
+      strip_length: 10000,
+      strip_width: 148,
+    } as typeof plane.runway
     simulation.applyCommand({
       planeId: plane.id,
       action: { type: 'altitude', feet: 5000 },

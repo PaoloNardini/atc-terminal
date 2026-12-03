@@ -16,7 +16,6 @@ export const PLANE_CLIMB_RATIO = 2000
 export const PLANE_DESCENT_RATIO = -2000
 export const PLANE_APPROACH_RATIO = -4000
 export const PLANE_FINAL_RATIO = -300
-export const PLANE_APPROACH_SPEED_KTS = 250
 
 // Autopilot status (Multiple status)
 export const STATUS_NONE = '?-'

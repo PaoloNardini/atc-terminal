@@ -1,4 +1,9 @@
 import { mountCoordinationEditor } from './coordination-editor'
+import {
+  AIRCRAFT_TYPES,
+  aircraftProfile,
+  runwaySuitabilityIssue,
+} from '../../../src/core/aircraft-types'
 import { mountAirportSelector } from './airport-selector'
 import type { WorkspaceSpeech } from './speech'
 import { CommandComposer } from './command-composer'
@@ -121,6 +126,8 @@ export class PanelRenderer implements IContentRenderer {
   private coordinationEditor?: ReturnType<typeof mountCoordinationEditor>
   private inventoryGeneration = ''
   private airportSelector?: ReturnType<typeof mountAirportSelector>
+  private aircraftSelect?: HTMLSelectElement
+  private addAircraftButton?: HTMLButtonElement
   private busy = false
   private initReady = false
   private pendingRefresh?: number
@@ -671,8 +678,30 @@ export class PanelRenderer implements IContentRenderer {
     this.result = element('div', 'command-result')
     this.result.setAttribute('role', 'status')
     const actions = element('div', 'control-buttons')
+    const aircraft = element('select')
+    aircraft.setAttribute('aria-label', 'Aircraft type')
+    aircraft.append(new Option('Auto — compatible aircraft', 'AUTO'))
+    for (const type of AIRCRAFT_TYPES) {
+      const profile = aircraftProfile(type)
+      aircraft.append(
+        new Option(`${type} · ${profile.name} · ${profile.category}`, type)
+      )
+    }
+    aircraft.value = this.settings.aircraftType ?? 'AUTO'
+    aircraft.addEventListener('change', () => {
+      this.settings.aircraftType =
+        aircraft.value as PanelSettings['aircraftType']
+      this.persist()
+    })
+    this.aircraftSelect = aircraft
+    this.addAircraftButton = button(
+      'Add aircraft',
+      () =>
+        this.send(aircraft.value === 'AUTO' ? '!P+' : `!P+ ${aircraft.value}`),
+      this.host.notice
+    )
+    actions.append(aircraft, this.addAircraftButton)
     for (const [label, text] of [
-      ['Add aircraft', '!P+'],
       ['Pause', '!PAUSE'],
       ['Resume', '!RESUME'],
       ['×1', '!X1'],
@@ -704,6 +733,35 @@ export class PanelRenderer implements IContentRenderer {
       '.command-form button,.control-buttons button,.runway-status'
     ))
       control.disabled = !this.host.connection.state.synchronized || this.busy
+    if (this.aircraftSelect && this.addAircraftButton) {
+      const scenario = this.host.connection.state.scenario,
+        airport = scenario?.airports[0]?.icao,
+        runways =
+          scenario?.runways.filter((r) => !airport || r.icao === airport) ?? []
+      let available = 0
+      for (const option of Array.from(this.aircraftSelect.options)) {
+        if (option.value === 'AUTO') continue
+        const profile = aircraftProfile(option.value)
+        option.disabled = !runways.some(
+          (r) =>
+            !runwaySuitabilityIssue(profile, r, 'landing') &&
+            !runwaySuitabilityIssue(profile, r, 'takeoff')
+        )
+        if (!option.disabled) available++
+      }
+      if (
+        this.host.connection.state.synchronized &&
+        scenario?.runways.length &&
+        this.aircraftSelect.selectedOptions[0]?.disabled
+      ) {
+        this.aircraftSelect.value = 'AUTO'
+        this.settings.aircraftType = 'AUTO'
+        this.persist()
+      }
+      this.aircraftSelect.disabled =
+        !this.host.connection.state.synchronized || this.busy
+      this.addAircraftButton.disabled ||= available === 0
+    }
   }
   refresh(change: string, planeId?: string) {
     if (this.disposed || !this.active) return
@@ -825,7 +883,7 @@ export class PanelRenderer implements IContentRenderer {
         row.className = 'flight-strip'
         row.dataset.planeId = plane.id
         if (plane.scheduleId) row.dataset.flightId = plane.scheduleId
-        row.textContent = `${plane.callsign}  ${plane.aircraft}  ${plane.phase ?? ''}\nFL ${Math.floor(plane.fl / 100)} → ${Math.floor(plane.fl_target / 100)}  ·  ${Math.floor(plane.speed)} → ${Math.floor(plane.speed_target)} kt  ·  HDG ${Math.floor(plane.heading)} → ${Math.floor(plane.heading_target)}\n${plane.departure ?? '—'} → ${plane.destination ?? '—'}  ·  ${plane.procedure ?? plane.navigation?.mode ?? 'Vector'}`
+        row.textContent = `${plane.callsign}  ${plane.aircraft}${plane.category ? ` · ${plane.category}` : ''}  ${plane.phase ?? ''}\nFL ${Math.floor(plane.fl / 100)} → ${Math.floor(plane.fl_target / 100)}  ·  ${Math.floor(plane.speed)} → ${Math.floor(plane.speed_target)} kt  ·  HDG ${Math.floor(plane.heading)} → ${Math.floor(plane.heading_target)}\n${plane.departure ?? '—'} → ${plane.destination ?? '—'}  ·  ${plane.procedure ?? plane.navigation?.mode ?? 'Vector'}`
         row.textContent += `\n${plane.control === 'tower' ? 'TWR frequency' : plane.control === 'enroute' ? 'ATC frequency' : 'On frequency'}${plane.squack ? ` · SQ ${plane.squack}` : ''}${plane.identifying ? ' · IDENT' : ''}`
         row.setAttribute(
           'aria-pressed',
@@ -855,7 +913,7 @@ export class PanelRenderer implements IContentRenderer {
         row.className = 'flight-strip inactive-strip'
         row.dataset.flightId = flight.id
         delete row.dataset.planeId
-        row.textContent = `${flight.callsign}  ${flight.aircraft} · ${flight.status === 'blocked' ? 'Blocked' : 'Planned'}\n${flight.departure} → ${flight.destination} · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)}${flight.issue ? ` · ${flight.issue}` : ''}`
+        row.textContent = `${flight.callsign}  ${flight.aircraft}${flight.category ? ` · ${flight.category}` : ''} · ${flight.status === 'blocked' ? 'Blocked' : 'Planned'}\n${flight.departure} → ${flight.destination} · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)}${flight.issue ? ` · ${flight.issue}` : ''}`
         ;(flight.direction === 'arrival' ? arrivals : departures).append(row)
       }
       for (const group of [arrivals, departures, other])

@@ -28,6 +28,7 @@ const fixture = () => {
       coordinate1: new Coordinate(0, 0),
       heading: { degrees: 90 },
       strip_length: 10000,
+      strip_width: 148,
       elevationFeet: 1200,
       landing: true,
     })
@@ -78,6 +79,26 @@ it('requires independent landing authority even when criteria have been configur
     p.actor.send({ type: 'Configure landing profile', profile })
     planeMove(p, 1)
     expect(p.navigation.approach?.phase).toBe('missed')
+    expect(p.motion.GROUND).toBe(false)
+  } finally {
+    p.dispose()
+  }
+})
+it('explains a runway below the training minimum instead of reporting unavailable data', () => {
+  const p = fixture()
+  try {
+    p.execute({
+      type: 'command',
+      action: { type: 'land' },
+      scenario: new Scenario(),
+      now: 0,
+    })
+    p.runway = Object.assign(new Runway(), p.runway, { strip_length: 5118 })
+    planeMove(p, 1)
+    expect(p.navigation.approach?.phase).toBe('missed')
+    expect(p.navigation.approach?.reason).toBe(
+      'Runway length 5118 ft below 7000 ft training minimum'
+    )
     expect(p.motion.GROUND).toBe(false)
   } finally {
     p.dispose()

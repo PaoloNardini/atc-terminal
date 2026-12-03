@@ -6,10 +6,14 @@ import { Coordinate } from '../../valueObjects/Coordinate'
 import { LatLon } from '../../../helpers/latlon'
 import { headingDifference, normalizeHeading } from '../../motion'
 import { newNavigation } from './navigation'
+import { aircraftProfile } from '../../aircraft-types'
 
 /** Private, transaction-local action view. It is never exposed by the Plane facade. */
 export class AircraftDraft {
   constructor(public state: AirplaneContext) {}
+  get profile() {
+    return aircraftProfile(this.state.aircraftType)
+  }
   get motion() {
     return this.state
   }

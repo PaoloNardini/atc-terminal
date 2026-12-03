@@ -4,6 +4,7 @@ import { Coordinate } from './valueObjects/Coordinate'
 import { pilotRadioMessages } from './pilot-radio'
 import { seededRandom } from './SimulationClock'
 import { planeMove } from './entities/Plane'
+import { Runway } from './entities/Runway'
 import { Waypoint } from './entities/Waypoint'
 const setup = (direction: 'arrival' | 'departure') => {
   const sim = new Simulation({
@@ -17,6 +18,17 @@ const setup = (direction: 'arrival' | 'departure') => {
   sim.context.scenario.name = 'ROME'
   sim.context.scenario.airports = [
     { icao: 'TEST', coordinate: new Coordinate(42, 12) },
+  ]
+  sim.context.scenario.runways = [
+    Object.assign(new Runway(), {
+      icao: 'TEST',
+      name: '09',
+      coordinate1: new Coordinate(42, 12),
+      heading: { degrees: 90 },
+      strip_length: 12000,
+      strip_width: 148,
+      thresholdCrossingFeet: 50,
+    }),
   ]
   const route = Object.assign(new AtsRoute(), {
     name: 'TEST1',
