@@ -2,6 +2,8 @@ export type AircraftAction =
   | { type: 'confirm' }
   | { type: 'correction' }
   | { type: 'takeoff' }
+  | { type: 'lineup' }
+  | { type: 'land' }
   | { type: 'release' }
   | { type: 'handoff'; station: 'TWR' | 'ATC' }
   | { type: 'squawk'; code: string }
@@ -59,7 +61,7 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
         remaining.match(
-          /^(CONFIRM|CORRECTION|TAKEOFF|REL|ID|CAI|GA)()(?=\s|$)/
+          /^(CONFIRM|CORRECTION|TAKEOFF|LINEUP|LAND|REL|ID|CAI|GA)()(?=\s|$)/
         ) ||
         remaining.match(
           /^(C)\s+(\d{2}[LCRT]?)(?:\s+APP\s+([A-Z][A-Z0-9-]{0,15}))?(?:\s+VIA\s+([A-Z0-9]{1,10}))?(?!\s+(?:APP|VIA)(?:\s|$))(?=\s|$)/
@@ -90,6 +92,12 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           if (!remaining.slice(text.length).trim())
             throw Error('CORRECTION requires a replacement instruction')
           action = { type: 'correction' }
+          break
+        case 'LINEUP':
+          action = { type: 'lineup' }
+          break
+        case 'LAND':
+          action = { type: 'land' }
           break
         case 'REL':
           action = { type: 'release' }

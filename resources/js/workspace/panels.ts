@@ -1,3 +1,4 @@
+import { mountCoordinationEditor } from './coordination-editor'
 import { mountAirportSelector } from './airport-selector'
 import type { WorkspaceSpeech } from './speech'
 import { CommandComposer } from './command-composer'
@@ -7,7 +8,7 @@ import {
   routeConstraintText,
 } from '../../../src/shared/route-preview'
 import type { RoutePreview } from './route-preview'
-import { renderOperations, flightTime, flightTiming } from './operations'
+import { renderOperations, flightTiming } from './operations'
 import type { GroupPanelPartInitParameters, IContentRenderer } from 'dockview'
 import { Canvas } from '../graphic/canvas'
 import { defaultRadarSettings, mapLayerControls } from '../graphic/view'
@@ -117,6 +118,7 @@ export class PanelRenderer implements IContentRenderer {
   private routeDetails?: HTMLElement
   private routeDetailsSignature = ''
   private rows = new Map<string, HTMLButtonElement>()
+  private coordinationEditor?: ReturnType<typeof mountCoordinationEditor>
   private inventoryGeneration = ''
   private airportSelector?: ReturnType<typeof mountAirportSelector>
   private busy = false
@@ -567,6 +569,10 @@ export class PanelRenderer implements IContentRenderer {
     }
   }
   private mountStrips() {
+    this.coordinationEditor = mountCoordinationEditor(
+      this.body!,
+      this.host.connection
+    )
     const tools = element('div', 'strip-tools')
     tools.setAttribute('role', 'group')
     tools.setAttribute('aria-label', 'Strip traffic filter')
@@ -768,7 +774,38 @@ export class PanelRenderer implements IContentRenderer {
       const planes = [...state.planes.values()]
         .filter((plane) => matches(direction(plane)))
         .sort((a, b) => a.callsign.localeCompare(b.callsign))
-      const ids = new Set(planes.map((p) => p.id))
+      const upcoming = state.traffic.flights.filter(
+        (f) => !f.planeId && matches(f.direction)
+      )
+      const stripKey = (plane: PlaneSnapshot) =>
+        plane.scheduleId ? `flight:${plane.scheduleId}` : plane.id
+      const ids = new Set([
+        ...planes.map(stripKey),
+        ...upcoming.map((f) => `flight:${f.id}`),
+      ])
+      const stripRow = (key: string) => {
+        let row = this.rows.get(key)
+        if (!row) {
+          row = element('button', 'flight-strip')
+          row.type = 'button'
+          row.addEventListener('contextmenu', (event) => event.preventDefault())
+          row.addEventListener('pointerdown', (event) => {
+            if (event.button === 0 || event.button === 2)
+              this.startRoutePreview(
+                row!.dataset.planeId
+                  ? { planeId: row!.dataset.planeId }
+                  : { flightId: row!.dataset.flightId },
+                event.button === 2
+              )
+          })
+          row.addEventListener('click', () => {
+            const latest = state.planes.get(row!.dataset.planeId ?? '')
+            if (latest) this.select(latest)
+          })
+          this.rows.set(key, row)
+        }
+        return row
+      }
       for (const [id, row] of this.rows)
         if (!ids.has(id)) {
           row.remove()
@@ -782,30 +819,22 @@ export class PanelRenderer implements IContentRenderer {
       other.append(element('h3', '', 'Other traffic'))
       list.replaceChildren(arrivals, departures, other)
       for (const plane of planes) {
-        let row = this.rows.get(plane.id)
-        if (!row) {
-          row = element('button', 'flight-strip')
-          row.type = 'button'
-          row.dataset.planeId = plane.id
-          row.addEventListener('contextmenu', (event) => event.preventDefault())
-          row.addEventListener('pointerdown', (event) => {
-            if (event.button === 0 || event.button === 2)
-              this.startRoutePreview({ planeId: plane.id }, event.button === 2)
-          })
-          row.addEventListener('click', () => {
-            const latest = state.planes.get(plane.id)
-            if (latest) this.select(latest)
-          })
-          this.rows.set(plane.id, row)
-        }
+        const row = stripRow(stripKey(plane))
+        row.className = 'flight-strip'
+        row.dataset.planeId = plane.id
+        if (plane.scheduleId) row.dataset.flightId = plane.scheduleId
         row.textContent = `${plane.callsign}  ${plane.aircraft}  ${plane.phase ?? ''}\nFL ${Math.floor(plane.fl / 100)} → ${Math.floor(plane.fl_target / 100)}  ·  ${Math.floor(plane.speed)} → ${Math.floor(plane.speed_target)} kt  ·  HDG ${Math.floor(plane.heading)} → ${Math.floor(plane.heading_target)}\n${plane.departure ?? '—'} → ${plane.destination ?? '—'}  ·  ${plane.procedure ?? plane.navigation?.mode ?? 'Vector'}`
         row.textContent += `\n${plane.control === 'tower' ? 'TWR frequency' : plane.control === 'enroute' ? 'ATC frequency' : 'On frequency'}${plane.squack ? ` · SQ ${plane.squack}` : ''}${plane.identifying ? ' · IDENT' : ''}`
         row.setAttribute(
           'aria-pressed',
           String(plane.id === this.settings.selectedPlaneId)
         )
+        if (plane.operations)
+          row.textContent += `\nClearance r${plane.operations.revision} · ${plane.operations.status} · ${plane.operations.limit ?? 'no finite limit'}${plane.operations.fallback ? ` · fallback ${plane.operations.fallback}` : ''}${plane.operations.groundDeadline !== undefined && plane.phase === 'GroundTransit' ? ` · ready in ${Math.max(0, Math.ceil(plane.operations.groundDeadline - state.time.elapsedSeconds))}s` : ''}${plane.operations.issue ? ` · ${plane.operations.issue}` : ''}`
         if (plane.approach)
           row.textContent += `\n${plane.approach.kind} ${plane.approach.procedure} RWY ${plane.approach.runway} · ${plane.approach.phase} · ${plane.approach.verticalMode}${plane.approach.reason ? ` · ${plane.approach.reason}` : ''}`
+        if (plane.operations?.landingProfile && plane.approach)
+          row.textContent += `\nLanding profile: ${plane.operations.landingProfile}`
         const flight =
           plane.schedule ??
           state.traffic.flights.find((f) => f.id === plane.scheduleId)
@@ -819,25 +848,12 @@ export class PanelRenderer implements IContentRenderer {
               : other
         group.append(row)
       }
-      const upcoming = state.traffic.flights.filter(
-        (f) =>
-          f.status === 'scheduled' &&
-          matches(f.direction) &&
-          f.handoffSeconds - state.time.elapsedSeconds <=
-            state.traffic.previewSeconds
-      )
       for (const flight of upcoming) {
-        const row = element(
-          'div',
-          'flight-strip inactive-strip',
-          `${flight.callsign}  ${flight.aircraft}  · Pending handoff\n${flight.departure} → ${flight.destination}  · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)} · handoff ${flightTime(flight.handoffSeconds)}`
-        )
-        row.addEventListener('pointerdown', (event) => {
-          if (event.button === 0 || event.button === 2)
-            this.startRoutePreview({ flightId: flight.id }, event.button === 2)
-        })
-        row.addEventListener('contextmenu', (event) => event.preventDefault())
+        const row = stripRow(`flight:${flight.id}`)
+        row.className = 'flight-strip inactive-strip'
         row.dataset.flightId = flight.id
+        delete row.dataset.planeId
+        row.textContent = `${flight.callsign}  ${flight.aircraft} · ${flight.status === 'blocked' ? 'Blocked' : 'Planned'}\n${flight.departure} → ${flight.destination} · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)}${flight.issue ? ` · ${flight.issue}` : ''}`
         ;(flight.direction === 'arrival' ? arrivals : departures).append(row)
       }
       for (const group of [arrivals, departures, other])
@@ -934,6 +950,9 @@ export class PanelRenderer implements IContentRenderer {
       )
   }
   selectionChanged() {
+    this.coordinationEditor?.update(
+      this.host.connection.state.planes.get(this.settings.selectedPlaneId ?? '')
+    )
     if (this.disposed || !this.active) return
     const target = this.host.routePreview.selection,
       state = this.host.connection.state

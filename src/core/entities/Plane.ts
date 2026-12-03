@@ -1,5 +1,3 @@
-import { newPilotRadio } from '../pilot-radio'
-import { updateApproach, approachAltitude } from '../navigation/approach'
 import type { ScheduledFlight } from '../../shared/protocol'
 import { randomUUID } from 'crypto'
 import { createActor, type ActorOptions, type ActorRefFrom } from 'xstate'
@@ -13,16 +11,9 @@ import { LatLon } from '../../helpers/latlon'
 import * as constants from '../constants'
 import { machine, type AirplaneContext } from '../fsm/plane'
 import type { SimulationClock } from '../SimulationClock'
-import { integrateMotion, normalizeHeading, headingDifference } from '../motion'
-import {
-  assignProcedure,
-  directTo,
-  newNavigation,
-  updateGuidance,
-  planeAdvance2NextStep,
-} from '../navigation/guidance'
+import { normalizeHeading, headingDifference } from '../motion'
+import { assignProcedure, directTo } from '../navigation/guidance'
 export {
-  planeAdvance2NextStep,
   planeInterceptRadial,
   planeHoldingPattern,
 } from '../navigation/guidance'
@@ -34,14 +25,35 @@ export class Plane {
   readonly voiceIndex: number
   readonly id: string
   readonly actor: ActorRefFrom<typeof machine>
-  private readonly random: () => number
   private readonly clock: AircraftClock
-  private readonly delayed = new Set<unknown>()
-  flightSeconds = 0
-  pilotRadio = newPilotRadio()
-  navigation = newNavigation()
+  get flightSeconds() {
+    return this.motion.flightSeconds
+  }
+  get navigation() {
+    return freezeView(this.motion.navigation)
+  }
+  get pilotRadio() {
+    return freezeView(this.motion.pilotRadio)
+  }
+  get operations() {
+    return freezeView(this.motion.operations)
+  }
+  execute(operation: import('../fsm/plane/draft').AircraftOperation) {
+    this.actor.send({ type: 'Aircraft operation', operation })
+    if (this.motion.lastError) throw Error(this.motion.lastError)
+  }
+  updateRadio(
+    patch: Partial<ReturnType<typeof import('../pilot-radio').newPilotRadio>>
+  ) {
+    this.actor.send({ type: 'Radio state', patch })
+  }
   scheduleId?: string
-  schedule?: ScheduledFlight
+  get schedule() {
+    return this.motion.schedule
+  }
+  set schedule(value: ScheduledFlight | undefined) {
+    this.actor.send({ type: 'Configure aircraft', schedule: value })
+  }
   label = ''
   airline?: Airline
   callsign?: string
@@ -49,13 +61,33 @@ export class Plane {
   aircraft = 'B738'
   vfr = false
   airp_dep?: string
-  airp_dest?: string
-  control: 'local' | 'tower' | 'enroute' = 'local'
-  identifying = false
-  private identification = 0
-  squack?: string
-  squack_assigned?: string
-  runway?: Runway
+  get airp_dest() {
+    return this.motion.destination
+  }
+  set airp_dest(value: string | undefined) {
+    this.actor.send({ type: 'Configure aircraft', destination: value })
+  }
+  get control() {
+    return this.motion.operations.control
+  }
+  set control(value: 'local' | 'tower' | 'enroute') {
+    this.actor.send({ type: 'Configure aircraft', control: value })
+  }
+  get identifying() {
+    return this.motion.identifiedUntil !== undefined
+  }
+  get squack() {
+    return this.motion.squawk
+  }
+  get squack_assigned() {
+    return this.motion.squawk
+  }
+  get runway() {
+    return this.motion.runway
+  }
+  set runway(value: Runway | undefined) {
+    this.actor.send({ type: 'Configure aircraft', runway: value })
+  }
   slot?: Slot
 
   constructor(
@@ -68,7 +100,6 @@ export class Plane {
   ) {
     this.id = options.id ?? randomUUID()
     this.voiceIndex = options.voiceIndex ?? 0
-    this.random = options.random ?? Math.random
     this.clock = options.clock ?? {
       setTimeout: (callback, delay) => setTimeout(callback, delay),
       clearTimeout: (id) => clearTimeout(id),
@@ -76,7 +107,14 @@ export class Plane {
     this.actor = createActor(machine, { clock: this.clock }).start()
   }
   get motion(): Readonly<AirplaneContext> {
-    return this.actor.getSnapshot().context
+    const c = this.actor.getSnapshot().context
+    return Object.freeze({
+      ...c,
+      landingProfile: freezeView(c.landingProfile),
+      navigation: freezeView(c.navigation),
+      pilotRadio: freezeView(c.pilotRadio),
+      operations: freezeView(c.operations),
+    })
   }
   get latitude() {
     return this.motion.latitude
@@ -145,23 +183,10 @@ export class Plane {
   get transit() {
     return this.navigation.route?.type === 'ATS'
   }
-  private delay(callback: () => void, milliseconds: number) {
-    const id = this.clock.setTimeout(() => {
-      this.delayed.delete(id)
-      callback()
-    }, milliseconds)
-    this.delayed.add(id)
-  }
   identify() {
-    const identification = ++this.identification
-    this.identifying = true
-    this.delay(() => {
-      if (this.identification === identification) this.identifying = false
-    }, 18000)
+    this.actor.send({ type: 'Identify', now: this.flightSeconds })
   }
   dispose() {
-    for (const id of this.delayed) this.clock.clearTimeout(id)
-    this.delayed.clear()
     this.actor.stop()
   }
   getCoordinate = () => new Coordinate(this.latitude, this.longitude)
@@ -172,6 +197,12 @@ export class Plane {
       latitude: coordinate.getLatitude(),
       longitude: coordinate.getLongitude(),
     })
+  }
+  setGroundContact(
+    grounded: boolean,
+    elevation = this.runway?.elevationFeet ?? 0
+  ) {
+    this.actor.send({ type: 'Ground contact', grounded, elevation })
   }
   getHeading = () => this.heading
   setCurrentHeadingDegrees = (heading: number) => {
@@ -195,8 +226,7 @@ export class Plane {
     })
   }
   vectorToHeading = (heading: number, direction?: string) => {
-    this.turnToHeading(heading, direction)
-    this.navigation = newNavigation()
+    this.execute({ type: 'vector', heading, direction })
   }
   getSpeedKts = () => this.speed
   setCurrentSpeedKts = (knots: number) => {
@@ -262,87 +292,14 @@ export class Plane {
   }
 
   addStatus = (status: string) => {
-    var that = this
-    if (this.status.indexOf(status) == -1) {
+    if (!this.status.includes(status))
       this.actor.send({ type: 'Update Status', status: this.status + status })
-    }
-    switch (status) {
-      case constants.STATUS_CLEARED_TAKEOFF:
-        this.delay(
-          function () {
-            that.removeStatus(constants.STATUS_CLEARED_TAKEOFF)
-            that.addStatus(constants.STATUS_TAKEOFF)
-          },
-          10000 + this.random() * 15000
-        )
-        break
-      case constants.STATUS_TAKEOFF:
-        this.actor.send({ type: 'Level' })
-        // this.setLevelCleared(this.fl_initial)
-        this.navigation.index = -1
-
-        // this.advance2NextStep()
-        this.delay(
-          function () {
-            that.removeStatus(constants.STATUS_RADIO_CONTACT_TWR)
-            that.addStatus(constants.STATUS_RADIO_CONTACT_YOU)
-            // that.setAtcPhase(PLANE_ATC_ACTIVE)
-          },
-          20000 + this.random() * 20000
-        )
-        break
-      case constants.STATUS_RADIO_CONTACT_YOU:
-        this.removeStatus(constants.STATUS_RADIO_CONTACT_ATC)
-        this.removeStatus(constants.STATUS_RADIO_CONTACT_TWR)
-
-        break
-      case constants.STATUS_RADIO_CONTACT_ATC:
-        this.removeStatus(constants.STATUS_RADIO_CONTACT_YOU)
-        this.removeStatus(constants.STATUS_RADIO_CONTACT_TWR)
-        break
-      case constants.STATUS_RADIO_CONTACT_TWR:
-        this.removeStatus(constants.STATUS_RADIO_CONTACT_ATC)
-        this.removeStatus(constants.STATUS_RADIO_CONTACT_YOU)
-        break
-      case constants.STATUS_APPROACH:
-        this.removeStatus(constants.STATUS_LANDING)
-        this.removeStatus(constants.STATUS_FINAL)
-        this.removeStatus(constants.STATUS_FINAL_APPROACH)
-        this.removeStatus(constants.STATUS_MISSED_APPROACH)
-        break
-      case constants.STATUS_FINAL:
-        this.removeStatus(constants.STATUS_APPROACH)
-        this.removeStatus(constants.STATUS_FINAL_APPROACH)
-        break
-      case constants.STATUS_LANDING:
-        this.removeStatus(constants.STATUS_FINAL)
-        this.removeStatus(constants.STATUS_APPROACH)
-        this.removeStatus(constants.STATUS_FINAL_APPROACH)
-        break
-      case constants.STATUS_LANDED:
-        this.removeStatus(constants.STATUS_LANDING)
-        this.removeStatus(constants.STATUS_FINAL)
-        this.removeStatus(constants.STATUS_APPROACH)
-        this.removeStatus(constants.STATUS_FINAL_APPROACH)
-        break
-      case constants.STATUS_MISSED_APPROACH:
-        this.removeStatus(constants.STATUS_LANDING)
-        this.removeStatus(constants.STATUS_FINAL)
-        this.removeStatus(constants.STATUS_APPROACH)
-        this.removeStatus(constants.STATUS_FINAL_APPROACH)
-        break
-    }
   }
-
   removeStatus = (status: string) => {
-    var pos = this.status.indexOf(status)
-    if (pos != -1) {
-      this.actor.send({
-        type: 'Update Status',
-        status:
-          this.status.substr(0, pos) + this.status.substr(pos + status.length),
-      })
-    }
+    this.actor.send({
+      type: 'Update Status',
+      status: this.status.replace(status, ''),
+    })
   }
 
   hasStatus = (status: string): boolean => {
@@ -352,23 +309,22 @@ export class Plane {
 
 export const planeMove = (plane: Plane, elapsedSeconds: number): void => {
   if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0)
-    throw new Error('Elapsed seconds must be finite and nonnegative')
-  if (elapsedSeconds === 0) return
-  if (plane.actor.getSnapshot().matches({ FlightPhase: 'ScheduledHold' }))
-    return
-  plane.flightSeconds += elapsedSeconds
-  planeAdvance2NextStep(plane)
-  updateGuidance(plane)
-  updateApproach(plane)
-  const previous = plane.getLatLon()
-  const motion = integrateMotion(plane.motion, elapsedSeconds)
-  motion.FL = approachAltitude(plane, motion, elapsedSeconds)
+    throw Error('Elapsed seconds must be finite and nonnegative')
+  if (!elapsedSeconds) return
   plane.actor.send({
-    type: 'Update Motion',
-    ...motion,
+    type: 'Simulation step',
+    seconds: elapsedSeconds,
+    now: plane.flightSeconds + elapsedSeconds,
+    runwayAvailable: plane.runway?.landing ?? true,
   })
-  updateGuidance(plane, previous)
-  planeAdvance2NextStep(plane)
-  updateGuidance(plane)
-  updateApproach(plane)
+  if (plane.motion.lastError) throw Error(plane.motion.lastError)
+}
+function freezeView<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    // Shared runway references belong to the simulation; only owned state is projected here.
+    for (const entry of Object.values(value))
+      if (entry && typeof entry === 'object') freezeView(entry)
+    Object.freeze(value)
+  }
+  return value
 }

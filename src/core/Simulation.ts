@@ -1,5 +1,6 @@
+import { runwayOccupied } from './runway-occupancy'
+import { resolveFlightPlan } from './flight-plan'
 import { pilotRadioMessages, reserveRadioConversation } from './pilot-radio'
-import { clearApproach, goAround } from './navigation/approach'
 import {
   flightOptions,
   makeFlight,
@@ -13,16 +14,12 @@ import { Context } from './entities/Context'
 import { validateScenario } from './scenario'
 import { Parameters } from './entities/Parameters'
 import { Scenario } from './entities/Scenario'
-import {
-  Plane,
-  planeMove,
-  planeHoldingPattern,
-  planeInterceptRadial,
-} from './entities/Plane'
+import { Plane } from './entities/Plane'
 import { Coordinate } from './valueObjects/Coordinate'
 import { SimulationClock } from './SimulationClock'
 import { simulationSnapshot } from './snapshots'
 import type { Communication, Subscription } from '../shared/protocol'
+import type { CoordinationRequest } from '../shared/protocol'
 import type { AircraftCommand } from './commands'
 
 export const MAX_CATCH_UP_SECONDS = 10
@@ -125,166 +122,78 @@ export class Simulation {
     this.assertActive()
     const plane = this.context.planes.find((p) => p.id === planeId)
     if (!plane) throw new Error('Aircraft not found')
-    const number = (n: number, max: number) => {
-      if (!Number.isFinite(n) || n < 0 || n > max)
-        throw new Error(`Value must be between 0 and ${max}`)
-      return n
-    }
-    const waypoint = (name: string) => {
-      const matches = Object.values(this.context.scenario.waypoints).filter(
-        (w) => w.label === name || w.name === name
-      )
-      if (matches.length > 1) throw new Error(`Waypoint ${name} is ambiguous`)
-      const fix = this.context.findWaypointByName(name)
-      if (!fix) throw new Error(`Waypoint ${name} not found`)
-      return fix
-    }
-    const previousApproach = plane.navigation.approach
-    const holding = plane.actor
-      .getSnapshot()
-      .matches({ FlightPhase: 'ScheduledHold' })
-    if (plane.control !== 'local' && action.type !== 'release')
-      throw Error(
-        'Aircraft is on another frequency; accept release with REL before issuing instructions'
-      )
-    const administrative = [
-      'release',
-      'handoff',
-      'squawk',
-      'identify',
-      'continue',
-    ].includes(action.type)
-    if (holding && action.type !== 'takeoff' && !administrative)
-      throw Error(
-        'Aircraft is at the holding point; issue TAKEOFF before flight instructions'
-      )
-    switch (action.type) {
-      case 'confirm': {
-        const pending = plane.pilotRadio.pendingApproach
-        if (!pending) throw Error('No approach turn awaiting confirmation')
-        clearApproach(plane, this.context.scenario, pending, true)
-        break
-      }
-      case 'correction':
-        plane.pilotRadio.pendingApproach = undefined
-        plane.pilotRadio.turnQuestion = undefined
-        break
-      case 'release':
-        plane.control = 'local'
-        break
-      case 'handoff':
-        if (!['TWR', 'ATC'].includes(action.station))
-          throw Error('Use CH TWR or CH ATC')
-        plane.control = action.station === 'TWR' ? 'tower' : 'enroute'
-        break
-      case 'squawk':
-        if (!/^[0-7]{4}$/.test(action.code))
-          throw Error('Squawk must be four octal digits (0–7)')
-        plane.squack = plane.squack_assigned = action.code
-        break
-      case 'identify':
-        plane.identify()
-        break
-      case 'continue':
-        if (plane.navigation.issue || plane.navigation.completed)
-          throw Error(
-            'No executable remaining clearance; issue new instructions'
-          )
-        // CAI acknowledges the current clearance without resetting route progress or targets.
-        break
-      case 'approach':
-        clearApproach(plane, this.context.scenario, action)
-        break
-      case 'goaround':
-        goAround(plane)
-        break
-      case 'takeoff': {
-        if (!holding || !plane.runway?.takeoff)
-          throw Error(
-            'Aircraft is not awaiting takeoff on an available departure runway'
-          )
-        plane.actor.send({
-          type: 'Clear to Take-Off',
-          TARGET_KTS: plane.motion.V2,
-        })
-        plane.setSpeedKts(180)
-        plane.setTargetAltitudeFeet(5000)
-        break
-      }
-      case 'heading':
-        plane.vectorToHeading(
-          number(action.heading, 360) % 360,
-          action.direction
-        )
-        break
-      case 'speed':
-        plane.setSpeedKts(number(action.knots, 999))
-        break
-      case 'altitude':
-        plane.setTargetAltitudeFeet(number(action.feet, 99900))
-        if (
-          plane.navigation.approach &&
-          plane.navigation.approach.phase !== 'missed'
-        ) {
-          plane.navigation.approach.verticalOverride = true
-          plane.navigation.approach.verticalCaptured = false
-          plane.navigation.approach.reason =
-            'ATC altitude overrides approach vertical guidance'
-        }
-        break
-      case 'direct':
-        plane.goToFix(waypoint(action.waypoint))
-        break
-      case 'procedure': {
-        const routes = this.context.scenario.atsRoutes.filter(
-          (r) =>
-            r.type !== 'APPTR' &&
-            r.type !== 'ATS' &&
-            r.name === action.name &&
-            (!action.variant || r.name2 === action.variant)
-        )
-        if (routes.length !== 1)
-          throw new Error(
-            routes.length
-              ? `Procedure ${action.name} is ambiguous`
-              : `Procedure ${action.name} not found`
-          )
-        if (routes[0].type === 'FINAL')
-          clearApproach(plane, this.context.scenario, {
-            runway: routes[0].runwayName ?? plane.runway?.name ?? '',
-            procedure: routes[0].name,
-          })
-        else plane.followProcedure(routes[0], this.context.scenario.waypoints)
-        break
-      }
-      case 'radial': {
-        const radial = number(action.radial, 360) % 360
-        const fix = waypoint(action.waypoint)
-        planeInterceptRadial(plane, fix, radial, action.inbound)
-        break
-      }
-      case 'hold': {
-        const radial = number(action.radial, 360) % 360
-        planeHoldingPattern(plane, waypoint(action.waypoint), radial, 10, 'R')
-        break
-      }
-      default:
-        throw new Error('Unsupported aircraft instruction')
-    }
-    if (previousApproach && !plane.navigation.approach) {
-      if (
-        previousApproach.verticalCaptured &&
-        !previousApproach.verticalOverride
-      )
-        plane.setTargetAltitudeFeet(plane.fl)
-      plane.actor.send({ type: 'Approach Cancelled' })
-    }
+    if (
+      ['takeoff', 'lineup', 'land'].includes(action.type) &&
+      runwayOccupied(plane, this.context.planes)
+    )
+      throw Error('Runway is occupied')
+    plane.execute({
+      type: 'command',
+      action,
+      scenario: this.context.scenario,
+      now: this.context.elapsedSeconds,
+    })
     reserveRadioConversation(this.context, plane)
-    plane.pilotRadio.awaitingReply = undefined
     if (this.context.radioChannel.waitingFor === plane.id)
       this.context.radioChannel = { until: 0 }
-    plane.pilotRadio.lastCommand = this.context.elapsedSeconds
-    plane.pilotRadio.awaitingCheckIn = false
+    return plane
+  }
+  coordinateFlight(request: CoordinationRequest) {
+    this.assertActive()
+    if (request.generation !== this.context.generation)
+      throw Error('Simulation changed; refresh the strip')
+    const plane = this.context.planes.find((p) => p.id === request.planeId)
+    if (!plane) throw Error('Aircraft not found')
+    const route = request.routeKey
+      ? this.context.scenario.atsRoutes.find(
+          (r) => routeKey(r) === request.routeKey
+        )
+      : undefined
+    if (request.routeKey && !route)
+      throw Error('Procedure variant no longer exists')
+    const hold = request.hold
+    const matches = hold
+      ? Object.values(this.context.scenario.waypoints).filter(
+          (w) => w.name === hold.fix || w.label === hold.fix
+        )
+      : []
+    const fix = hold
+      ? (this.context.scenario.waypoints[hold.fix] ??
+        (matches.length === 1 ? matches[0] : undefined))
+      : undefined
+    if (
+      hold &&
+      (!fix ||
+        !(Number(hold.legMinutes) > 0 || Number(hold.legNm) > 0) ||
+        hold.inbound < 0 ||
+        hold.inbound >= 360)
+    )
+      throw Error('Provide a complete holding fallback with an unambiguous fix')
+    plane.execute({
+      type: 'coordinate',
+      now: this.context.elapsedSeconds,
+      scenario: this.context.scenario,
+      amendment: {
+        expectedRevision: request.expectedRevision,
+        route,
+        runway: request.runway,
+        fix: request.fix,
+        altitude: request.altitude,
+        speed: request.speed,
+        fallback:
+          hold && fix
+            ? {
+                fix: fix.label,
+                coordinate: new Coordinate(fix.latitude, fix.longitude),
+                inbound: hold.inbound,
+                direction: hold.direction,
+                altitude: hold.altitude,
+                legMinutes: hold.legMinutes,
+                legNm: hold.legNm,
+              }
+            : undefined,
+      },
+    })
     return plane
   }
   tick(elapsedSeconds: number): TickResult {
@@ -311,7 +220,14 @@ export class Simulation {
         this.clock.nextDue - this.clock.now
       )
       for (const plane of this.context.planes)
-        planeMove(plane, milliseconds / 1000)
+        plane.actor.send({
+          type: 'Simulation step',
+          seconds: milliseconds / 1000,
+          now: (this.clock.now + milliseconds) / 1000,
+          runwayAvailable:
+            !!plane.runway?.landing &&
+            !runwayOccupied(plane, this.context.planes),
+        })
       this.clock.advance(milliseconds)
       this.context.elapsedSeconds = this.clock.now / 1000
       this.advanceTraffic()
@@ -391,7 +307,7 @@ export class Simulation {
     const options = flightOptions(scenario)
     if (!options.length)
       throw Error(
-        'No executable SID/STAR with compatible runway, wind and remote direction; load another scenario'
+        'No executable SID/STAR with compatible runway, continuous IFR plan and published fallback hold; load another scenario'
       )
     this.reset()
     this.context.scenario = scenario
@@ -422,7 +338,13 @@ export class Simulation {
     const now = this.context.elapsedSeconds
     // Keep the upcoming hour plus a bounded recent history. Aircraft remain owned by the simulation.
     traffic.flights = traffic.flights.filter(
-      (f) => f.status === 'scheduled' || f.handoffSeconds >= now - 900
+      (f) =>
+        (!!f.planeId &&
+          this.context.planes.some(
+            (p) => p.id === f.planeId && p.motion.PHASE !== 'Completed'
+          )) ||
+        f.status === 'scheduled' ||
+        f.handoffSeconds >= now - 900
     )
     if (this.options.length && this.nextSlot < now) this.nextSlot = now
     while (this.options.length && this.nextSlot <= now + 3600) {
@@ -446,7 +368,40 @@ export class Simulation {
       this.nextSlot += SLOT_INTERVALS[traffic.complexity - 1]
     }
     for (const flight of traffic.flights) {
-      if (flight.status !== 'scheduled' || flight.handoffSeconds > now) continue
+      const actor = this.context.planes.find((p) => p.id === flight.planeId)
+      if (
+        actor &&
+        actor.operations.responsibility === 'transferred' &&
+        actor.operations.plan?.complete &&
+        (actor.navigation.completed ||
+          actor.operations.clearance.status === 'holding')
+      )
+        actor.execute({
+          type: 'background',
+          expectedRevision: actor.operations.clearance.revision,
+          now,
+          scenario: this.context.scenario,
+        })
+      if (actor) {
+        flight.lifecycle = actor.motion.PHASE
+        flight.controller = actor.control
+        flight.clearanceRevision = actor.operations.clearance.revision
+        flight.issue = actor.operations.issue
+        flight.status = actor.control === 'local' ? 'active' : 'scheduled'
+        if (
+          actor.control === 'local' &&
+          flight.actualHandoffSeconds === undefined
+        )
+          flight.actualHandoffSeconds = now
+      }
+    }
+    for (const flight of traffic.flights) {
+      if (
+        flight.status !== 'scheduled' ||
+        flight.planeId ||
+        flight.handoffSeconds - (flight.groundDurationSeconds ?? 180) > now
+      )
+        continue
       const runway = this.context.scenario.runways.find(
         (r) => r.icao === flight.airport && r.name === flight.runway
       )
@@ -468,44 +423,85 @@ export class Simulation {
         plane.airp_dep = flight.departure
         plane.airp_dest = flight.destination
         plane.runway = runway
-        plane.followProcedure(route, this.context.scenario.waypoints)
-        if (flight.direction === 'departure') {
-          if (!runway.takeoff) throw Error('Departure runway closed')
-          // Synthetic holding point 0.1 NM behind the threshold; not a modeled taxiway.
-          const point = new LatLon(
-            runway.coordinate1.getLatitude(),
-            runway.coordinate1.getLongitude()
-          ).destinationPoint(185.2, (runway.heading!.degrees! + 180) % 360)
-          plane.setCoordinate(new Coordinate(point.lat, point.lon))
-          plane.setCurrentHeadingDegrees(runway.heading!.degrees!)
-          plane.setCurrentSpeedKts(0)
-          plane.setCurrentAltitudeFeet(0)
-          plane.actor.send({ type: 'Schedule Departure' })
-        } else {
-          if (!runway.landing) throw Error('Arrival runway closed')
-          const entry = plane.navigation.steps.find(
-            (step) => step.coordinate
-          )?.coordinate
-          if (!entry) throw Error('STAR has no entry geometry')
-          plane.setCoordinate(
-            new Coordinate(entry.getLatitude(), entry.getLongitude())
-          )
-          plane.setCurrentAltitudeFeet(12000)
-          plane.setCurrentSpeedKts(240)
-          plane.setCurrentHeadingDegrees(
-            new LatLon(entry.getLatitude(), entry.getLongitude()).bearingTo(
-              new LatLon(
-                runway.coordinate1.getLatitude(),
-                runway.coordinate1.getLongitude()
-              )
+        const entry = route.legs.find((s) => s.coordinate)?.coordinate
+        if (!entry) throw Error('Procedure has no entry geometry')
+        const routePoint = new LatLon(entry.getLatitude(), entry.getLongitude())
+        const next = route.legs.find(
+          (s) => s.coordinate && s.coordinate !== entry
+        )?.coordinate
+        const heading = next
+          ? routePoint.bearingTo(
+              new LatLon(next.getLatitude(), next.getLongitude())
             )
-          )
-          plane.actor.send({ type: 'Schedule Arrival' })
-        }
+          : runway.heading!.degrees!
+        const speed = route.legs.find((s) => s.speed_1)?.speed_1 ?? 240
+        const initialAltitude =
+          route.legs.find((s) => s.altitude_1 !== undefined)?.altitude_1 ??
+          (runway.elevationFeet ?? 0) + 5000
+        const position =
+          flight.direction === 'departure'
+            ? runway.coordinate1
+            : routePoint.destinationPoint(
+                ((speed * (flight.groundDurationSeconds ?? 180)) / 3600) * 1852,
+                (heading + 180) % 360
+              )
+        const limit = [...route.legs].reverse().find((s) => s.coordinate)
+        const hold = limit
+          ? this.context.scenario.publishedHolds.find(
+              (h) =>
+                h.fix === limit.identifier &&
+                new LatLon(
+                  h.coordinate.getLatitude(),
+                  h.coordinate.getLongitude()
+                ).distanceTo(
+                  new LatLon(
+                    limit.coordinate!.getLatitude(),
+                    limit.coordinate!.getLongitude()
+                  )
+                ) < 185.2
+            )
+          : undefined
+        const altitude = hold
+          ? Math.max(initialAltitude, hold.altitude)
+          : initialAltitude
+        plane.execute({
+          type: 'flight',
+          flight: {
+            direction: flight.direction,
+            origin: flight.departure,
+            destination: flight.destination,
+            route,
+            runway,
+            now,
+            groundDuration: flight.groundDurationSeconds ?? 180,
+            altitude,
+            speed,
+            position:
+              position instanceof Coordinate
+                ? position
+                : new Coordinate(position.lat, position.lon),
+            heading,
+            plan: resolveFlightPlan(
+              flight.departure,
+              flight.destination,
+              route,
+              this.context.scenario.remoteTerminals[
+                flight.direction === 'departure'
+                  ? flight.destination
+                  : flight.departure
+              ],
+              this.context.scenario.airwayNetwork
+            ),
+            handoffFix:
+              flight.direction === 'arrival'
+                ? route.legs.find((s) => s.coordinate)?.identifier
+                : undefined,
+            fallback: hold
+              ? { ...hold, altitude: Math.max(altitude, hold.altitude) }
+              : undefined,
+          },
+        })
         flight.planeId = plane.id
-        flight.actualHandoffSeconds = now
-        flight.status = 'active'
-        plane.pilotRadio.awaitingCheckIn = true
         this.context.planes.push(plane)
       } catch (error) {
         plane.dispose()

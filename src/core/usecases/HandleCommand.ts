@@ -4,7 +4,7 @@ import { Context } from '../entities/Context'
 import type { Simulation } from '../Simulation'
 import { parseRadio } from '../commands'
 import type { CommandResult } from '../../shared/protocol'
-import { CommandText } from '../../shared/protocol'
+import { CoordinationRequest, CommandText } from '../../shared/protocol'
 
 export const useCaseName = 'handle-command'
 export type Input = {
@@ -34,6 +34,33 @@ export const createUseCase =
       return success('Simulation reset', ['RESET'])
     }
     if (msgType === SocketMsgType.MSG_GENERAL) {
+      if (CoordinationRequest.is(msgPayload)) {
+        try {
+          simulation.coordinateFlight(msgPayload)
+          await useCases.dispatch({
+            context,
+            msgType: SocketMsgType.MSG_GENERAL,
+            payload: { type: 'SNAPSHOT' },
+          })
+          return {
+            context,
+            result: success(
+              'Background controller applied coordinated clearance',
+              ['COORDINATE']
+            ),
+          }
+        } catch (error) {
+          return {
+            context,
+            result: {
+              status: 'error',
+              message:
+                error instanceof Error ? error.message : 'Coordination failed',
+              appliedActions: [],
+            },
+          }
+        }
+      }
       if (msgPayload === 'SYNC' || msgPayload === 'INIT')
         return { context, result: success('Snapshot synchronized') }
       if (msgPayload === 'RESET') return { context, result: await reset() }

@@ -1,4 +1,5 @@
 import sqlite3 from 'sqlite3'
+import { makeAirwayNetwork, airwayPointKey } from '../../../core/flight-plan'
 import { homedir } from 'os'
 import { resolve } from 'path'
 import { Scenario } from '../../../core/entities/Scenario'
@@ -280,11 +281,7 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
       r.coordinate2 = opposite?.coordinate1
       r.label2 = opposite?.name
     }
-    for (const table of procedureTables) {
-      const rows = await all(
-        `SELECT * FROM ${table} WHERE airport_identifier=? ORDER BY procedure_identifier,route_type,transition_identifier,seqno`,
-        [airport.icao]
-      )
+    const hydrate = async (rows: Row[]) => {
       const references: Record<string, [string, string]> = {
         tbl_terminal_waypoints: ['waypoint_latitude', 'waypoint_longitude'],
         tbl_enroute_waypoints: ['waypoint_latitude', 'waypoint_longitude'],
@@ -316,7 +313,7 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
           const [target, key] = text(row[id]).split('|')
           if (!references[target] || !key)
             throw Error(
-              `Invalid typed reference in ${table}/${row.procedure_identifier}`
+              `Invalid typed reference in source/${row.procedure_identifier}`
             )
           if (!pending.has(target)) pending.set(target, new Set())
           pending.get(target)!.add(key)
@@ -359,6 +356,13 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
             row[lon] = c.getLongitude()
           }
         }
+    }
+    for (const table of procedureTables) {
+      const rows = await all(
+        `SELECT * FROM ${table} WHERE airport_identifier=? ORDER BY procedure_identifier,route_type,transition_identifier,seqno`,
+        [airport.icao]
+      )
+      await hydrate(rows)
       scenario.atsRoutes.push(
         ...convertProcedures(rows, table, scenario, variation)
       )
@@ -444,9 +448,100 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
         }
       }
     }
+    const holdingRows = await all(
+      'SELECT * FROM tbl_holdings WHERE waypoint_latitude BETWEEN ? AND ?',
+      [-90, 90]
+    )
+    const holdsFor = (routes: AtsRoute[], variation: number) =>
+      holdingRows.flatMap((r) => {
+        const c = coordinate(r.waypoint_latitude, r.waypoint_longitude),
+          inbound = number(r.inbound_holding_course),
+          altitude = number(r.minimum_altitude),
+          legNm = number(r.leg_length),
+          legMinutes = number(r.leg_time)
+        if (
+          !c ||
+          inbound === undefined ||
+          altitude === undefined ||
+          !(Number(legNm) > 0 || Number(legMinutes) > 0)
+        )
+          return []
+        if (
+          !routes.some((route) =>
+            route.legs.some(
+              (s) =>
+                s.identifier === text(r.waypoint_identifier) &&
+                s.coordinate &&
+                new LatLon(c.getLatitude(), c.getLongitude()).distanceTo(
+                  new LatLon(
+                    s.coordinate.getLatitude(),
+                    s.coordinate.getLongitude()
+                  )
+                ) < 185.2
+            )
+          )
+        )
+          return []
+        return [
+          {
+            fix: text(r.waypoint_identifier),
+            coordinate: c,
+            inbound: normalizeHeading(inbound + variation),
+            direction:
+              text(r.turn_direction) === 'L' ? ('L' as const) : ('R' as const),
+            altitude,
+            legNm,
+            legMinutes,
+            minimumAltitude: altitude,
+            maximumAltitude: number(r.maximum_altitude),
+            maximumSpeed: number(r.holding_speed),
+          },
+        ]
+      })
+    scenario.publishedHolds = holdsFor(scenario.atsRoutes, variation)
     const airways = await all(
       'SELECT * FROM tbl_enroute_airways ORDER BY route_identifier,seqno'
     )
+    const network = makeAirwayNetwork()
+    for (let i = 1; i < airways.length; i++) {
+      const a = airways[i - 1],
+        b = airways[i]
+      if (a.route_identifier !== b.route_identifier) continue
+      const from = coordinate(a.waypoint_latitude, a.waypoint_longitude),
+        to = coordinate(b.waypoint_latitude, b.waypoint_longitude)
+      if (!from || !to) continue
+      const key = (r: Row, c: Coordinate) =>
+        airwayPointKey(
+          text(r.waypoint_identifier),
+          c.getLatitude(),
+          c.getLongitude()
+        )
+      const x = key(a, from),
+        y = key(b, to)
+      for (const [id, r, c] of [
+        [x, a, from],
+        [y, b, to],
+      ] as const)
+        network.points[id] = {
+          id,
+          name: text(r.waypoint_identifier),
+          latitude: c.getLatitude(),
+          longitude: c.getLongitude(),
+        }
+      const edge = {
+        airway: text(a.route_identifier),
+        minimum: number(a.minimum_altitude1),
+        maximum: number(a.maximum_altitude),
+        distance: new LatLon(
+          from.getLatitude(),
+          from.getLongitude()
+        ).distanceTo(new LatLon(to.getLatitude(), to.getLongitude())),
+      }
+      const direction = text(a.direction_restriction)
+      if (direction !== 'B') (network.edges[x] ??= []).push({ ...edge, to: y })
+      if (direction !== 'F') (network.edges[y] ??= []).push({ ...edge, to: x })
+    }
+    scenario.airwayNetwork = network
     const centre = new LatLon(airport.latitude, airport.longitude)
     for (let i = 1; i < airways.length; i++) {
       const previous = airways[i - 1],
@@ -505,6 +600,58 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
         latitude: a.latitude,
         longitude: a.longitude,
       }))
+    // Terminal dependencies are immutable route inputs, never additional simulated airports.
+    for (const remote of scenario.remoteAirports.slice(0, 16)) {
+      const terminal = new Scenario()
+      terminal.airports = [
+        Object.assign(new Airport(), {
+          icao: remote.icao,
+          coordinate: new Coordinate(remote.latitude, remote.longitude),
+        }),
+      ]
+      const remoteRunways = await all(
+        'SELECT * FROM tbl_runways WHERE airport_identifier=?',
+        [remote.icao]
+      )
+      const remoteVariation = remoteRunways.length
+        ? headingDifference(
+            Number(remoteRunways[0].runway_magnetic_bearing),
+            Number(remoteRunways[0].runway_true_bearing)
+          )
+        : 0
+      terminal.runways = remoteRunways.map((r) =>
+        Object.assign(new Runway(), {
+          icao: remote.icao,
+          name: runwayName(r.runway_identifier),
+          coordinate1: coordinate(r.runway_latitude, r.runway_longitude),
+          elevationFeet: number(r.landing_threshold_elevation),
+        })
+      )
+      for (const table of ['tbl_sids', 'tbl_stars'] as const) {
+        const rows = await all(
+          `SELECT * FROM ${table} WHERE airport_identifier=? ORDER BY procedure_identifier,route_type,transition_identifier,seqno`,
+          [remote.icao]
+        )
+        await hydrate(rows)
+        terminal.atsRoutes.push(
+          ...convertProcedures(rows, table, terminal, remoteVariation)
+        )
+      }
+      const routes = terminal.atsRoutes.filter((r) => {
+        try {
+          prepareProcedure(r, terminal.waypoints)
+          return true
+        } catch {
+          return false
+        }
+      })
+      scenario.publishedHolds.push(...holdsFor(routes, remoteVariation))
+      scenario.remoteTerminals[remote.icao] = {
+        icao: remote.icao,
+        runways: terminal.runways,
+        routes,
+      }
+    }
     for (const route of scenario.atsRoutes.filter(
       (r) => r.type !== RouteType.ATS
     )) {

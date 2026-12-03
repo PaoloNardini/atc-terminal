@@ -641,13 +641,22 @@ export class Canvas implements RadarDisplay {
       for (const waypoint of Object.values(scenario.waypoints))
         this.addWaypoint(waypoint)
     }
-    for (const plane of planes) this.upsertPlane(plane)
+    for (const plane of planes.filter(
+      (p) => !['AtGate', 'GroundTransit', 'Completed'].includes(p.phase ?? '')
+    ))
+      this.upsertPlane(plane)
     for (const [id, g] of this.planes) g.setSelected(id === this.selectedId)
     this.applyFilters()
     this.invalidate()
   }
   upsertPlane = (plane: PlaneSnapshot) => {
     if (!this.ready || this.disposed) return
+    if (['AtGate', 'GroundTransit', 'Completed'].includes(plane.phase ?? '')) {
+      const old = this.planes.get(plane.id)
+      old?.destroy()
+      this.planes.delete(plane.id)
+      return
+    }
     const existing = this.planes.get(plane.id)
     if (existing) existing.update(plane, this.parameters)
     else {

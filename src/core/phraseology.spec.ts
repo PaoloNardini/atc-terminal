@@ -48,3 +48,38 @@ it('uses UTC greetings and keeps invalid instructions silent', () => {
     )
   ).toBe('ROME control, with you, good afternoon, TST1.')
 })
+it('reads back only the requested direct and level instructions', () => {
+  const plane = { callsign: 'PLANE0', altitude: 12000 }
+  const actions = [
+    { type: 'direct' as const, waypoint: 'GONGA' },
+    { type: 'altitude' as const, feet: 9000 },
+  ]
+  expect(atcRadioMessage(plane, actions, result)).toBe(
+    'PLANE0, direct GONGA; descend to flight level 90.'
+  )
+  expect(pilotReadback(plane, actions, result)).toBe(
+    'direct GONGA; descend to flight level 90, PLANE0.'
+  )
+})
+it('rounds numeric radio values and preserves explicitly requested holding instructions', () => {
+  expect(
+    atcRadioMessage(
+      { callsign: 'PLANE0', altitude: 12000 },
+      [
+        { type: 'heading', heading: 359.8 },
+        { type: 'speed', knots: 180.6 },
+        { type: 'altitude', feet: 9055 },
+        {
+          type: 'radial',
+          waypoint: 'FIX',
+          radial: 48.11099999999999,
+          inbound: true,
+        },
+        { type: 'hold', waypoint: 'FIX', radial: 48.11099999999999 },
+      ],
+      result
+    )
+  ).toBe(
+    'PLANE0, heading 000; maintain 181 knots; descend to flight level 91; intercept radial 048 to FIX; hold at FIX, inbound radial 048.'
+  )
+})

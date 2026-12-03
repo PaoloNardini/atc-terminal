@@ -1,7 +1,6 @@
 import type { Context } from './entities/Context'
 import type { Plane } from './entities/Plane'
 import type { Communication } from '../shared/protocol'
-import { LatLon } from '../helpers/latlon'
 import { radioSpeech, timeGreeting } from './phraseology'
 export const RADIO_REPLY_WAIT_SECONDS = 10
 export const PILOT_UNANSWERED_REPEAT_SECONDS = 30
@@ -18,8 +17,10 @@ export const awaitPilotAnswer = (
   plane: Plane,
   pending: AwaitingReply
 ) => {
-  plane.pilotRadio.awaitingReply = pending
-  plane.pilotRadio.lastSpoken = context.elapsedSeconds
+  plane.updateRadio({
+    awaitingReply: pending,
+    lastSpoken: context.elapsedSeconds,
+  })
   context.radioChannel = {
     waitingFor: plane.id,
     until: context.elapsedSeconds + RADIO_REPLY_WAIT_SECONDS,
@@ -27,112 +28,9 @@ export const awaitPilotAnswer = (
 }
 export const PILOT_REQUEST_REPEAT_SECONDS = 120
 export const PILOT_RADIO_GAP_SECONDS = 30
-export const newPilotRadio = () => ({
-  pendingApproach: undefined as
-    | { runway: string; procedure?: string; transition?: string }
-    | undefined,
-  turnQuestion: undefined as string | undefined,
-  descentReports: [] as string[],
-  awaitingCheckIn: false,
-  awaitingReply: undefined as AwaitingReply | undefined,
-  lastCommand: -Infinity,
-  lastSpoken: -Infinity,
-  lastReason: '',
-  lastRequest: -Infinity,
-  sequence: 0,
-})
+export { newPilotRadio } from './fsm/plane/radio'
 export const stationName = (context: Context) =>
   context.scenario.name ? `${context.scenario.name} control` : 'Control'
-const nextRequest = (
-  plane: Plane,
-  context: Context
-):
-  | { key: string; text: string; reason: 'descent' | 'higher' | 'onward' }
-  | undefined => {
-  if (plane.motion.GROUND || plane.speed <= 0 || plane.navigation.approach)
-    return
-  const nav = plane.navigation
-  const direction =
-    plane.schedule?.direction ??
-    (plane.arrival ? 'arrival' : plane.departure ? 'departure' : undefined)
-  if (
-    nav.mode === 'procedure' &&
-    ['SID', 'STAR'].includes(nav.route?.type ?? '')
-  ) {
-    const geographic = nav.steps
-      .map((step, index) => ({ step, index }))
-      .filter(({ step }) => step.coordinate)
-    const last = geographic[geographic.length - 1]
-    if (last && nav.index >= last.index - 1) {
-      let remaining = 0,
-        previous = plane.getLatLon(),
-        known = true
-      for (let index = Math.max(0, nav.index); index <= last.index; index++) {
-        const step = nav.steps[index]
-        if (!step.coordinate) {
-          known = false
-          break
-        }
-        const target = new LatLon(
-          step.coordinate.getLatitude(),
-          step.coordinate.getLongitude()
-        )
-        remaining += previous.distanceTo(target) / 1852
-        previous = target
-      }
-      if (
-        nav.completed ||
-        (known && remaining <= Math.max(5, (plane.speed * 120) / 3600))
-      )
-        return {
-          key: `onward:${nav.route?.name}:${last.step.identifier}`,
-          text: nav.completed
-            ? `At ${last.step.identifier}, request further instructions`
-            : `Approaching ${last.step.identifier} for further instructions`,
-          reason: 'onward',
-        }
-    }
-  }
-  if (
-    direction === 'arrival' &&
-    plane.climb <= 0 &&
-    plane.fl > 4000 &&
-    plane.fl_cleared >= plane.fl - 100
-  ) {
-    const airport = context.scenario.airports.find(
-      (airport) => airport.icao === plane.airp_dest
-    )
-    const coordinate = plane.runway?.coordinate1 ?? airport?.coordinate
-    if (coordinate) {
-      const distance =
-        plane
-          .getLatLon()
-          .distanceTo(
-            new LatLon(coordinate.getLatitude(), coordinate.getLongitude())
-          ) / 1852
-      // Request before a nominal 1,500 ft/min descent to 3,000 ft plus 10 NM of final setup.
-      const required =
-        ((Math.max(0, plane.fl - 3000) / 1500) * plane.speed) / 60 + 10
-      if (distance <= required)
-        return { key: 'descent', text: 'Request descent', reason: 'descent' }
-    }
-  }
-  const cruise = plane.fl_final > 0 ? plane.fl_final : 18000
-  if (
-    direction === 'departure' &&
-    plane.fl_cleared > 0 &&
-    plane.fl_cleared < cruise &&
-    plane.climb >= 0 &&
-    plane.fl_cleared >= plane.fl - 100 &&
-    plane.fl >= plane.fl_cleared - 500
-  )
-    return {
-      key: `higher:${plane.fl_cleared}`,
-      text: 'Request higher level',
-      reason: 'higher',
-    }
-  return undefined
-}
 /** Generates requests only; never changes an aircraft clearance or motion targets. */
 export const pilotRadioMessages = (
   context: Context,
@@ -154,7 +52,10 @@ export const pilotRadioMessages = (
         a.id.localeCompare(b.id)
     )
   for (const plane of candidates) {
-    const state = plane.pilotRadio
+    const state = {
+      ...plane.pilotRadio,
+      descentReports: [...plane.pilotRadio.descentReports],
+    }
     let text: string,
       kind: 'check-in' | 'request',
       key: string,
@@ -177,10 +78,12 @@ export const pilotRadioMessages = (
       kind = 'check-in'
       key = 'check-in'
     } else {
-      const request = nextRequest(plane, context)
+      plane.execute({ type: 'radioPoll', scenario: context.scenario })
+      const request = plane.pilotRadio.proposal
       if (!request) {
         state.lastReason = ''
         state.awaitingReply = undefined
+        plane.updateRadio(state)
         continue
       }
       if (now < context.radioConversation.until) continue
@@ -206,10 +109,11 @@ export const pilotRadioMessages = (
       key = request.key
       reason = request.reason
     }
+    plane.updateRadio(state)
     if (key !== 'descent-report')
       awaitPilotAnswer(context, plane, { kind, key })
     const message: Communication = {
-      id: `pilot:${context.simulationId}:${context.generation}:${plane.id}:${++state.sequence}`,
+      id: `pilot:${context.simulationId}:${context.generation}:${plane.id}:${state.sequence + 1}`,
       generation: context.generation,
       elapsedSeconds: now,
       recordedAt: new Date(utcMillis).toISOString(),
@@ -227,6 +131,7 @@ export const pilotRadioMessages = (
         appliedActions: [],
       },
     }
+    plane.updateRadio({ sequence: state.sequence + 1 })
     context.communications = [...context.communications, message].slice(-100)
     return [message]
   }

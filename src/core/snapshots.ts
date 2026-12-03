@@ -37,7 +37,7 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   status: p.status,
   squack: p.squack,
   control: p.control,
-  identifying: p.identifying,
+  identifying: p.motion.identifiedUntil !== undefined,
   approach: p.navigation.approach
     ? {
         airport: p.navigation.approach.airport,
@@ -59,6 +59,45 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
   scheduleId: p.scheduleId,
   schedule: p.schedule ? { ...p.schedule } : undefined,
   phase: p.motion.PHASE,
+  operations: {
+    revision: p.operations.clearance.revision,
+    status: p.operations.clearance.status,
+    controller: p.control,
+    responsibility: p.operations.responsibility,
+    limit: p.operations.clearance.limit,
+    altitude: p.operations.clearance.altitude,
+    speed: p.operations.clearance.speed,
+    nextFix: p.navigation.steps[p.navigation.index]?.identifier,
+    handoffFix: p.operations.handoff?.fix,
+    handoffAltitude: p.operations.handoff?.altitude,
+    handoffSpeed: p.operations.handoff?.speed,
+    holdAuthority: p.operations.clearance.fallback
+      ? {
+          fix: p.operations.clearance.fallback.fix,
+          inbound: p.operations.clearance.fallback.inbound,
+          altitude: p.operations.clearance.fallback.altitude,
+          direction: p.operations.clearance.fallback.direction,
+          legMinutes: p.operations.clearance.fallback.legMinutes,
+          legNm: p.operations.clearance.fallback.legNm,
+        }
+      : undefined,
+    landingAvailable: !!p.motion.landingProfile,
+    landingProfile: p.motion.landingProfile?.name,
+    plan: p.operations.plan
+      ? {
+          rules: 'IFR',
+          revision: p.operations.plan.revision,
+          complete: p.operations.plan.complete,
+          segments: p.operations.plan.segments.map(
+            (r) => `${r.name}/${r.name2}`
+          ),
+        }
+      : undefined,
+    groundDeadline: p.operations.groundDeadline,
+    fallback: p.operations.clearance.fallback?.fix,
+    issue: p.operations.issue ?? p.operations.plan?.issue,
+    handoffOffered: p.operations.handoff?.offered ?? false,
+  },
   ground: p.motion.GROUND,
   navigation: {
     mode: p.navigation.mode,
@@ -257,6 +296,7 @@ export const trafficSnapshot = (context: Context) => ({
   pendingTracks: context.traffic.flights.flatMap((flight) => {
     const remaining = flight.handoffSeconds - context.elapsedSeconds
     if (
+      !!flight.planeId ||
       flight.direction !== 'arrival' ||
       flight.status !== 'scheduled' ||
       remaining <= 0 ||

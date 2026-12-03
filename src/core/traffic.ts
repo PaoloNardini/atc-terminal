@@ -1,4 +1,6 @@
 import type { Scenario } from './entities/Scenario'
+import { resolveFlightPlan } from './flight-plan'
+import type { FlightPlan, HoldAuthority } from './fsm/plane/contracts'
 import { Plane } from './entities/Plane'
 import { AtsRoute, RouteType } from './entities/AtsRoute'
 import { LatLon } from '../helpers/latlon'
@@ -14,6 +16,8 @@ export type FlightOption = {
   direction: 'arrival' | 'departure'
   runway: string
   route: AtsRoute
+  plan?: FlightPlan
+  fallback?: HoldAuthority
 }
 const difference = (a: number, b: number) =>
   Math.abs(((a - b + 540) % 360) - 180)
@@ -22,6 +26,8 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
   const probe = new Plane()
   const executable = scenario.atsRoutes.filter((route) => {
     if (route.type !== RouteType.SID && route.type !== RouteType.STAR)
+      return false
+    if (route.legs.some((s) => ['VM', 'FM'].includes(s.type ?? '')))
       return false
     try {
       probe.followProcedure(route, scenario.waypoints)
@@ -83,14 +89,50 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
               a.error - b.error ||
               routeKey(a.route).localeCompare(routeKey(b.route))
           )
-        if (candidates[0])
+        for (const candidate of candidates) {
+          const route = candidate.route
+          const last = [...route.legs].reverse().find((s) => s.coordinate)
+          const fallback = last
+            ? scenario.publishedHolds.find(
+                (h) =>
+                  h.fix === last.identifier &&
+                  new LatLon(
+                    h.coordinate.getLatitude(),
+                    h.coordinate.getLongitude()
+                  ).distanceTo(
+                    new LatLon(
+                      last.coordinate!.getLatitude(),
+                      last.coordinate!.getLongitude()
+                    )
+                  ) < 185.2
+              )
+            : undefined
+          const plan = resolveFlightPlan(
+            direction === 'departure' ? airport.icao! : remote,
+            direction === 'arrival' ? airport.icao! : remote,
+            route,
+            scenario.remoteTerminals[remote],
+            scenario.airwayNetwork
+          )
+          if (
+            scenario.airwayNetwork &&
+            (!plan.complete ||
+              !fallback ||
+              (fallback.maximumAltitude !== undefined &&
+                fallback.altitude > fallback.maximumAltitude))
+          )
+            continue
           options.push({
             airport: airport.icao!,
             remote,
             direction,
             runway: runway.name,
-            route: candidates[0].route,
+            route,
+            plan,
+            fallback,
           })
+          break
+        }
       }
     }
   }
@@ -130,6 +172,7 @@ export const makeFlight = (
       slot + delaySeconds - (option.direction === 'arrival' ? 600 : 120)
     ),
     status: 'scheduled',
+    groundDurationSeconds: 60 + Math.round(random() * 120),
     stand: `${option.direction === 'arrival' ? 'GATE' : 'STAND'} ${1 + (sequence % 80)}`,
   }
 }

@@ -1,4 +1,5 @@
-import { Plane, planeMove, planeAdvance2NextStep } from './Plane'
+import { Plane, planeMove } from './Plane'
+import { planeAdvance2NextStep } from '../navigation/guidance'
 import { Coordinate } from '../valueObjects/Coordinate'
 import { AtsRoute, Step, StepType } from './AtsRoute'
 
@@ -44,6 +45,7 @@ describe('Plane', () => {
   it('wraps a right turn through north and captures a nearby heading target', () => {
     const plane = new Plane()
     try {
+      plane.setGroundContact(false)
       plane.setCurrentSpeedKts(250)
       plane.setCurrentHeadingDegrees(358)
       plane.turnToHeading(90, 'R')

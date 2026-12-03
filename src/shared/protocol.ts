@@ -43,7 +43,35 @@ export type CommandMetadata = {
   planeId?: string
   requestId?: string
 }
+export const IssuedHold = t.intersection([
+  t.type({
+    fix: shortText,
+    inbound: finite,
+    altitude: finite,
+    direction: t.keyof({ L: null, R: null }),
+  }),
+  t.partial({ legMinutes: finite, legNm: finite }),
+])
+export const CoordinationRequest = t.intersection([
+  t.type({
+    type: t.literal('COORDINATE'),
+    requestId: shortText,
+    planeId: shortText,
+    generation: finite,
+    expectedRevision: finite,
+  }),
+  t.partial({
+    routeKey: shortText,
+    runway: shortText,
+    fix: shortText,
+    altitude: finite,
+    speed: finite,
+    hold: IssuedHold,
+  }),
+])
+export type CoordinationRequest = t.TypeOf<typeof CoordinationRequest>
 export const GeneralRequest = t.union([
+  CoordinationRequest,
   SyncRequest,
   t.type({ type: t.literal('RESET'), requestId: shortText }),
 ])
@@ -87,6 +115,10 @@ export const ScheduledFlight = t.intersection([
   t.partial({
     planeId: t.string,
     actualHandoffSeconds: finite,
+    groundDurationSeconds: finite,
+    lifecycle: t.string,
+    controller: t.string,
+    clearanceRevision: finite,
     issue: t.string,
   }),
 ])
@@ -198,6 +230,36 @@ export const PlaneSnapshot = t.intersection([
     schedule: ScheduledFlight,
     runway: t.string,
     phase: t.string,
+    operations: t.intersection([
+      t.type({
+        revision: finite,
+        status: t.string,
+        controller: t.string,
+        responsibility: t.string,
+        handoffOffered: t.boolean,
+      }),
+      t.partial({
+        limit: t.string,
+        altitude: finite,
+        speed: finite,
+        nextFix: t.string,
+        handoffFix: t.string,
+        handoffAltitude: finite,
+        handoffSpeed: finite,
+        holdAuthority: IssuedHold,
+        landingAvailable: t.boolean,
+        landingProfile: t.string,
+        plan: t.type({
+          rules: t.literal('IFR'),
+          revision: finite,
+          complete: t.boolean,
+          segments: t.array(t.string),
+        }),
+        groundDeadline: finite,
+        fallback: t.string,
+        issue: t.string,
+      }),
+    ]),
     ground: t.boolean,
     approach: t.intersection([
       ApproachSnapshot,

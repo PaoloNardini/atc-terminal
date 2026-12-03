@@ -3,6 +3,8 @@ import { AtsRoute, RouteType, Step, StepType } from './entities/AtsRoute'
 import { Coordinate } from './valueObjects/Coordinate'
 import { pilotRadioMessages } from './pilot-radio'
 import { seededRandom } from './SimulationClock'
+import { planeMove } from './entities/Plane'
+import { Waypoint } from './entities/Waypoint'
 const setup = (direction: 'arrival' | 'departure') => {
   const sim = new Simulation({
     simulationId: 'radio',
@@ -39,6 +41,46 @@ const setup = (direction: 'arrival' | 'departure') => {
   plane.setTargetAltitudeFeet(direction === 'arrival' ? 12000 : 5000)
   return { sim, plane }
 }
+it('requests instructions before a direct fix, repeats unanswered calls, and internally holds there', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    sim.context.scenario.waypoints.LAST = Object.assign(new Waypoint(), {
+      name: 'LAST',
+      label: 'LAST',
+      latitude: 42.1,
+      longitude: 12,
+    })
+    plane.setCoordinate(new Coordinate(42.11, 12))
+    plane.setCurrentHeadingDegrees(180)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: { type: 'direct', waypoint: 'LAST' },
+    })
+    expect(plane.navigation.completed).toBe(false)
+    sim.context.elapsedSeconds = 30
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0]).toMatchObject({
+      requestReason: 'onward',
+      text: 'BAW1250, Approaching LAST for further instructions.',
+    })
+    sim.context.elapsedSeconds = 59
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 60
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].requestReason).toBe(
+      'onward'
+    )
+    for (let i = 0; i < 120; i++) planeMove(plane, 1)
+    expect(plane.operations.clearance.status).toBe('holding')
+    expect(plane.navigation.holding.holding).toBe(true)
+    expect(plane.navigation.steps[0].identifier).toBe('LAST')
+    expect(plane.fl_target).toBe(12000)
+    sim.context.elapsedSeconds = 90
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].text).toBe(
+      'BAW1250, Holding at LAST, request further instructions.'
+    )
+  } finally {
+    sim.dispose()
+  }
+})
 it('requests descent before a nominal descent window is lost, without altering targets, and throttles repeats', () => {
   const { sim, plane } = setup('arrival')
   try {
@@ -97,8 +139,11 @@ it('requests onward instructions approaching the terminal fix, checks in once, a
   const { sim, plane } = setup('arrival')
   try {
     plane.setCoordinate(new Coordinate(42.11, 12))
-    plane.navigation.index = 1
-    plane.pilotRadio.awaitingCheckIn = true
+    plane.actor.send({
+      type: 'Initialize navigation',
+      navigation: { ...plane.navigation, index: 1 },
+    })
+    plane.updateRadio({ awaitingCheckIn: true })
     const check = pilotRadioMessages(sim.context, sim.utcNow)
     expect(check[0].text).toBe(
       'BAW1250, ROME control, with you, good afternoon.'
@@ -145,7 +190,7 @@ it('reserves ten seconds for an ATC answer and gives another waiting aircraft a 
   try {
     const other = sim.createPlane()
     other.callsign = 'DLH321'
-    other.pilotRadio.awaitingCheckIn = true
+    other.updateRadio({ awaitingCheckIn: true })
     expect(
       pilotRadioMessages(sim.context, sim.utcNow).map((entry) => entry.planeId)
     ).toEqual([plane.id])
@@ -173,7 +218,7 @@ it('releases the blank only for a valid answer to its owner and preserves it on 
   try {
     const other = sim.createPlane()
     other.callsign = 'DLH321'
-    other.pilotRadio.awaitingCheckIn = true
+    other.updateRadio({ awaitingCheckIn: true })
     pilotRadioMessages(sim.context, sim.utcNow)
     sim.applyCommand({ planeId: other.id, action: { type: 'identify' } })
     expect(sim.context.radioChannel.waitingFor).toBe(plane.id)
@@ -193,7 +238,7 @@ it('releases the blank only for a valid answer to its owner and preserves it on 
       action: { type: 'altitude', feet: 3000 },
     })
     expect(sim.context.radioChannel.waitingFor).toBeUndefined()
-    other.pilotRadio.awaitingCheckIn = true
+    other.updateRadio({ awaitingCheckIn: true })
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
     sim.context.elapsedSeconds = 10
     expect(pilotRadioMessages(sim.context, sim.utcNow)[0].planeId).toBe(
@@ -209,7 +254,7 @@ it('releases the blank only for a valid answer to its owner and preserves it on 
 it('waits at least thirty seconds before repeating unanswered check-ins', () => {
   const { sim, plane } = setup('arrival')
   try {
-    plane.pilotRadio.awaitingCheckIn = true
+    plane.updateRadio({ awaitingCheckIn: true })
     expect(pilotRadioMessages(sim.context, sim.utcNow)[0].kind).toBe('check-in')
     sim.context.elapsedSeconds = 29
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])

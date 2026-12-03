@@ -232,12 +232,12 @@ it('shares bounded communications and fences strip commands against stale aircra
     const readback = (await pilot).entry
     expect(Number.isFinite(Date.parse(readback.recordedAt!))).toBe(true)
     const pilotCount = app.context.communications.filter(
-      (entry) => entry.speaker === 'pilot'
+      (entry) => entry.kind === 'readback'
     ).length
     const invalid = await request(a, 'TALK', 'PLANE0 TO UNKNOWNFIX')
     expect(invalid.status).toBe('error')
     expect(
-      app.context.communications.filter((entry) => entry.speaker === 'pilot')
+      app.context.communications.filter((entry) => entry.kind === 'readback')
     ).toHaveLength(pilotCount)
     expect(readback.speaker).toBe('pilot')
     expect(readback.callsign).toBe(old.callsign)
@@ -276,7 +276,7 @@ it('shares bounded communications and fences strip commands against stale aircra
     expect(stale.status).toBe('error')
     expect(
       app.context.communications.some(
-        (entry) => entry.speaker === 'pilot' && entry.planeId === old.id
+        (entry) => entry.kind === 'readback' && entry.planeId === old.id
       )
     ).toBe(false)
     expect(replacement.heading_target).toBe(before)

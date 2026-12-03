@@ -46,7 +46,7 @@ export class BrowserSpeechOutput implements SpeechOutput {
         profile = {
           voice: voice ? voice.voiceURI || voice.name : undefined,
           pitch: role === 'atc' ? 0.8 : 1 + (index % 5) * 0.08,
-          rate: role === 'atc' ? 0.8 : 0.95 + (index % 3) * 0.04,
+          rate: role === 'atc' ? 0.95 : 0.95 + (index % 3) * 0.04,
         }
         this.voices.set(key, profile)
       }
@@ -55,7 +55,7 @@ export class BrowserSpeechOutput implements SpeechOutput {
       )
       if (voice) utterance.voice = voice
       utterance.pitch = profile.pitch
-      utterance.rate = profile.rate * 1.3
+      utterance.rate = profile.rate * 1.5
       this.finish = resolve
       utterance.onend = () => {
         this.finish = undefined

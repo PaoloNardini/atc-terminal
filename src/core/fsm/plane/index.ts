@@ -1,15 +1,43 @@
+import { simplifiedTrainingProfile } from './landing'
 import { setup, assign } from 'xstate'
+import { newNavigation, type NavigationState } from './navigation'
+import { newPilotRadio } from './radio'
+import { newOperations, type FlightOperations } from './contracts'
+import { reduceAircraft } from './engine'
+import type { AircraftOperation } from './draft'
+import type { Runway } from '../../entities/Runway'
+import type { ScheduledFlight } from '../../../shared/protocol'
 
 export interface AirplaneContext {
-  readonly FL: number // altitude in feet
-  readonly HDG: number // 0...359
-  readonly ROC: number // feet/minute
-  readonly ROT: number // degrees/second
-  readonly KTS: number // 0...999
-  readonly GROUND: boolean
-  readonly PHASE:
+  navigation: NavigationState
+  pilotRadio: ReturnType<typeof newPilotRadio>
+  operations: FlightOperations
+  flightSeconds: number
+  runway?: Runway
+  destination?: string
+  schedule?: ScheduledFlight
+  lastError?: string
+  groundElevation: number
+  contact: 'ground' | 'airborne'
+  landingProfile?: import('./landing').LandingProfile
+  landingStage?: 'flare' | 'rollout'
+  descentReportedFor?: number
+  squawk?: string
+  identifiedUntil?: number
+  pendingStep?: {
+    seconds: number
+    now: number
+    runwayAvailable: boolean
+    previous?: { latitude: number; longitude: number }
+  }
+  FL: number // altitude in feet
+  HDG: number // 0...359
+  ROC: number // feet/minute
+  ROT: number // degrees/second
+  KTS: number // 0...999
+  GROUND: boolean
+  PHASE:
     | 'Rest'
-    | 'Taxi'
     | 'Hold'
     | 'Take-Off-Run'
     | 'Take-Off'
@@ -19,22 +47,53 @@ export interface AirplaneContext {
     | 'App'
     | 'Final'
     | 'Landing'
-    | 'Landed'
     | 'Missed'
-  readonly V2: number
-  readonly MAS: number
-  readonly isDeparting: boolean
-  readonly latitude: number
-  readonly longitude: number
-  readonly TARGET_HDG: number
-  readonly TARGET_FL: number
-  readonly TARGET_KTS: number
-  readonly legacyStatus?: string
-  readonly INITIAL_FL?: number
-  readonly FINAL_FL?: number
+    | 'Holding'
+    | 'AtGate'
+    | 'GroundTransit'
+    | 'LinedUp'
+    | 'RunwayVacated'
+    | 'Completed'
+  V2: number
+  MAS: number
+  isDeparting: boolean
+  latitude: number
+  longitude: number
+  TARGET_HDG: number
+  TARGET_FL: number
+  TARGET_KTS: number
+  legacyStatus?: string
+  INITIAL_FL?: number
+  FINAL_FL?: number
 }
 
 export type AirplaneEvents =
+  | {
+      type: 'Configure landing profile'
+      profile: import('./landing').LandingProfile
+    }
+  | { type: 'Compute guidance' }
+  | { type: 'Integrate motion' }
+  | { type: 'Capture navigation' }
+  | { type: 'Complete step' }
+  | { type: 'Aircraft operation'; operation: AircraftOperation }
+  | {
+      type: 'Simulation step'
+      seconds: number
+      now: number
+      runwayAvailable: boolean
+    }
+  | {
+      type: 'Configure aircraft'
+      runway?: Runway
+      destination?: string
+      schedule?: ScheduledFlight
+      control?: import('./contracts').Controller
+    }
+  | { type: 'Initialize navigation'; navigation: NavigationState }
+  | { type: 'Radio state'; patch: Partial<ReturnType<typeof newPilotRadio>> }
+  | { type: 'Ground movement'; duration: number; now: number }
+  | { type: 'Ground contact'; grounded: boolean; elevation: number }
   | {
       type: 'Update Motion'
       HDG: number
@@ -62,23 +121,52 @@ export type AirplaneEvents =
   | { type: 'Go Around' }
   | { type: 'Schedule Departure' }
   | { type: 'Schedule Arrival' }
-  | { type: 'Clear to Taxi' }
-  | { type: 'Hold position' }
-  | { type: 'Clear to Take-Off'; TARGET_KTS: number }
-  | { type: 'Taking-Off'; TARGET_FL: number }
-  | { type: 'Follow SID' }
-  | { type: 'Enroute' }
-  | { type: 'Start descent' }
-  | { type: 'Start approach' }
-  | { type: 'Estabilish on Final' }
-  | { type: 'Landing' }
-  | { type: 'Landed' }
-  | { type: 'Taxi to Park' }
-  | { type: 'Park' }
+  | { type: 'Identify'; now: number }
   | { type: 'Update Position'; latitude: number; longitude: number }
   | { type: 'Update Heading'; HDG: number }
   | { type: 'Update Speed'; KTS: number }
   | { type: 'Update Altitude'; FL: number }
+
+export const initialAircraftContext = (): AirplaneContext => ({
+  landingProfile: simplifiedTrainingProfile,
+  navigation: newNavigation(),
+  pilotRadio: newPilotRadio(),
+  operations: newOperations(),
+  flightSeconds: 0,
+  groundElevation: 0,
+  contact: 'ground' as const,
+  FL: 0,
+  HDG: 0,
+  ROC: 0,
+  ROT: 0,
+  KTS: 0,
+  GROUND: true,
+  PHASE: 'Rest',
+  V2: 150,
+  MAS: 120,
+  isDeparting: true,
+  latitude: 0,
+  longitude: 0,
+  TARGET_HDG: 0,
+  TARGET_FL: 0,
+  TARGET_KTS: 0,
+})
+
+const activeLegState = (c: AirplaneContext) => {
+  const n = c.navigation,
+    s = n.steps[n.index]
+  if (n.issue) return 'Unable'
+  if (n.completed) return 'Complete'
+  if (!s) return 'AwaitingLeg'
+  if (['HM', 'HA', 'HF'].includes(s.type ?? '')) return 'Hold'
+  if (['CA', 'VA', 'FA'].includes(s.type ?? '')) return 'Altitude'
+  if (['VM', 'FM'].includes(s.type ?? '')) return 'Manual'
+  if (['AF', 'RF'].includes(s.type ?? '')) return 'Arc'
+  if (['CI', 'VI', 'CR', 'VR', 'CD', 'VD', 'FD', 'FC'].includes(s.type ?? ''))
+    return 'Intercept'
+  if (s.type === 'PI') return 'Reversal'
+  return 'Fix'
+}
 
 export const machine = setup({
   types: {
@@ -86,6 +174,21 @@ export const machine = setup({
     events: {} as AirplaneEvents,
   },
   actions: {
+    aircraftOperation: assign(({ context, event }) =>
+      reduceAircraft(context, event)
+    ),
+    computeGuidance: assign(({ context }) =>
+      reduceAircraft(context, { type: 'Compute guidance' })
+    ),
+    integrateMotion: assign(({ context }) =>
+      reduceAircraft(context, { type: 'Integrate motion' })
+    ),
+    captureNavigation: assign(({ context }) =>
+      reduceAircraft(context, { type: 'Capture navigation' })
+    ),
+    completeStep: assign(({ context }) =>
+      reduceAircraft(context, { type: 'Complete step' })
+    ),
     updateMotion: assign(({ event }) =>
       event.type === 'Update Motion'
         ? {
@@ -94,7 +197,8 @@ export const machine = setup({
             FL: event.FL,
             latitude: event.latitude,
             longitude: event.longitude,
-            GROUND: event.FL === 0,
+            GROUND: false,
+            contact: 'airborne',
           }
         : {}
     ),
@@ -104,7 +208,7 @@ export const machine = setup({
     }),
     captureAltitude: assign({
       FL: ({ context }) => context.TARGET_FL,
-      GROUND: ({ context }) => context.TARGET_FL === 0,
+
       ROC: 0,
     }),
     captureSpeed: assign({ KTS: ({ context }) => context.TARGET_KTS }),
@@ -178,21 +282,6 @@ export const machine = setup({
         return 0
       },
     }),
-    setPhaseRest: assign({ PHASE: 'Rest' }),
-    setPhaseTaxi: assign({ PHASE: 'Taxi' }),
-    setPhaseHold: assign({ PHASE: 'Hold' }),
-    setPhaseTakeOffRun: assign({ PHASE: 'Take-Off-Run' }),
-    setPhaseTakeOff: assign({ PHASE: 'Take-Off' }),
-    setPhaseSID: assign({ PHASE: 'SID' }),
-    setPhaseCruise: assign({ PHASE: 'Cruise' }),
-    setPhaseSTAR: assign({ PHASE: 'STAR' }),
-    setPhaseMissed: assign({ PHASE: 'Missed' }),
-    setPhaseApp: assign({ PHASE: 'App' }),
-    setPhaseFinal: assign({ PHASE: 'Final' }),
-    setPhaseLanding: assign({ PHASE: 'Landing' }),
-    setPhaseLanded: assign({ PHASE: 'Landed' }),
-    setDeparting: assign({ isDeparting: true }),
-    setInbound: assign({ isDeparting: false }),
     updatePosition: assign({
       latitude: ({ event }) =>
         event.type === 'Update Position' ? event.latitude : 0,
@@ -214,8 +303,10 @@ export const machine = setup({
         event.type === 'Update Altitude' && context.ROC === 0
           ? event.FL
           : context.TARGET_FL,
-      GROUND: ({ context, event }) =>
-        event.type === 'Update Altitude' ? event.FL === 0 : context.GROUND,
+      GROUND: false,
+      contact: 'airborne',
+      PHASE: ({ context }) =>
+        context.PHASE === 'Rest' ? 'Cruise' : context.PHASE,
       FL: ({ event }) => (event.type === 'Update Altitude' ? event.FL : 0),
     }),
   },
@@ -244,76 +335,28 @@ export const machine = setup({
       if (event.type !== 'Decrease Speed') return false
       return event.TARGET_KTS < context.KTS
     },
-    canTaxi: ({ context }) =>
-      context.GROUND &&
-      context.FL === 0 &&
-      context.ROC === 0 &&
-      context.KTS < 20,
-    canHold: ({ context }) =>
-      context.GROUND &&
-      context.FL === 0 &&
-      context.ROC === 0 &&
-      context.KTS === 0,
-    canTakeOffRun: ({ context, event }) => {
-      if (event.type !== 'Clear to Take-Off') return false
-      return (
-        context.GROUND && context.FL === 0 && event.TARGET_KTS === context.V2
-      )
-    },
-    canTakeOff: ({ context, event }) => {
-      if (event.type !== 'Taking-Off') return false
-      return (
-        !context.GROUND &&
-        context.ROC > 0 &&
-        context.KTS === context.V2 &&
-        event.TARGET_FL > 10
-      )
-    },
-    canFollowSID: ({ context }) =>
-      !context.GROUND && context.FL > 0 && context.KTS > context.V2,
-    canEnroute: ({ context }) =>
-      !context.GROUND && context.FL > 0 && context.KTS > context.V2,
-    canStartDescent: ({ context }) =>
-      !context.GROUND &&
-      context.FL > 0 &&
-      context.KTS > 0 &&
-      context.KTS > context.MAS,
-    canStartApp: ({ context }) =>
-      !context.GROUND && context.FL > 0 && context.KTS > context.MAS,
-    canFinal: ({ context }) =>
-      !context.GROUND && context.FL > 0 && context.KTS > context.MAS,
-    canLanding: ({ context }) =>
-      !context.GROUND && context.FL > 0 && context.KTS > context.MAS,
-    canLanded: ({ context }) =>
-      context.GROUND && context.FL === 0 && context.KTS < 20,
-    canTaxiToPark: ({ context }) =>
-      context.GROUND && context.FL === 0 && context.KTS < 20,
-    canPark: ({ context }) =>
-      context.GROUND && context.FL === 0 && context.KTS === 0,
-    isDeparting: ({ context }) => context.isDeparting,
-    isInbound: ({ context }) => !context.isDeparting,
   },
 }).createMachine({
   id: 'Airplane',
   type: 'parallel',
-  context: {
-    FL: 0,
-    HDG: 0,
-    ROC: 0,
-    ROT: 0,
-    KTS: 0,
-    GROUND: true,
-    PHASE: 'Rest',
-    V2: 150,
-    MAS: 120,
-    isDeparting: true,
-    latitude: 0,
-    longitude: 0,
-    TARGET_HDG: 0,
-    TARGET_FL: 0,
-    TARGET_KTS: 0,
-  },
+  context: initialAircraftContext,
+
   on: {
+    'Configure landing profile': { actions: 'aircraftOperation' },
+    Identify: { actions: 'aircraftOperation' },
+    'Approach Cleared': { actions: 'aircraftOperation' },
+    'Approach Final': { actions: 'aircraftOperation' },
+    'Approach Cancelled': { actions: 'aircraftOperation' },
+    'Go Around': { actions: 'aircraftOperation' },
+    'Schedule Departure': { actions: 'aircraftOperation' },
+    'Schedule Arrival': { actions: 'aircraftOperation' },
+
+    'Aircraft operation': { actions: 'aircraftOperation' },
+    'Configure aircraft': { actions: 'aircraftOperation' },
+    'Initialize navigation': { actions: 'aircraftOperation' },
+    'Radio state': { actions: 'aircraftOperation' },
+    'Ground movement': { actions: 'aircraftOperation' },
+    'Ground contact': { actions: 'aircraftOperation' },
     'Update Motion': { actions: 'updateMotion' },
     'Update Status': { actions: 'updateStatus' },
     'Update Position': {
@@ -347,20 +390,49 @@ export const machine = setup({
         'Reached target FL': { target: '.Rest', actions: 'captureAltitude' },
       },
       states: {
-        Rest: {},
+        Rest: {
+          always: [
+            {
+              target: 'Climbing',
+              guard: ({ context }) =>
+                context.ROC > 0 && context.TARGET_FL > context.FL,
+            },
+            {
+              target: 'Descending',
+              guard: ({ context }) =>
+                context.ROC < 0 && context.TARGET_FL < context.FL,
+            },
+          ],
+        },
         Climbing: {
-          always: {
-            guard: ({ context }) => context.FL >= context.TARGET_FL,
-            target: 'Rest',
-            actions: 'captureAltitude',
-          },
+          always: [
+            {
+              target: 'Descending',
+              guard: ({ context }) =>
+                context.ROC < 0 && context.TARGET_FL < context.FL,
+            },
+            {
+              guard: ({ context }) =>
+                context.ROC === 0 || context.FL === context.TARGET_FL,
+              target: 'Rest',
+              actions: 'captureAltitude',
+            },
+          ],
         },
         Descending: {
-          always: {
-            guard: ({ context }) => context.FL <= context.TARGET_FL,
-            target: 'Rest',
-            actions: 'captureAltitude',
-          },
+          always: [
+            {
+              target: 'Climbing',
+              guard: ({ context }) =>
+                context.ROC > 0 && context.TARGET_FL > context.FL,
+            },
+            {
+              guard: ({ context }) =>
+                context.ROC === 0 || context.FL === context.TARGET_FL,
+              target: 'Rest',
+              actions: 'captureAltitude',
+            },
+          ],
         },
       },
     },
@@ -381,22 +453,46 @@ export const machine = setup({
         'Reached target HDG': { target: '.Rest', actions: 'stopTurn' },
       },
       states: {
-        Rest: {},
+        Rest: {
+          always: [
+            {
+              target: 'Turning Right',
+              guard: ({ context }) =>
+                context.ROT > 0 && context.HDG !== context.TARGET_HDG,
+            },
+            {
+              target: 'Turning Left',
+              guard: ({ context }) =>
+                context.ROT < 0 && context.HDG !== context.TARGET_HDG,
+            },
+          ],
+        },
         'Turning Right': {
-          always: {
-            guard: ({ context }) =>
-              Math.abs(context.HDG - context.TARGET_HDG) < 1e-9,
-            target: 'Rest',
-            actions: 'stopTurn',
-          },
+          always: [
+            { target: 'Turning Left', guard: ({ context }) => context.ROT < 0 },
+            {
+              target: 'Rest',
+              guard: ({ context }) =>
+                context.ROT === 0 ||
+                Math.abs(context.HDG - context.TARGET_HDG) < 1e-9,
+              actions: 'stopTurn',
+            },
+          ],
         },
         'Turning Left': {
-          always: {
-            guard: ({ context }) =>
-              Math.abs(context.HDG - context.TARGET_HDG) < 1e-9,
-            target: 'Rest',
-            actions: 'stopTurn',
-          },
+          always: [
+            {
+              target: 'Turning Right',
+              guard: ({ context }) => context.ROT > 0,
+            },
+            {
+              target: 'Rest',
+              guard: ({ context }) =>
+                context.ROT === 0 ||
+                Math.abs(context.HDG - context.TARGET_HDG) < 1e-9,
+              actions: 'stopTurn',
+            },
+          ],
         },
       },
     },
@@ -417,171 +513,261 @@ export const machine = setup({
         'Reached target KTS': { target: '.Rest', actions: 'captureSpeed' },
       },
       states: {
-        Rest: {},
+        Rest: {
+          always: [
+            {
+              target: 'Accelerating',
+              guard: ({ context }) => context.TARGET_KTS > context.KTS,
+            },
+            {
+              target: 'Decelerating',
+              guard: ({ context }) => context.TARGET_KTS < context.KTS,
+            },
+          ],
+        },
         Accelerating: {
-          always: {
-            guard: ({ context }) => context.KTS >= context.TARGET_KTS,
-            target: 'Rest',
-            actions: 'captureSpeed',
-          },
+          always: [
+            {
+              target: 'Decelerating',
+              guard: ({ context }) => context.TARGET_KTS < context.KTS,
+            },
+            {
+              target: 'Rest',
+              guard: ({ context }) => context.KTS === context.TARGET_KTS,
+            },
+          ],
         },
         Decelerating: {
-          always: {
-            guard: ({ context }) => context.KTS <= context.TARGET_KTS,
-            target: 'Rest',
-            actions: 'captureSpeed',
-          },
+          always: [
+            {
+              target: 'Accelerating',
+              guard: ({ context }) => context.TARGET_KTS > context.KTS,
+            },
+            {
+              target: 'Rest',
+              guard: ({ context }) => context.KTS === context.TARGET_KTS,
+            },
+          ],
         },
       },
     },
     FlightPhase: {
       initial: 'Rest',
-      on: {
-        'Schedule Departure': { target: '.ScheduledHold' },
-        'Schedule Arrival': { target: '.STAR' },
-        'Approach Cancelled': { target: '.STAR' },
-        'Approach Cleared': { target: '.App' },
-        'Approach Final': { target: '.Final' },
-        'Go Around': { target: '.Missed' },
-      },
+      states: Object.fromEntries(
+        [
+          'Rest',
+          'Holding',
+          'AtGate',
+          'GroundTransit',
+          'ScheduledHold',
+          'LinedUp',
+          'Take-Off-Run',
+          'Take-Off',
+          'SID',
+          'Cruise',
+          'STAR',
+          'App',
+          'Final',
+          'Landing',
+          'Missed',
+          'RunwayVacated',
+          'Completed',
+          'Hold',
+        ].map((name) => [
+          name,
+          {
+            id: `phase_${name}`,
+            always: [
+              'Rest',
+              'Holding',
+              'AtGate',
+              'GroundTransit',
+              'LinedUp',
+              'Take-Off-Run',
+              'Take-Off',
+              'SID',
+              'Cruise',
+              'STAR',
+              'App',
+              'Final',
+              'Landing',
+              'Missed',
+              'RunwayVacated',
+              'Completed',
+              'Hold',
+            ]
+              .filter((target) => target !== name)
+              .map((target) => ({
+                target: `#phase_${target}`,
+                guard: ({ context }: { context: AirplaneContext }) =>
+                  context.PHASE === target &&
+                  !(
+                    name === 'ScheduledHold' &&
+                    target === 'Hold' &&
+                    context.operations.clearance.status === 'awaiting'
+                  ),
+              }))
+              .concat(
+                name === 'ScheduledHold'
+                  ? []
+                  : [
+                      {
+                        target: '#phase_ScheduledHold',
+                        guard: ({ context }: { context: AirplaneContext }) =>
+                          context.PHASE === 'Hold' &&
+                          context.operations.clearance.status === 'awaiting',
+                      },
+                    ]
+              ),
+          },
+        ])
+      ),
+    },
+    FlightProcessing: {
+      initial: 'Idle',
       states: {
-        Missed: { entry: 'setPhaseMissed' },
-        ScheduledHold: {
-          entry: 'setPhaseHold',
+        Idle: {
           on: {
-            'Clear to Take-Off': {
-              target: 'Take-Off-Run',
-              guard: 'canTakeOffRun',
+            'Simulation step': {
+              target: 'Guidance',
+              actions: 'aircraftOperation',
             },
           },
         },
-        Rest: {
-          entry: 'setPhaseRest',
-          on: {
-            'Clear to Taxi': {
-              target: 'Taxi',
-              guard: 'canTaxi',
-              actions: 'setDeparting',
+        Guidance: { entry: 'computeGuidance', always: 'Integration' },
+        Integration: { entry: 'integrateMotion', always: 'Capture' },
+        Capture: { entry: 'captureNavigation', always: 'Completion' },
+        Completion: { entry: 'completeStep', always: 'Idle' },
+      },
+    },
+    Navigation: {
+      initial: 'vector',
+      states: Object.fromEntries(
+        ['vector', 'direct', 'procedure', 'radial', 'hold'].map((name) => [
+          name,
+          {
+            id: `navigation_${name}`,
+            ...(name === 'procedure'
+              ? {
+                  initial: 'AwaitingLeg',
+                  states: Object.fromEntries(
+                    [
+                      'AwaitingLeg',
+                      'Fix',
+                      'Altitude',
+                      'Manual',
+                      'Arc',
+                      'Intercept',
+                      'Reversal',
+                      'Hold',
+                      'Complete',
+                      'Unable',
+                    ].map((leg) => [
+                      leg,
+                      {
+                        id: `leg_${leg}`,
+                        always: [
+                          'AwaitingLeg',
+                          'Fix',
+                          'Altitude',
+                          'Manual',
+                          'Arc',
+                          'Intercept',
+                          'Reversal',
+                          'Hold',
+                          'Complete',
+                          'Unable',
+                        ]
+                          .filter((next) => next !== leg)
+                          .map((next) => ({
+                            target: `#leg_${next}`,
+                            guard: ({
+                              context,
+                            }: {
+                              context: AirplaneContext
+                            }) => activeLegState(context) === next,
+                          })),
+                      },
+                    ])
+                  ),
+                }
+              : {}),
+            always: ['vector', 'direct', 'procedure', 'radial', 'hold']
+              .filter((target) => target !== name)
+              .map((target) => ({
+                target: `#navigation_${target}`,
+                guard: ({ context }: { context: AirplaneContext }) =>
+                  context.navigation.mode === target,
+              })),
+          },
+        ])
+      ),
+    },
+    Responsibility: {
+      initial: 'local',
+      states: Object.fromEntries(
+        ['local', 'background', 'incoming', 'outgoing', 'transferred'].map(
+          (name) => [
+            name,
+            {
+              id: `responsibility_${name}`,
+              always: [
+                'local',
+                'background',
+                'incoming',
+                'outgoing',
+                'transferred',
+              ]
+                .filter((target) => target !== name)
+                .map((target) => ({
+                  target: `#responsibility_${target}`,
+                  guard: ({ context }: { context: AirplaneContext }) =>
+                    context.operations.responsibility === target,
+                })),
             },
+          ]
+        )
+      ),
+    },
+    Clearance: {
+      initial: 'awaiting',
+      states: Object.fromEntries(
+        ['awaiting', 'executing', 'requesting', 'holding', 'unable'].map(
+          (name) => [
+            name,
+            {
+              id: `clearance_${name}`,
+              always: [
+                'awaiting',
+                'executing',
+                'requesting',
+                'holding',
+                'unable',
+              ]
+                .filter((target) => target !== name)
+                .map((target) => ({
+                  target: `#clearance_${target}`,
+                  guard: ({ context }: { context: AirplaneContext }) =>
+                    context.operations.clearance.status === target,
+                })),
+            },
+          ]
+        )
+      ),
+    },
+    Radio: {
+      initial: 'silent',
+      states: {
+        silent: {
+          always: {
+            target: 'waiting',
+            guard: ({ context }) => !!context.pilotRadio.awaitingReply,
           },
         },
-        Taxi: {
-          entry: 'setPhaseTaxi',
-          on: {
-            'Hold position': {
-              target: 'Hold',
-              guard: 'canHold',
-            },
-            Park: {
-              target: 'Rest',
-              guard: 'canPark',
-            },
-          },
-          after: {
-            180000: [
-              { target: 'Hold', guard: 'isDeparting' },
-              { target: 'Rest', guard: 'isInbound' },
-            ],
-          },
-        },
-        Hold: {
-          entry: 'setPhaseHold',
-          on: {
-            'Clear to Take-Off': {
-              target: 'Take-Off-Run',
-              guard: 'canTakeOffRun',
-            },
-          },
-          after: {
-            60000: { target: 'Take-Off-Run' },
-          },
-        },
-        'Take-Off-Run': {
-          entry: 'setPhaseTakeOffRun',
-          on: {
-            'Taking-Off': {
-              target: 'Take-Off',
-              guard: 'canTakeOff',
-            },
-          },
-          after: {
-            30000: { target: 'Take-Off' },
-          },
-        },
-        'Take-Off': {
-          entry: 'setPhaseTakeOff',
-          on: {
-            'Follow SID': {
-              target: 'SID',
-              guard: 'canFollowSID',
-            },
-          },
-        },
-        SID: {
-          entry: 'setPhaseSID',
-          on: {
-            Enroute: {
-              target: 'Cruise',
-              guard: 'canEnroute',
-            },
-          },
-        },
-        Cruise: {
-          entry: 'setPhaseCruise',
-          on: {
-            'Start descent': {
-              target: 'STAR',
-              guard: 'canStartDescent',
-            },
-          },
-        },
-        STAR: {
-          entry: 'setPhaseSTAR',
-          on: {
-            'Start approach': {
-              target: 'App',
-              guard: 'canStartApp',
-            },
-          },
-        },
-        App: {
-          entry: 'setPhaseApp',
-          on: {
-            'Estabilish on Final': {
-              target: 'Final',
-              guard: 'canFinal',
-            },
-          },
-        },
-        Final: {
-          entry: 'setPhaseFinal',
-          on: {
-            Landing: {
-              target: 'Landing',
-              guard: 'canLanding',
-            },
-          },
-        },
-        Landing: {
-          entry: 'setPhaseLanding',
-          on: {
-            Landed: {
-              target: 'Landed',
-              guard: 'canLanded',
-            },
-          },
-        },
-        Landed: {
-          entry: 'setPhaseLanded',
-          on: {
-            'Taxi to Park': {
-              target: 'Taxi',
-              guard: 'canTaxiToPark',
-              actions: 'setInbound',
-            },
-          },
-          after: {
-            60000: { target: 'Taxi', actions: 'setInbound' },
+        waiting: {
+          always: {
+            target: 'silent',
+            guard: ({ context }) => !context.pilotRadio.awaitingReply,
           },
         },
       },

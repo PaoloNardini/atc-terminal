@@ -3,6 +3,8 @@ import { parseRadio } from './commands'
 it.each([
   ['C FIX', { type: 'direct', waypoint: 'FIX' }],
   ['C TO', { type: 'takeoff' }],
+  ['LINEUP', { type: 'lineup' }],
+  ['LAND', { type: 'land' }],
   ['REL', { type: 'release' }],
   ['CH TWR', { type: 'handoff', station: 'TWR' }],
   ['CH ATC', { type: 'handoff', station: 'ATC' }],

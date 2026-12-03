@@ -5,6 +5,7 @@ import { SocketMsgType } from '../entities/SocketMsgType'
 it('decodes compact and spaced instructions without changing other aircraft', async () => {
   const app = createApplication()
   const plane = new Plane()
+  plane.setGroundContact(false)
   const other = new Plane()
   plane.callsign = 'PLANE0'
   other.callsign = 'PLANE1'
@@ -36,6 +37,7 @@ it.each([
 ])('rejects %s without changing aircraft targets', async (instruction) => {
   const app = createApplication()
   const plane = new Plane()
+  plane.setGroundContact(false)
   plane.callsign = 'PLANE0'
   app.context.planes.push(plane)
   try {
@@ -56,6 +58,7 @@ it.each([
 it('reports applied actions when a later instruction fails', async () => {
   const app = createApplication()
   const plane = new Plane()
+  plane.setGroundContact(false)
   plane.callsign = 'PLANE0'
   app.context.planes.push(plane)
   try {
@@ -117,6 +120,7 @@ it('awaits scenario completion and reports loading failure as an error', async (
 it('rejects ambiguous callsign prefixes and converts high flight levels to feet', async () => {
   const app = createApplication()
   const a = new Plane()
+  a.setGroundContact(false)
   const b = new Plane()
   a.callsign = 'PLANE0'
   b.callsign = 'PLANE1'

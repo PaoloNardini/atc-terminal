@@ -1,3 +1,4 @@
+import { Coordinate } from './valueObjects/Coordinate'
 import { Simulation } from './Simulation'
 import { parseRadio } from './commands'
 import { planeSnapshot } from './snapshots'
@@ -12,13 +13,13 @@ it('hands aircraft away without losing guidance, requires REL, and preserves cle
     const targets = [plane.heading_target, plane.speed_target, plane.fl_target]
     const nav = plane.navigation
     simulation.applyCommand({ planeId: plane.id, action: { type: 'continue' } })
-    expect(plane.navigation).toBe(nav)
+    expect(plane.navigation).toEqual(nav)
     simulation.applyCommand({
       planeId: plane.id,
       action: { type: 'handoff', station: 'TWR' },
     })
     expect(planeSnapshot(plane).control).toBe('tower')
-    expect(plane.navigation).toBe(nav)
+    expect(plane.navigation).toEqual(nav)
     expect(() =>
       simulation.applyCommand({
         planeId: plane.id,
@@ -72,7 +73,10 @@ it('preserves octal squawk leading zeroes and times IDENT using paused/scaled si
     expect(plane.identifying).toBe(true)
     simulation.tick(8)
     expect(plane.identifying).toBe(false)
-    plane.navigation.completed = true
+    plane.actor.send({
+      type: 'Initialize navigation',
+      navigation: { ...plane.navigation, completed: true },
+    })
     expect(() =>
       simulation.applyCommand({
         planeId: plane.id,
@@ -93,6 +97,16 @@ it('supports C fix / C TO aliases but rejects unavailable approach and go-around
     longitude: 12,
   })
   simulation.context.scenario.waypoints.FIX = fix
+  simulation.context.scenario.publishedHolds = [
+    {
+      fix: 'FIX',
+      coordinate: new Coordinate(42, 12),
+      inbound: 90,
+      direction: 'R',
+      altitude: 3000,
+      legMinutes: 1,
+    },
+  ]
   try {
     const direct = parseRadio(`${plane.callsign} C FIX`)
     if (direct.type !== 'aircraft') throw Error('Expected aircraft command')
@@ -109,12 +123,16 @@ it('supports C fix / C TO aliases but rejects unavailable approach and go-around
       expect(() =>
         simulation.applyCommand({ planeId: plane.id, action })
       ).toThrow(/destination|active final/)
-      expect(plane.navigation).toBe(nav)
+      expect(plane.navigation).toEqual(nav)
     }
     plane.setCurrentAltitudeFeet(0)
     plane.setCurrentSpeedKts(0)
     plane.actor.send({ type: 'Schedule Departure' })
     plane.runway = { takeoff: true } as typeof plane.runway
+    simulation.applyCommand({
+      planeId: plane.id,
+      action: { type: 'altitude', feet: 5000 },
+    })
     const takeoff = parseRadio(`${plane.callsign} C TO`)
     if (takeoff.type !== 'aircraft') throw Error('Expected aircraft command')
     simulation.applyCommand({

@@ -12,6 +12,7 @@ docs/*
 !docs/schedule.md
 !docs/improve1.md
 !docs/approaches.md
+!docs/fsm.md
 !docs/database_scenario.md
 !docs/atc-plane-conversation.md
 !docs/validation/

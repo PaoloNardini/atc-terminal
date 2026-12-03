@@ -6,6 +6,9 @@ import { Runway } from './Runway'
 import { Waypoint } from './Waypoint'
 
 export class Scenario {
+  airwayNetwork?: import('../flight-plan').AirwayNetwork
+  remoteTerminals: Record<string, import('../flight-plan').TerminalData> = {}
+  publishedHolds: import('../fsm/plane/contracts').HoldAuthority[] = []
   source?: { cycle: string; version: string }
   diagnostics: string[] = []
   remoteAirports: { icao: string; latitude: number; longitude: number }[] = []

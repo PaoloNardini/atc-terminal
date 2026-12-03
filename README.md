@@ -1,4 +1,5 @@
 # atc-terminal
+
 ATC Terminal Area Simulator - Air Traffic Control Radar e RNAV realistic simulation
 
 This is a radar console simulation for ATC (air traffic control) of a TMA (terminal area)
@@ -6,14 +7,14 @@ This is a radar console simulation for ATC (air traffic control) of a TMA (termi
 This is not a game, but a real simulation of what an air traffic controller is required to manage every day, handling arrivals and departures in more than one airport in the same area.
 
 The bundled historical navigation database has broad geographic coverage. Active guidance currently supports the procedure subset listed below; complete RNAV execution remains planned.
-   
+
 The operator is required to interact with planes sending commands and instructions based on the real radio communications and phraseology.
 
 Optional browser speech playback is available for pilot messages and ATC instructions. Keyboard commands remain the input; speech recognition is still planned.
 
 The active TypeScript application runs the authoritative simulation on Node.js and displays the radar in each browser. The root JavaScript application remains available as a legacy implementation.
 
-Due to screen graphic complexity a high resolution screen (at least 1920x1080 and 24") is recommended. A normal graphic card is acceptable. 
+Due to screen graphic complexity a high resolution screen (at least 1920x1080 and 24") is recommended. A normal graphic card is acceptable.
 
 The active application uses TypeScript, Node.js, Socket.IO and PixiJS. Geographic calculations use Chris Veness's functions (www.movable-type.co.uk). The retained root browser application uses CreateJS and jQuery from its own static assets.
 
@@ -146,24 +147,26 @@ Use the full callsign, for example `AZA100 H270 S240 F120`. Compact and spaced
 numeric parameters are accepted. Multiple instructions execute left to right; a failure
 stops the remainder and reports the instructions already applied.
 
-| Command after callsign | Behavior |
-| --- | --- |
-| `H270`, `HDG270` | Fly heading 270; replaces lateral route guidance |
-| `L270`, `LEFT270`, `R270`, `RIGHT270` | Turn in the specified direction to the heading |
-| `S240`, `SPD240` | Set speed in knots |
-| `F120`, `FL120` | Set altitude to flight level × 100 feet: FL120 = 12,000 ft |
-| `TO FIX`, `C FIX` | Fly direct to a unique known waypoint |
-| `PROC NAME` | Follow a unique supported procedure; unsupported legs reject the change |
-| `TAKEOFF`, `C TO` | Depart from the scheduled holding point on an available departure runway |
-| `HOLD FIX 180` | Hold over the fix with inbound radial 180 (basic guidance) |
-| `RAD 180 TO FIX`, `RAD 180 FROM FIX` | Intercept/follow an inbound or outbound radial |
-| `C RUNWAY [APP NAME] [VIA TRANSITION]` | Clear an executable published destination approach |
-| `GA` | Fly the assigned published missed approach, retaining the final path to MAP when early |
-| `REL` | Accept return of radio control from tower/enroute ATC |
-| `CH TWR`, `CH ATC` | Transfer radio control to tower/enroute ATC; preserve flight guidance |
-| `SQ 0042` | Assign a four-digit octal transponder code; leading zeroes are preserved |
-| `ID` | Show IDENT and highlight the aircraft for 18 simulation seconds |
-| `CAI` | Continue the current clearance without restarting its route or targets |
+| Command after callsign                 | Behavior                                                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `H270`, `HDG270`                       | Fly heading 270; replaces lateral route guidance                                       |
+| `L270`, `LEFT270`, `R270`, `RIGHT270`  | Turn in the specified direction to the heading                                         |
+| `S240`, `SPD240`                       | Set speed in knots                                                                     |
+| `F120`, `FL120`                        | Set altitude to flight level × 100 feet: FL120 = 12,000 ft                             |
+| `TO FIX`, `C FIX`                      | Fly direct to a unique known waypoint                                                  |
+| `PROC NAME`                            | Follow a unique supported procedure; unsupported legs reject the change                |
+| `LINEUP`                               | Line up and wait after explicit transfer acceptance and runway availability checks     |
+| `LAND`                                 | Separate landing authority using the labelled simplified training profile              |
+| `TAKEOFF`, `C TO`                      | Depart from the scheduled holding point on an available departure runway               |
+| `HOLD FIX 180`                         | Hold over the fix with inbound radial 180 (basic guidance)                             |
+| `RAD 180 TO FIX`, `RAD 180 FROM FIX`   | Intercept/follow an inbound or outbound radial                                         |
+| `C RUNWAY [APP NAME] [VIA TRANSITION]` | Clear an executable published destination approach                                     |
+| `GA`                                   | Fly the assigned published missed approach, retaining the final path to MAP when early |
+| `REL`                                  | Accept return of radio control from tower/enroute ATC                                  |
+| `CH TWR`, `CH ATC`                     | Transfer radio control to tower/enroute ATC; preserve flight guidance                  |
+| `SQ 0042`                              | Assign a four-digit octal transponder code; leading zeroes are preserved               |
+| `ID`                                   | Show IDENT and highlight the aircraft for 18 simulation seconds                        |
+| `CAI`                                  | Continue the current clearance without restarting its route or targets                 |
 
 Scheduled handoff automatically puts an aircraft on your frequency. After `CH TWR` or
 `CH ATC`, flight continues but further instructions require `REL`. This is shared control
@@ -205,16 +208,15 @@ Recognized commands (enter in the upper-right box labelled "enter radio message"
 - < plane > C < rwy > -> Clear to the final approach to runway
 - < plane > CH TWR -> Change radio frequency to TWR (for landing when estabilished on the runway final path)
 - < plane > CH ATC -> Change radio frequency to ATC (for departures when outside control zone)
-- < plane > HOLD  < fix > < radial > -> Hold over a fix, radial indicates coarse of inbound leg of the holding pattern
-- < plane > RAD  < radial > TO/FROM < fix > -> Intercept and follow the radial to / from the indicated fix
+- < plane > HOLD < fix > < radial > -> Hold over a fix, radial indicates coarse of inbound leg of the holding pattern
+- < plane > RAD < radial > TO/FROM < fix > -> Intercept and follow the radial to / from the indicated fix
 - < plane > GA -> Go Around, abort landing and follow the missed approach standard procedure
-- < plane > SQ  < trasponder > -> Squack the trasponder code, i.e. insert the given 4 digits code in the plane transponder (not used if AUTOSQUACK = 1)
+- < plane > SQ < trasponder > -> Squack the trasponder code, i.e. insert the given 4 digits code in the plane transponder (not used if AUTOSQUACK = 1)
 - < plane > ID -> Squack Ident, i.e. identify the plane on the radar screen by its callsing instead of trasponder code (not used if AUTOIDENT = 1)
 - < plane > CAI -> Continue As Instructed , continue your own flight as cleared
 
+Note: You can't interact and send instructions with a plane until you have accepted the release (REL command) from the tower or other ATC. Until a plane is released and identified only the transponder code and FL is showed on the radar.
 
-Note: You can't interact and send instructions with a plane until you have accepted the release (REL command) from the tower or other ATC. Until a plane is released and identified only the transponder code and FL is showed on the radar.  
-  
 Departures planes, follows a random selected SID route (standard instrument departure).
 
 Arrivals planes, follows a random selected STAR route (standard approach route).
@@ -222,7 +224,9 @@ Arrivals planes, follows a random selected STAR route (standard approach route).
 Note: planes without instructions usually holds over the last waypoint of their cleared route. You must avoid this!
 
 # Console switches
+
 The first line of switches control the show/hide status of the following screen elements:
+
 - NAV -> navigation aids (vor/dme/ndb/ils markers)
 - FIX -> main fixes
 - WPT -> minor waypoints
@@ -234,6 +238,7 @@ The first line of switches control the show/hide status of the following screen 
 The second line of switches control the show/hide status of the labels of the corresponding switch
 
 The third line of switches includes:
+
 - [P] - Pause / Resume simulation
 - x2 - Double speed the simulation (the upper left timer run twice faster)
 
@@ -242,13 +247,16 @@ You can move the screen by dragging it with the mouse, and zooming in/out with m
 By clicking the mouse on a plane strip, or on the plane itself on the screen, the planned route will be showed until the mouse is released.
 
 # Current limitations and known bugs
+
 - All planes are B737-800 (same performances)
 - Airlines are randomly selected among world real airlines. No country specific airlines are selected at the moment
 - Departure planes hold on the last fix of their SID route if have no further instructions, even if released to ATC (with CH ATC command)
 - Final descend path is very steep and usually the plane level shows zero sligthly before the runway
 
 # Planned features
-_(not ordered by importance or implementation time)
+
+\_(not ordered by importance or implementation time)
+
 - Parameters configuration panel
 - Runway status configuration panel with wind indication
 - Departures clearence must include final ATS route to intercept and follow
@@ -261,7 +269,13 @@ _(not ordered by importance or implementation time)
 - Score board based on your performance as ATC operator
 - ... more
 
-
 # Licence
+
 This software is released under the GNU GPL v3 Licence
-See the file LICENCE for the whole text. 
+See the file LICENCE for the whole text.
+
+Aircraft operation is now actor-owned; see [the FSM implementation record](docs/fsm.md#14-implementation-record--3-december-2026). Background flights appear before local handoff. Select a background strip to coordinate its assignment, then accept `REL` when its handoff conditions are offered. The coordinator applies accepted amendments immediately with revision fencing. Direct/procedure radio clearances acknowledge only the issued instructions. The pilot requests onward instructions before the last cleared fix and, if unanswered, holds there internally without adding holding instructions to the ATC readback.
+
+Database traffic now requires a published airway connection and a valid local fallback hold. Missing dependencies can reduce the available schedule or leave no compatible candidate. Runtime landing uses the labelled, user-approved simplified training profile; issue `LAND` independently of approach clearance. Approach clearance alone executes the published missed procedure at MAP. The existing motion model and physical runway occupancy do not implement aircraft-specific performance, protected holding airspace, wake rules or separation minima.
+
+After building, `node scripts/fsm-smoke.mjs` runs the isolated multiwindow coordination check.

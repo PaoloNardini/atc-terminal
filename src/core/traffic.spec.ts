@@ -77,7 +77,9 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
     expect(
       traffic.flights[1].scheduledSeconds - traffic.flights[0].scheduledSeconds
     ).toBe(SLOT_INTERVALS[4])
-    const pending = traffic.flights.find((f) => f.direction === 'arrival')!
+    const pending = traffic.flights.find(
+      (f) => f.direction === 'arrival' && f.handoffSeconds > 180
+    )!
     const previewTime = Math.max(0, pending.handoffSeconds - 100)
     simulation.context.elapsedSeconds = previewTime
     const track = trafficSnapshot(simulation.context).pendingTracks.find(
@@ -91,7 +93,9 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
           'arrival'
       )
     ).toBe(true)
-    expect(simulation.context.planes).toHaveLength(0)
+    expect(simulation.context.planes.every((p) => p.control !== 'local')).toBe(
+      true
+    )
     simulation.context.elapsedSeconds = pending.handoffSeconds - 50
     const closer = trafficSnapshot(simulation.context).pendingTracks.find(
       (t) => t.flightId === pending.id
@@ -113,7 +117,10 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
     expect(JSON.stringify(traffic)).toBe(before)
     simulation.setPaused(false)
     advance(simulation, 1200)
-    expect(traffic.flights.some((f) => f.status === 'active')).toBe(true)
+    expect(simulation.context.planes.length).toBeGreaterThan(0)
+    expect(simulation.context.planes.every((p) => p.control !== 'local')).toBe(
+      true
+    )
     expect(new Set(simulation.context.planes.map((p) => p.id)).size).toBe(
       simulation.context.planes.length
     )
@@ -133,7 +140,11 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
         planeId: departure.id,
         action: { type: 'speed', knots: 250 },
       })
-    ).toThrow('holding point')
+    ).toThrow('another frequency')
+    simulation.applyCommand({
+      planeId: departure.id,
+      action: { type: 'release' },
+    })
     simulation.applyCommand({
       planeId: departure.id,
       action: { type: 'takeoff' },

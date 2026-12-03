@@ -494,3 +494,21 @@ body:not(.layout-mode) #workspace-status:empty {
 .procedure-inventory { padding: .6rem; }
 .procedure-inventory ul { max-height: 20rem; overflow: auto; padding-left: 1.4rem; }
 .procedure-inventory code { user-select: text; }
+
+.coordination-editor form {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.5rem;
+}
+.coordination-editor label {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.coordination-editor input,
+.coordination-editor select {
+  min-width: 0;
+  color: inherit;
+  background: #171d25;
+  border: 1px solid #56616e;
+}

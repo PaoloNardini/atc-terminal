@@ -6,6 +6,7 @@ import { createNewHttpServer } from './gateways/http'
 import * as config from './config'
 import D from 'debug'
 import { randomUUID } from 'crypto'
+import { CoordinationRequest } from './shared/protocol'
 import type { CommandMetadata, CommandResult } from './shared/protocol'
 import type { Subscription } from './shared/protocol'
 import { createNewSocket } from './infrastructure/socket'
@@ -211,7 +212,11 @@ export const createApplication = (
               message: 'Server is shutting down',
               appliedActions: [],
             }
-          if (msgType === SocketMsgType.MSG_TALK || payload === 'RESET')
+          if (
+            msgType === SocketMsgType.MSG_TALK ||
+            payload === 'RESET' ||
+            CoordinationRequest.is(payload)
+          )
             await scheduler.settle()
           const output = await useCases.handleCommand({
             msgType,

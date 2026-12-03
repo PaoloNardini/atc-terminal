@@ -51,6 +51,7 @@ export const commandSuggestions = (
       step: 'ready',
     })
   if (plane.control && plane.control !== 'local') {
+    if (plane.operations && !plane.operations.handoffOffered) return []
     add(
       'REL',
       'Accept release',
@@ -93,12 +94,23 @@ export const commandSuggestions = (
       'Current assigned transponder code. Type any four octal digits to change it.',
       20
     )
-  const ground = plane.ground === true || plane.fl === 0
+  const ground = plane.ground === true
   const runway = scenario?.runways.find(
     (r) => r.icao === plane.departure && r.name === plane.runway
   )
   if (ground) {
-    if (plane.phase === 'Hold' && plane.speed === 0 && runway?.takeoff)
+    if (plane.phase === 'Hold' && runway?.takeoff)
+      add(
+        'LINEUP',
+        `Line up RWY ${plane.runway}`,
+        'Authorize runway entry after checking traffic.',
+        90
+      )
+    if (
+      ['Hold', 'LinedUp'].includes(plane.phase ?? '') &&
+      plane.speed === 0 &&
+      runway?.takeoff
+    )
       add(
         'TAKEOFF',
         `Take off RWY ${plane.runway}`,
@@ -106,6 +118,13 @@ export const commandSuggestions = (
         100
       )
   } else {
+    if (plane.approach && plane.operations?.landingAvailable)
+      add(
+        'LAND',
+        `Land RWY ${plane.runway}`,
+        'Separate landing authority; verify final and runway conditions.',
+        80
+      )
     if (
       plane.approach &&
       plane.approach.phase !== 'missed' &&

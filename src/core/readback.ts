@@ -1,6 +1,7 @@
 import type { AircraftAction } from './commands'
 import type { CommandResult } from '../shared/protocol'
-const heading = (degrees: number) => String(degrees % 360).padStart(3, '0')
+const heading = (degrees: number) =>
+  String(Math.round(degrees) % 360).padStart(3, '0')
 /** Acknowledges only applied instructions; never reports maneuver completion. */
 export const instructionPhrases = (
   plane: {
@@ -41,9 +42,9 @@ export const instructionPhrases = (
       case 'heading':
         return `${action.direction === 'L' ? 'turn left ' : action.direction === 'R' ? 'turn right ' : ''}heading ${heading(action.heading)}`
       case 'speed':
-        return `maintain ${action.knots} knots`
+        return `maintain ${Math.round(action.knots)} knots`
       case 'altitude':
-        return `${action.feet > plane.altitude ? 'climb to' : action.feet < plane.altitude ? 'descend to' : 'maintain'} flight level ${String(action.feet / 100)}`
+        return `${action.feet > plane.altitude ? 'climb to' : action.feet < plane.altitude ? 'descend to' : 'maintain'} flight level ${Math.round(action.feet / 100)}`
       case 'direct':
         return `direct ${action.waypoint}`
       case 'procedure':
@@ -52,6 +53,10 @@ export const instructionPhrases = (
         return `intercept radial ${heading(action.radial)} ${action.inbound ? 'to' : 'from'} ${action.waypoint}`
       case 'hold':
         return `hold at ${action.waypoint}, inbound radial ${heading(action.radial)}`
+      case 'lineup':
+        return `line up and wait${plane.runway ? ` runway ${plane.runway}` : ''}`
+      case 'land':
+        return `cleared to land${plane.runway ? ` runway ${plane.runway}` : ''}`
       case 'takeoff':
         return `cleared for takeoff${plane.runway ? ` runway ${plane.runway}` : ''}`
     }

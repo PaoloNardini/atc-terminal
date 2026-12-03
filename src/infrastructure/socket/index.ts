@@ -8,6 +8,7 @@ import type {
 import { SocketMsgType } from '../../core/entities/SocketMsgType'
 import {
   GeneralRequest,
+  CoordinationRequest,
   SyncRequest,
   TalkRequest,
   CommandText,
@@ -89,6 +90,9 @@ export function createNewSocket({ httpServer }: { httpServer: http.Server }) {
                   subscriptions = next
                   for (const topic of subscriptions) socket.join(room(topic))
                   payload = 'SYNC'
+                } else if (CoordinationRequest.is(raw)) {
+                  requestId = raw.requestId
+                  payload = raw
                 } else {
                   requestId = raw.requestId
                   payload = 'RESET'

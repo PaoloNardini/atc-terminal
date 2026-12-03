@@ -133,7 +133,7 @@ it('selects a named transition and refuses ambiguity, unsupported legs and close
         action: { type: 'approach', runway: '34R' },
       })
     ).toThrow('Select approach')
-    expect(plane.navigation).toBe(nav)
+    expect(plane.navigation).toEqual(nav)
     plane.airp_dest = 'LIRF'
     expect(() =>
       sim.applyCommand({
@@ -141,7 +141,7 @@ it('selects a named transition and refuses ambiguity, unsupported legs and close
         action: { type: 'approach', runway: '16C', procedure: 'I16C' },
       })
     ).toThrow('No executable')
-    expect(plane.navigation).toBe(nav)
+    expect(plane.navigation).toEqual(nav)
     const transition = scenery.atsRoutes.find(
       (r) =>
         r.type === RouteType.APPTR &&
@@ -170,7 +170,7 @@ it('selects a named transition and refuses ambiguity, unsupported legs and close
         action: { type: 'approach', runway: '16R', procedure: 'I16RY' },
       })
     ).toThrow('available')
-    expect(plane.navigation).toBe(current)
+    expect(plane.navigation).toEqual(current)
   } finally {
     sim.dispose()
   }
@@ -316,16 +316,20 @@ it('holds below entry altitude and reports leaving level when the slope is captu
     for (let seconds = 0; seconds < 600; seconds += 2) {
       const messages = sim.tick(2).communications
       reported =
-        messages.some((c) => c.text.includes('Leaving flight level')) ||
-        reported
+        messages.some(
+          (c) =>
+            c.kind === 'request' && c.text.includes('cleared for the approach')
+        ) || reported
       if (plane.navigation.approach?.verticalCaptured && reported) break
     }
     expect(plane.navigation.approach?.verticalCaptured).toBe(true)
     reported =
       sim
         .tick(2)
-        .communications.some((c) => c.text.includes('Leaving flight level')) ||
-      reported
+        .communications.some(
+          (c) =>
+            c.kind === 'request' && c.text.includes('cleared for the approach')
+        ) || reported
     expect(reported).toBe(true)
   } finally {
     sim.dispose()
@@ -349,7 +353,7 @@ it('waits for confirmation before reversing toward the initial fix and accepts a
       procedure: route.name,
     }
     sim.applyCommand({ planeId: plane.id, action })
-    expect(plane.navigation).toBe(nav)
+    expect(plane.navigation).toEqual(nav)
     expect(plane.pilotRadio.turnQuestion).toContain('inbound to')
     sim.applyCommand({ planeId: plane.id, action: { type: 'confirm' } })
     expect(plane.navigation).not.toBe(nav)
@@ -393,9 +397,12 @@ it('calculates descent to the initial fix from above and reports leaving its lev
     })
     const messages = sim.tick(2).communications
     expect(plane.fl).toBeLessThan(altitude + 3000)
-    expect(messages.some((c) => c.text.includes('Leaving flight level'))).toBe(
-      true
-    )
+    expect(
+      messages.some(
+        (c) =>
+          c.kind === 'request' && c.text.includes('cleared for the approach')
+      )
+    ).toBe(true)
     for (
       let seconds = 0;
       seconds < 300 && plane.navigation.index === 0;

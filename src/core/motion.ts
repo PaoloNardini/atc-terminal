@@ -7,7 +7,11 @@ export const headingDifference = (from: number, to: number) =>
   ((to - from + 540) % 360) - 180
 
 /** Feet, knots, degrees, feet/minute, degrees/second, seconds; distance in nautical miles. */
-export const integrateMotion = (state: AirplaneContext, seconds: number) => {
+export const integrateMotion = (
+  state: AirplaneContext,
+  seconds: number,
+  speedRate = 1.5
+) => {
   if (!Number.isFinite(seconds) || seconds < 0)
     throw new Error('Elapsed seconds must be finite and nonnegative')
   let heading = state.HDG
@@ -23,7 +27,7 @@ export const integrateMotion = (state: AirplaneContext, seconds: number) => {
   const speedDelta = state.TARGET_KTS - state.KTS
   const speed =
     state.KTS +
-    Math.sign(speedDelta) * Math.min(Math.abs(speedDelta), 1.5 * seconds)
+    Math.sign(speedDelta) * Math.min(Math.abs(speedDelta), speedRate * seconds)
   const altitudeDelta = state.TARGET_FL - state.FL
   const altitude =
     state.ROC === 0

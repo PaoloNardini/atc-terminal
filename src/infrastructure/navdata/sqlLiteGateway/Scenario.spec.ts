@@ -15,6 +15,8 @@ import { scenarioSnapshot } from '../../../core/snapshots'
 import { ScenarioSnapshot } from '../../../shared/protocol'
 let root: string, file: string
 const schema: Record<string, string> = {
+  tbl_holdings:
+    'waypoint_identifier,waypoint_latitude,waypoint_longitude,inbound_holding_course,turn_direction,minimum_altitude,leg_length,leg_time',
   tbl_header: 'version,current_airac',
   tbl_airports:
     'airport_identifier,airport_identifier_3letter,airport_name,airport_ref_latitude,airport_ref_longitude',

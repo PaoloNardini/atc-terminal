@@ -1,5 +1,5 @@
 import { createActor } from 'xstate'
-import { machine } from './index'
+import { machine, initialAircraftContext } from './index'
 
 describe('Airplane FSM', () => {
   beforeEach(() => {
@@ -14,7 +14,7 @@ describe('Airplane FSM', () => {
     const actor = createActor(machine).start()
     const snapshot = actor.getSnapshot()
 
-    expect(snapshot.value).toEqual({
+    expect(snapshot.value).toMatchObject({
       Vertical: 'Rest',
       Horizontal: 'Rest',
       Speed: 'Rest',
@@ -47,6 +47,7 @@ describe('Airplane FSM', () => {
             FlightPhase: 'Rest',
           },
           context: {
+            ...initialAircraftContext(),
             FL: 10000,
             HDG: 0,
             ROC: 0,
@@ -84,6 +85,7 @@ describe('Airplane FSM', () => {
             FlightPhase: 'Rest',
           },
           context: {
+            ...initialAircraftContext(),
             FL: 30000,
             HDG: 0,
             ROC: 0,
@@ -121,6 +123,7 @@ describe('Airplane FSM', () => {
             FlightPhase: 'Rest',
           },
           context: {
+            ...initialAircraftContext(),
             FL: 10000,
             HDG: 0,
             ROC: 0,
@@ -178,6 +181,7 @@ describe('Airplane FSM', () => {
             FlightPhase: 'Rest',
           },
           context: {
+            ...initialAircraftContext(),
             FL: 10000,
             HDG: 0,
             ROC: 0,
@@ -212,6 +216,7 @@ describe('Airplane FSM', () => {
             FlightPhase: 'Rest',
           },
           context: {
+            ...initialAircraftContext(),
             FL: 10000,
             HDG: 0,
             ROC: 0,
@@ -237,29 +242,27 @@ describe('Airplane FSM', () => {
     })
   })
 
-  describe('Flight Phase Flow', () => {
-    it('should transition through flight phases via events', () => {
-      const actor = createActor(machine).start()
-
-      actor.send({ type: 'Clear to Taxi' })
-      expect(actor.getSnapshot().value).toMatchObject({ FlightPhase: 'Taxi' })
-
-      actor.send({ type: 'Hold position' })
-      expect(actor.getSnapshot().value).toMatchObject({ FlightPhase: 'Hold' })
-
-      actor.send({ type: 'Clear to Take-Off', TARGET_KTS: 150 })
-      expect(actor.getSnapshot().value).toMatchObject({
-        FlightPhase: 'Take-Off-Run',
-      })
+  it('ground readiness does not grant takeoff authority', () => {
+    const actor = createActor(machine).start()
+    actor.send({ type: 'Ground movement', now: 0, duration: 20 })
+    expect(actor.getSnapshot().context.PHASE).toBe('GroundTransit')
+    actor.send({
+      type: 'Simulation step',
+      seconds: 20,
+      now: 20,
+      runwayAvailable: true,
     })
-
-    it('should reject Clear to Take-Off if TARGET_KTS is not V2', () => {
-      const actor = createActor(machine).start()
-      actor.send({ type: 'Clear to Taxi' })
-      actor.send({ type: 'Hold position' })
-
-      actor.send({ type: 'Clear to Take-Off', TARGET_KTS: 100 })
-      expect(actor.getSnapshot().value).toMatchObject({ FlightPhase: 'Hold' })
+    expect(actor.getSnapshot().context.PHASE).toBe('Hold')
+    expect(
+      actor.getSnapshot().context.operations.clearance.permissions.takeoff
+    ).toBe(false)
+    actor.send({
+      type: 'Simulation step',
+      seconds: 200,
+      now: 220,
+      runwayAvailable: true,
     })
+    expect(actor.getSnapshot().context.PHASE).toBe('Hold')
+    actor.stop()
   })
 })
