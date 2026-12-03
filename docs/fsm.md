@@ -596,3 +596,11 @@ Validation: all 38 suites / 251 tests pass, including combined climb/descent soc
 The actor distinguishes assignment from actual entry and counts full circuits on returns to the holding fix. Explicit HOLD commands generate entry/assigned-level status reports without an onward question. Radio requests wait for both a completed circuit and the assigned level. Status reports use the shared `report` communication kind, do not await an answer, and remain eligible for pilot speech. The MAINTAIN alias is parsed as CAI/continue and offered for holding aircraft. As confirmed by the user, either answer preserves navigation/motion targets and defers the next question until the next completed circuit. Level amendments also renew the circuit gate. Existing automatic fallback requests remain supported.
 
 Validation: all 39 suites / 258 tests pass. Coverage includes actual entry/full-circuit flight, descent lasting beyond the first circuit, no reply reservation for reports, repeated CAI/MAINTAIN continuation, and pilot speech of status reports. Server/client typechecks, server/assets builds, formatting and diff checks pass.
+
+### Standard speed for explicit holding
+
+The user selected 250 kt (the legacy approach target) as the standard speed for HOLD approach and entry. Assigning an explicit hold now sets that speed target immediately and projects it into the operational clearance, without changing actual speed instantaneously. The target persists on entry and throughout the pattern. Later explicit speed instructions remain authoritative. Published procedure/fallback holding restrictions retain their existing handling.
+
+Regression coverage flies a 400-kt inbound aircraft to its holding fix, verifies normal deceleration to 250 kt before entry, maintains 250 kt for a full circuit, and verifies that a later 210-kt clearance is respected without exiting the hold.
+
+Validation: all 39 suites / 261 tests pass; server/client typechecks, server build, formatting and diff checks pass.

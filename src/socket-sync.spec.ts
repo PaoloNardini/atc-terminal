@@ -39,6 +39,45 @@ const request = (
       )
   })
 
+it('shares x3/x5 speed changes and settles elapsed time at the previous rate', async () => {
+  let now = 0
+  const app = createApplication({ now: () => now })
+  const address = (await app.listen(0)) as AddressInfo
+  const sockets = [0, 1].map(() =>
+    io(`http://127.0.0.1:${address.port}`, {
+      autoConnect: false,
+      reconnection: false,
+    })
+  )
+  try {
+    const ready = sockets.map((socket) => event(socket, 'GEN'))
+    sockets.forEach((socket) => socket.connect())
+    await Promise.all(ready)
+    for (const [rate, elapsed] of [
+      [3, 1],
+      [5, 4],
+      [1, 9],
+    ] as const) {
+      const changed = event<SimulationSnapshot>(
+        sockets[1],
+        'GEN',
+        (snapshot) => snapshot.time.rate === rate
+      )
+      now += 1000
+      expect((await request(sockets[0], 'TALK', `!X${rate}`)).status).toBe(
+        'success'
+      )
+      const snapshot = await changed
+      expect(SimulationSnapshot.is(snapshot)).toBe(true)
+      expect(snapshot.time.elapsedSeconds).toBe(elapsed)
+      expect(app.context.rate).toBe(rate)
+    }
+  } finally {
+    sockets.forEach((socket) => socket.disconnect())
+    await app.close()
+  }
+})
+
 it.each([
   [17000, 12000, 'Descending'],
   [12000, 17000, 'Climbing'],

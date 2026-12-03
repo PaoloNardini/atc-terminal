@@ -302,6 +302,7 @@ export const executeClearance = (
         10,
         'R'
       )
+      clearance.speed = plane.speed_target
       break
   }
   if (previous && !c.navigation.approach) {

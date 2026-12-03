@@ -242,9 +242,16 @@ export const createApplication = (
           // Do not charge pre-command wall time at a newly selected speed or after reset.
           if (
             output.result.appliedActions.some((action) =>
-              ['RESET', 'PAUSE', 'RESUME', 'X1', 'X2', 'LOADSCENARIO'].includes(
-                action
-              )
+              [
+                'RESET',
+                'PAUSE',
+                'RESUME',
+                'X1',
+                'X2',
+                'X3',
+                'X5',
+                'LOADSCENARIO',
+              ].includes(action)
             )
           )
             scheduler.rebase()

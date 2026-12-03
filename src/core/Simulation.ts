@@ -69,10 +69,10 @@ export class Simulation {
     this.assertActive()
     this.context.paused = paused
   }
-  setRate(rate: 1 | 2) {
+  setRate(rate: 1 | 2 | 3 | 5) {
     this.assertActive()
-    if (rate !== 1 && rate !== 2)
-      throw new Error('Simulation rate must be 1 or 2')
+    if (![1, 2, 3, 5].includes(rate))
+      throw new Error('Simulation rate must be 1, 2, 3 or 5')
     this.context.rate = rate
     this.context.parameters.speedX2 = rate === 2
   }

@@ -105,7 +105,7 @@ are provider-dependent; automated browser checks use fake output rather than pla
 
 ## Explicit holding assignments
 
-`HOLD GONGA 90 FL75` suppresses ordinary onward, descent and higher-level requests while inbound or changing level. The pilot instead sends one report upon entering the holding and one upon reaching the assigned level, when those events occur separately. Examples:
+`HOLD GONGA 90 FL75` sets the user-selected standard approach-speed target of 250 kt immediately, keeping that target through inbound flight, entry and the holding pattern. Speed changes use the existing acceleration/deceleration model; later explicit ATC speed instructions override this default. It suppresses ordinary onward, descent and higher-level requests while inbound or changing level. The pilot instead sends one report upon entering the holding and one upon reaching the assigned level, when those events occur separately. Examples:
 
 - `TST1, entering holding over GONGA, descending to FL 75.`
 - `TST1, maintain FL 75, inbound to GONGA holding.`

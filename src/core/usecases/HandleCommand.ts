@@ -156,9 +156,14 @@ export const createUseCase =
           case 'RESUME':
           case 'X1':
           case 'X2':
+          case 'X3':
+          case 'X5':
             if (control === 'PAUSE' || control === 'RESUME')
               simulation.setPaused(control === 'PAUSE')
-            else simulation.setRate(control === 'X2' ? 2 : 1)
+            else
+              simulation.setRate(
+                ({ X1: 1, X2: 2, X3: 3, X5: 5 } as const)[control]
+              )
             await useCases.dispatch({
               context,
               msgType: SocketMsgType.MSG_GENERAL,

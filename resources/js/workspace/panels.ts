@@ -677,6 +677,8 @@ export class PanelRenderer implements IContentRenderer {
       ['Resume', '!RESUME'],
       ['×1', '!X1'],
       ['×2', '!X2'],
+      ['×3', '!X3'],
+      ['×5', '!X5'],
     ])
       actions.append(button(label, () => this.send(text), this.host.notice))
     const complexity = this.complexitySelect()

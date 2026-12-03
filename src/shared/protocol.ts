@@ -371,7 +371,7 @@ export const StateHeader = t.type({
   revision: finite,
   time: t.type({
     elapsedSeconds: finite,
-    rate: t.union([t.literal(1), t.literal(2)]),
+    rate: t.union([t.literal(1), t.literal(2), t.literal(3), t.literal(5)]),
     paused: t.boolean,
     discardedSeconds: finite,
   }),

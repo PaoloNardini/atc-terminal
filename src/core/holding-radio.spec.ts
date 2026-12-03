@@ -6,21 +6,22 @@ import { pilotRadioMessages } from './pilot-radio'
 import { parseRadio } from './commands'
 import { Communication } from '../shared/protocol'
 
-const setup = (altitude = 10000) => {
+const setup = (altitude = 10000, speed = 180) => {
   const sim = new Simulation({ random: seededRandom(42) })
   const plane = sim.createPlane()
   plane.callsign = 'TST1'
   plane.setCoordinate(new Coordinate(0, -0.05))
   plane.setCurrentHeadingDegrees(90)
-  plane.setCurrentSpeedKts(180)
-  plane.setSpeedKts(180)
+  plane.setCurrentSpeedKts(speed)
+  plane.setSpeedKts(speed)
   plane.setCurrentAltitudeFeet(altitude)
-  sim.context.scenario.waypoints.GONGA = Object.assign(new Waypoint(), {
-    name: 'GONGA',
-    label: 'GONGA',
-    latitude: 0,
-    longitude: 0,
-  })
+  sim.context.scenario.waypoints['tbl_terminal_waypoints|LIRQLIGONGA'] =
+    Object.assign(new Waypoint(), {
+      name: 'tbl_terminal_waypoints|LIRQLIGONGA',
+      label: 'GONGA',
+      latitude: 0,
+      longitude: 0,
+    })
   sim.applyCommand({
     planeId: plane.id,
     action: { type: 'hold', waypoint: 'GONGA', radial: 90 },
@@ -33,6 +34,55 @@ const setup = (altitude = 10000) => {
   plane.actor.send({ type: 'Altitude read back', target: 7500 })
   return { sim, plane }
 }
+
+it('slows to standard approach speed inbound and maintains it on entry and through holding', () => {
+  const { sim, plane } = setup(7500, 400)
+  try {
+    plane.setCoordinate(new Coordinate(0, -0.3))
+    expect(plane.speed).toBe(400)
+    expect(plane.speed_target).toBe(250)
+    expect(plane.operations.clearance.speed).toBe(250)
+    sim.tick(2)
+    expect(plane.speed).toBe(397)
+    expect(plane.navigation.holding.entered).toBe(false)
+    for (
+      let seconds = 0;
+      seconds < 1800 && !plane.navigation.holding.entered;
+      seconds += 2
+    )
+      sim.tick(2)
+    expect(plane.navigation.holding.entered).toBe(true)
+    expect(plane.speed).toBe(250)
+    for (
+      let seconds = 0;
+      seconds < 1800 && plane.navigation.holding.completedCircuits < 1;
+      seconds += 2
+    ) {
+      sim.tick(2)
+      expect(plane.speed).toBe(250)
+      expect(plane.speed_target).toBe(250)
+    }
+    expect(plane.navigation.holding.completedCircuits).toBe(1)
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('honors a subsequent explicit speed clearance while continuing to hold', () => {
+  const { sim, plane } = setup(7500, 250)
+  try {
+    sim.applyCommand({
+      planeId: plane.id,
+      action: { type: 'speed', knots: 210 },
+    })
+    for (let seconds = 0; seconds < 60; seconds += 2) sim.tick(2)
+    expect(plane.speed).toBe(210)
+    expect(plane.speed_target).toBe(210)
+    expect(plane.navigation.mode).toBe('hold')
+  } finally {
+    sim.dispose()
+  }
+})
 
 it('reports entering while descending and never asks onward before completing a circuit at its assigned level', () => {
   const { sim, plane } = setup()
@@ -50,6 +100,8 @@ it('reports entering while descending and never asks onward before completing a 
             text: 'TST1, entering holding over GONGA, descending to FL 75.',
           })
           expect(plane.navigation.holding.entered).toBe(true)
+          expect(message.speechText).toContain('over gonga')
+          expect(message.speechText).not.toContain('tbl_terminal_waypoints')
           expect(plane.pilotRadio.awaitingReply).toBeUndefined()
         }
         if (message.requestReason === 'onward') {

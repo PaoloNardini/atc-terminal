@@ -12,7 +12,7 @@ export class Context {
   elapsedSeconds = 0
   discardedSeconds = 0
   paused = false
-  rate: 1 | 2 = 1
+  rate: 1 | 2 | 3 | 5 = 1
   constructor(simulationId: string = randomUUID()) {
     this.simulationId = simulationId
   }

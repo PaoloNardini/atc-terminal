@@ -72,7 +72,7 @@ a failed load preserves the running state. `!LS ICAO` centres the simulation at 
 Command results appear beside the originating form and in Communications; partial
 results list instructions already applied, so review state before resubmitting. Aircraft commands
 include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
-Use `!PAUSE`, `!RESUME`, `!X2`, and `!X1` to control simulation time. The shared
+Use `!PAUSE`, `!RESUME`, and `!X1` / `!X2` / `!X3` / `!X5` (or the matching speed buttons) to control simulation time. The shared
 clock/status line shows elapsed simulation seconds, rate, pause state, and discarded
 catch-up seconds. Delayed aircraft transitions pause and accelerate with this clock.
 Long server stalls catch up at most ten real seconds per sample; extra time is
@@ -173,7 +173,7 @@ Scheduled handoff automatically puts an aircraft on your frequency. After `CH TW
 state, not a simulation of another controller's decisions or a real radio frequency.
 Administrative instructions are allowed at the holding point; flight instructions still
 require takeoff first. `CAI` / `MAINTAIN` reject a completed or failed route needing new instructions.
-After `HOLD GONGA 90 FL75`, the pilot reports holding entry or reaching FL75 without requesting further instructions. It may request onward instructions only after a full holding circuit and reaching FL75. Answering `CAI` or `MAINTAIN` keeps the current hold and defers the next request until another completed circuit.
+`HOLD` assigns the standard 250 kt approach-speed target while inbound, entering and holding; actual speed changes smoothly, and later explicit speed instructions override the default. After `HOLD GONGA 90 FL75`, the pilot reports holding entry or reaching FL75 without requesting further instructions. It may request onward instructions only after a full holding circuit and reaching FL75. Answering `CAI` or `MAINTAIN` keeps the current hold and defers the next request until another completed circuit.
 IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
 IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
 

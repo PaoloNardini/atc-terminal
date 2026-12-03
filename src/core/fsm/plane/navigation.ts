@@ -12,6 +12,7 @@ import { Coordinate } from '../../valueObjects/Coordinate'
 import { LatLon } from '../../../helpers/latlon'
 import { coordsFromCoarseDistance } from '../../../helpers/geomath'
 import { headingDifference, normalizeHeading } from '../../motion'
+import { PLANE_APPROACH_SPEED_KTS } from '../../constants'
 
 export interface NavigationState {
   legProgress?: LegProgress
@@ -469,7 +470,7 @@ const configureHold = (
     radial,
     legNm,
     direction,
-    holding_identifier: fix.name,
+    holding_identifier: fix.label || fix.name,
   }
   setTarget(plane, a.lat, a.lon)
 }
@@ -490,6 +491,7 @@ export const planeHoldingPattern = (
     throw new Error('Invalid holding pattern')
   plane.navigation = newNavigation()
   plane.navigation.mode = 'hold'
+  plane.setSpeedKts(PLANE_APPROACH_SPEED_KTS)
   configureHold(plane, fix, normalizeHeading(radial), legNm, direction)
   plane.pilotRadio.holding = { entryReported: false, requestAfterCircuit: 1 }
   updateGuidance(plane)
