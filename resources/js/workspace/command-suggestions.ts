@@ -63,6 +63,12 @@ export const commandSuggestions = (
     )
   }
   add(
+    'ROGER',
+    'Acknowledge pilot report',
+    'Acknowledge a non-request pilot message without changing its clearance.',
+    35
+  )
+  add(
     'ID',
     'Squawk ident',
     'Highlight this aircraft for 18 simulation seconds.',

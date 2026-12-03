@@ -36,6 +36,10 @@ export const instructionPhrases = (
         return 'ident'
       case 'continue':
         return 'continuing as instructed'
+      case 'maintain':
+        return 'maintaining as instructed'
+      case 'roger':
+        return 'ROGER'
       case 'approach':
         return `cleared approach runway ${action.runway}${(plane.approach ?? action.procedure) ? `, via ${plane.approach ?? action.procedure}` : ''}${action.transition ? ` transition ${action.transition}` : ''}`
       case 'goaround':
@@ -69,16 +73,17 @@ export const pilotReadback = (
   actions: AircraftAction[],
   result: CommandResult
 ): string => {
-  if (result.status === 'error' || !actions.length) return ''
+  const readbackActions = actions.filter((action) => action.type !== 'roger')
+  if (result.status === 'error' || !readbackActions.length) return ''
   if (
-    actions.length === 1 &&
+    readbackActions.length === 1 &&
     plane.turnQuestion &&
-    actions.some((a) => a.type === 'approach' || a.type === 'procedure')
+    readbackActions.some((a) => a.type === 'approach' || a.type === 'procedure')
   )
     return `${plane.callsign}, ${plane.turnQuestion}?`
-  const phrases = instructionPhrases(plane, actions, result).map(
+  const phrases = instructionPhrases(plane, readbackActions, result).map(
     (phrase, index) => {
-      const action = actions[index]
+      const action = readbackActions[index]
       if (
         plane.turnQuestion &&
         (action.type === 'approach' || action.type === 'procedure')

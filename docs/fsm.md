@@ -604,3 +604,9 @@ The user selected 250 kt (the legacy approach target) as the standard speed for 
 Regression coverage flies a 400-kt inbound aircraft to its holding fix, verifies normal deceleration to 250 kt before entry, maintains 250 kt for a full circuit, and verifies that a later 210-kt clearance is respected without exiting the hold.
 
 Validation: all 39 suites / 261 tests pass; server/client typechecks, server build, formatting and diff checks pass.
+
+### Manual ROGER and MAINTAIN wording
+
+As confirmed by the user, ROGER is a manual ATC command. It acknowledges a non-request report/readback/check-in without changing operational context or creating a pilot acknowledgment loop. The actor clears an acknowledged check-in but rejects ROGER for a pending instruction request or approach confirmation. Actual descent status transmissions are categorized as reports. MAINTAIN retains the CAI continuation/circuit behavior but has distinct phraseology: ATC says `Ok Maintain`, and the pilot reads back `maintaining as instructed`. The ATC composer offers ROGER alongside the existing actions.
+
+Validation: all 39 suites / 265 tests pass. Socket tests cover manual acknowledgments of status reports/check-ins with no pilot readback loop and exact MAINTAIN wording; holding tests preserve operational state on ROGER and retain pending requests when ROGER is invalid. Server/client typechecks, server/assets builds, formatting and diff checks pass.

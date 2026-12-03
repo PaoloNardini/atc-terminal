@@ -78,6 +78,8 @@ export const executeClearance = (
     'squawk',
     'identify',
     'continue',
+    'maintain',
+    'roger',
     'correction',
   ].includes(action.type)
   if (
@@ -92,6 +94,18 @@ export const executeClearance = (
       'Aircraft is at the holding point; issue TAKEOFF before flight instructions'
     )
   switch (action.type) {
+    case 'roger':
+      if (
+        c.pilotRadio.awaitingReply?.kind === 'request' ||
+        c.pilotRadio.pendingApproach
+      )
+        throw Error(
+          'Pilot is requesting instructions or confirmation; issue the appropriate clearance'
+        )
+      c.pilotRadio.awaitingReply = undefined
+      c.pilotRadio.awaitingCheckIn = false
+      c.pilotRadio.lastCommand = now
+      return
     case 'confirm':
       if (!c.pilotRadio.pendingApproach)
         throw Error('No approach turn awaiting confirmation')
@@ -131,6 +145,7 @@ export const executeClearance = (
       c.identifiedUntil = now + 18
       break
     case 'continue':
+    case 'maintain':
       if (c.navigation.issue || c.navigation.completed)
         throw Error('No executable remaining clearance; issue new instructions')
       if (c.navigation.mode === 'hold' && c.pilotRadio.holding)

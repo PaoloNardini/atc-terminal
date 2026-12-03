@@ -65,7 +65,7 @@ export const pilotRadioMessages = (
       reason: 'descent' | 'higher' | 'onward' | undefined
     if (state.descentReports.length) {
       text = `${plane.callsign}, ${state.descentReports.shift()}.`
-      kind = 'request'
+      kind = 'report'
       key = 'descent-report'
     } else if (
       state.awaitingCheckIn ||

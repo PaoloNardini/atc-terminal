@@ -362,7 +362,7 @@ it('holds below entry altitude and reports leaving level when the slope is captu
       reported =
         messages.some(
           (c) =>
-            c.kind === 'request' && c.text.includes('cleared for the approach')
+            c.kind === 'report' && c.text.includes('cleared for the approach')
         ) || reported
       if (plane.navigation.approach?.verticalCaptured && reported) break
     }
@@ -372,7 +372,7 @@ it('holds below entry altitude and reports leaving level when the slope is captu
         .tick(2)
         .communications.some(
           (c) =>
-            c.kind === 'request' && c.text.includes('cleared for the approach')
+            c.kind === 'report' && c.text.includes('cleared for the approach')
         ) || reported
     expect(reported).toBe(true)
   } finally {
@@ -444,7 +444,7 @@ it('calculates descent to the initial fix from above and reports leaving its lev
     expect(
       messages.some(
         (c) =>
-          c.kind === 'request' && c.text.includes('cleared for the approach')
+          c.kind === 'report' && c.text.includes('cleared for the approach')
       )
     ).toBe(true)
     for (

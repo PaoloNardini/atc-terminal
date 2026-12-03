@@ -11,7 +11,8 @@ it.each([
   ['SQ 0421', { type: 'squawk', code: '0421' }],
   ['ID', { type: 'identify' }],
   ['CAI', { type: 'continue' }],
-  ['MAINTAIN', { type: 'continue' }],
+  ['MAINTAIN', { type: 'maintain' }],
+  ['ROGER', { type: 'roger' }],
   ['C 16L', { type: 'approach', runway: '16L' }],
   ['GA', { type: 'goaround' }],
 ])('parses legacy instruction %s', (instruction, action) => {

@@ -111,6 +111,8 @@ export const atcRadioMessage = (
           return 'squawk ident'
         case 'continue':
           return 'continue as instructed'
+        case 'maintain':
+          return 'Ok Maintain'
         case 'goaround':
           return 'go around, follow the published missed approach'
         default:

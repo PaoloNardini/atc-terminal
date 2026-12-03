@@ -7,6 +7,8 @@ import { makeScenarioGateway } from './infrastructure/navdata/plainTextGateway/S
 import { createApplication } from './start'
 import { PlaneMessage, SimulationSnapshot } from './shared/protocol'
 import type { CommandResult } from './shared/protocol'
+import { Coordinate } from './core/valueObjects/Coordinate'
+import { Waypoint } from './core/entities/Waypoint'
 
 const event = <T>(
   socket: Socket,
@@ -38,6 +40,89 @@ const request = (
         error ? reject(error) : resolve(result)
       )
   })
+
+it.each(['report', 'check-in'] as const)(
+  'acknowledges a pilot %s with manual ROGER without a readback loop',
+  async (kind) => {
+    const app = createApplication({ now: () => 0 })
+    const address = (await app.listen(0)) as AddressInfo
+    const plane = app.simulation.createPlane()
+    plane.callsign = 'TST1'
+    plane.setCoordinate(new Coordinate(0, -0.05))
+    plane.setCurrentHeadingDegrees(90)
+    plane.setCurrentSpeedKts(250)
+    plane.setCurrentAltitudeFeet(7500)
+    app.context.scenario.waypoints.GONGA = Object.assign(new Waypoint(), {
+      name: 'GONGA',
+      label: 'GONGA',
+      latitude: 0,
+      longitude: 0,
+    })
+    app.simulation.applyCommand({
+      planeId: plane.id,
+      action: { type: 'hold', waypoint: 'GONGA', radial: 90 },
+    })
+    app.simulation.applyCommand({
+      planeId: plane.id,
+      action: { type: 'altitude', feet: 7500 },
+    })
+    if (kind === 'check-in') plane.updateRadio({ awaitingCheckIn: true })
+    const socket = io(`http://127.0.0.1:${address.port}`, {
+      autoConnect: false,
+      reconnection: false,
+    })
+    try {
+      const ready = event(socket, 'GEN')
+      socket.connect()
+      await ready
+      const reported = event<import('./shared/protocol').RadioMessage>(
+        socket,
+        'RADIO',
+        (message) => message.entry.kind === kind
+      )
+      for (let i = 0; i < 15; i++)
+        await app.useCases.timerTick({
+          context: app.context,
+          useCases: app.useCases,
+          elapsedSeconds: 2,
+        })
+      expect((await reported).entry.speaker).toBe('pilot')
+      const navigation = plane.navigation,
+        clearance = plane.operations.clearance,
+        pilotMessages = app.context.communications.filter(
+          (entry) => entry.speaker === 'pilot'
+        ).length
+      const acknowledged = event<import('./shared/protocol').RadioMessage>(
+        socket,
+        'RADIO',
+        (message) => message.entry.rawCommand === 'TST1 ROGER'
+      )
+      expect((await request(socket, 'TALK', 'TST1 ROGER')).status).toBe(
+        'success'
+      )
+      expect((await acknowledged).entry.text).toBe('TST1, ROGER.')
+      expect(
+        app.context.communications.filter((entry) => entry.speaker === 'pilot')
+      ).toHaveLength(pilotMessages)
+      expect(plane.navigation).toEqual(navigation)
+      expect(plane.operations.clearance).toEqual(clearance)
+      expect(plane.pilotRadio.awaitingReply).toBeUndefined()
+      expect(plane.pilotRadio.awaitingCheckIn).toBe(false)
+      const maintained = event<import('./shared/protocol').RadioMessage>(
+        socket,
+        'RADIO',
+        (message) => message.entry.rawCommand === 'TST1 MAINTAIN'
+      )
+      expect((await request(socket, 'TALK', 'TST1 MAINTAIN')).status).toBe(
+        'success'
+      )
+      expect((await maintained).entry.text).toBe('TST1, Ok Maintain.')
+    } finally {
+      socket.disconnect()
+      await app.close()
+    }
+  }
+)
 
 it('shares x3/x5 speed changes and settles elapsed time at the previous rate', async () => {
   let now = 0

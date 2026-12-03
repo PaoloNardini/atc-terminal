@@ -167,6 +167,7 @@ stops the remainder and reports the instructions already applied.
 | `SQ 0042`                              | Assign a four-digit octal transponder code; leading zeroes are preserved               |
 | `ID`                                   | Show IDENT and highlight the aircraft for 18 simulation seconds                        |
 | `CAI`, `MAINTAIN`                      | Continue the current clearance; in a hold, wait another circuit before requesting onward instructions |
+| `ROGER`                                | Manually acknowledge a pilot report or check-in without changing the clearance |
 
 Scheduled handoff automatically puts an aircraft on your frequency. After `CH TWR` or
 `CH ATC`, flight continues but further instructions require `REL`. This is shared control
@@ -174,6 +175,7 @@ state, not a simulation of another controller's decisions or a real radio freque
 Administrative instructions are allowed at the holding point; flight instructions still
 require takeoff first. `CAI` / `MAINTAIN` reject a completed or failed route needing new instructions.
 `HOLD` assigns the standard 250 kt approach-speed target while inbound, entering and holding; actual speed changes smoothly, and later explicit speed instructions override the default. After `HOLD GONGA 90 FL75`, the pilot reports holding entry or reaching FL75 without requesting further instructions. It may request onward instructions only after a full holding circuit and reaching FL75. Answering `CAI` or `MAINTAIN` keeps the current hold and defers the next request until another completed circuit.
+Use `TST1 ROGER` to acknowledge non-request pilot messages; it transmits `TST1, ROGER.` and produces no pilot readback. Requests still need an appropriate instruction. `TST1 MAINTAIN` transmits `TST1, Ok Maintain.`
 IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
 IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
 

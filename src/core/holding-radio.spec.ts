@@ -135,6 +135,17 @@ it('reports reaching the assigned level inbound without requesting instructions 
     })
     expect(plane.pilotRadio.awaitingReply).toBeUndefined()
     expect(sim.context.radioChannel.waitingFor).toBeUndefined()
+    const navigation = plane.navigation,
+      operations = plane.operations,
+      targets = [plane.fl_target, plane.speed_target, plane.heading_target],
+      holdingRadio = plane.pilotRadio.holding
+    sim.applyCommand({ planeId: plane.id, action: { type: 'roger' } })
+    expect(plane.navigation).toEqual(navigation)
+    expect(plane.operations).toEqual(operations)
+    expect([plane.fl_target, plane.speed_target, plane.heading_target]).toEqual(
+      targets
+    )
+    expect(plane.pilotRadio.holding).toEqual(holdingRadio)
     sim.context.elapsedSeconds = 2000
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
     expect(plane.navigation.holding.completedCircuits).toBe(0)
@@ -184,6 +195,11 @@ it.each(['CAI', 'MAINTAIN'])(
           .tick(2)
           .communications.some((message) => message.requestReason === 'onward')
       expect(asked).toBe(true)
+      const pending = plane.pilotRadio.awaitingReply
+      expect(() =>
+        sim.applyCommand({ planeId: plane.id, action: { type: 'roger' } })
+      ).toThrow('requesting instructions')
+      expect(plane.pilotRadio.awaitingReply).toEqual(pending)
       const circuits = plane.navigation.holding.completedCircuits,
         navigation = plane.navigation
       const parsed = parseRadio(`TST1 ${command}`)

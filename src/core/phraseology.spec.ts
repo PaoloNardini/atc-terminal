@@ -5,6 +5,26 @@ const result = {
   message: 'Applied',
   appliedActions: ['F120'],
 }
+it('uses ROGER for acknowledgment without a pilot readback and transmits MAINTAIN as Ok Maintain', () => {
+  const plane = { callsign: 'TST1', altitude: 7500 }
+  expect(atcRadioMessage(plane, [{ type: 'roger' }], result)).toBe(
+    'TST1, ROGER.'
+  )
+  expect(pilotReadback(plane, [{ type: 'roger' }], result)).toBe('')
+  expect(atcRadioMessage(plane, [{ type: 'maintain' }], result)).toBe(
+    'TST1, Ok Maintain.'
+  )
+  expect(pilotReadback(plane, [{ type: 'maintain' }], result)).toBe(
+    'maintaining as instructed, TST1.'
+  )
+  expect(
+    pilotReadback(
+      plane,
+      [{ type: 'roger' }, { type: 'altitude', feet: 9000 }],
+      result
+    )
+  ).toBe('Climbing to FL 90, leaving now 75, TST1.')
+})
 it.each([
   ['GINAR', 'ginar'],
   ['GONGA', 'gonga'],

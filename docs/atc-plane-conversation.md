@@ -113,3 +113,9 @@ are provider-dependent; automated browser checks use fake output rather than pla
 These are status reports, not questions: they do not reserve a reply slot or repeat as unanswered requests. They respect the shared conversation quiet period and the aircraft's radio spacing, and are spoken by the normal pilot voice queue.
 
 Only after an actual complete circuit, with the assigned level reached, may the pilot call `TST1, maintaining GONGA holding pattern at FL 75. Request further instructions when possible.` Unanswered requests keep the normal repeat and shared-channel rules. `CAI` or its `MAINTAIN` alias preserves the hold, cursor and motion targets, clears the pending question, and defers the next request until another circuit completes. A revised holding assignment resets entry/circuit reporting; a changed level requires level capture and a further completed circuit. Inbound flight to the holding fix never counts as a circuit. Automatic fallback holding at an unanswered finite route limit retains its existing onward-request behavior.
+
+## Manual acknowledgments
+
+The operator can send `TST1 ROGER` to acknowledge a non-request pilot report, readback or check-in. ATC transmits `TST1, ROGER.`; no pilot acknowledgment is generated in response. Receipt leaves the operational clearance, navigation, holding circuit gate, targets and diagnostics unchanged. Check-in acknowledgments stop repeated greetings. ROGER does not answer a pending instruction request or an approach-turn confirmation question; those require the appropriate clearance or confirmation. No automatic ATC acknowledgment is sent.
+
+`TST1 MAINTAIN` transmits `TST1, Ok Maintain.` and receives the pilot readback `maintaining as instructed, TST1.` Its operational behavior remains the same as CAI, including the next-circuit gate for holding questions. CAI retains its existing `continue as instructed` radio wording.

@@ -143,6 +143,7 @@ export const createApplication = (
       const replyText = checkIn
         ? `${aircraft.callsign}, ${aircraft.station}, with you, good ${aircraft.greeting}.`
         : pilotReadback(aircraft, actions, result)
+      if (!replyText) return result
       const altitude = [...actions]
         .reverse()
         .find((action) => action.type === 'altitude')
