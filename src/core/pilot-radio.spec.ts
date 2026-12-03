@@ -54,6 +54,10 @@ it('requests descent before a nominal descent window is lost, without altering t
     sim.context.elapsedSeconds = 9
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
     sim.context.elapsedSeconds = 10
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 29
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 30
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toHaveLength(1)
     expect([plane.fl_target, plane.heading_target, plane.speed_target]).toEqual(
       targets
@@ -154,6 +158,8 @@ it('reserves ten seconds for an ATC answer and gives another waiting aircraft a 
     sim.context.elapsedSeconds = 19
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
     sim.context.elapsedSeconds = 20
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 30
     expect(
       pilotRadioMessages(sim.context, sim.utcNow).map((entry) => entry.planeId)
     ).toEqual([plane.id])
@@ -188,11 +194,57 @@ it('releases the blank only for a valid answer to its owner and preserves it on 
     })
     expect(sim.context.radioChannel.waitingFor).toBeUndefined()
     other.pilotRadio.awaitingCheckIn = true
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 10
     expect(pilotRadioMessages(sim.context, sim.utcNow)[0].planeId).toBe(
       other.id
     )
     sim.reset()
     expect(sim.context.radioChannel).toEqual({ until: 0 })
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('waits at least thirty seconds before repeating unanswered check-ins', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    plane.pilotRadio.awaitingCheckIn = true
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].kind).toBe('check-in')
+    sim.context.elapsedSeconds = 29
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 30
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].kind).toBe('check-in')
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('defers an unanswered repeat while ATC continues an exchange with another aircraft', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].planeId).toBe(
+      plane.id
+    )
+    const other = sim.createPlane()
+    other.callsign = 'OTHER'
+    sim.context.elapsedSeconds = 29
+    sim.applyCommand({ planeId: other.id, action: { type: 'identify' } })
+    sim.context.elapsedSeconds = 30
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 38
+    sim.applyCommand({
+      planeId: other.id,
+      action: { type: 'speed', knots: 210 },
+    })
+    sim.context.elapsedSeconds = 39
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 47
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 48
+    expect(pilotRadioMessages(sim.context, sim.utcNow)[0].planeId).toBe(
+      plane.id
+    )
   } finally {
     sim.dispose()
   }

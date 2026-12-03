@@ -71,6 +71,16 @@ export const makeScenarioGateway = (
     )
       throw new Error('Duplicate scenery runway status')
     const airportText = await read('Airports.txt')
+    scenario.remoteAirports = rows(airportText)
+      .filter(
+        (r) => r[0] === 'A' && !scenario.airports.some((a) => a.icao === r[1])
+      )
+      .slice(0, 128)
+      .map((r) => ({
+        icao: r[1],
+        latitude: Number(r[3]),
+        longitude: Number(r[4]),
+      }))
     scenario.airports = scenario.airports.map((a) =>
       parseAirport(airportText, a.icao!)
     )

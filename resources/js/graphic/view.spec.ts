@@ -91,3 +91,13 @@ it('supports three map-label sizes and increases with zoom up to fourteen pixels
   expect(radarLabelSize('small', 4)).toBe(14)
   expect(radarLabelSize('medium', 0.2)).toBe(12)
 })
+
+it('wraps longitude around a date-line airport and keeps polar projection finite', () => {
+  const view = new ViewParameters()
+  view.longitudeCenter = 179.9
+  const across = project(0, -179.9, view),
+    near = project(0, 179.8, view)
+  expect(Math.abs(across.x - near.x)).toBeLessThan(500)
+  view.latitudeCenter = -89.99
+  expect(Number.isFinite(project(-89.9, -179.9, view).x)).toBe(true)
+})

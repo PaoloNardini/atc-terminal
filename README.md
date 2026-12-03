@@ -64,10 +64,10 @@ The active radar uses pinned PixiJS 8.23.0 through Vite (WebGL required).
 Socket.IO's browser client is also imported through Vite.
 Dockview 8.10.0 manages the panel layout; workspace styles live in `resources/scss/main.scss`. Do not use generated `public/` output from the former Webpack build.
 
-Enter `!LS` (or `!LS ROME`) to load the ROME scenario and `!P+` to add a test aircraft in any panel command form, or use the Controls panel. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
+Configure `SQLITE_DB_PATH` with a DFD v1.15 SQLite navigation database (a leading `~/` is expanded server-side). The source is opened read-only. In Simulation controls, search the worldwide airport list, select exactly one airport, preview its published inventory, then choose Load selected airport. Startup has no selected airport. Alternatively use `!LS EGLL` (replace EGLL with any airport ICAO). Use `!P+` to add a test aircraft after loading. Opening, refreshing, or reconnecting a browser synchronizes the existing shared
 simulation. Use Start/Reset simulation (or `!START 1` through `!START 5`) to create scheduled traffic
 in the loaded scenario. `!RESET` restarts traffic at the current complexity, preserving weather. A successful scenario load also clears aircraft and resets time;
-a failed load preserves the running state. `!LS NAME` selects a configured scenery.
+a failed load preserves the running state. `!LS ICAO` centres the simulation at that airport and loads all its published runways and procedure variants. There are no regional presets or implicit default airport; bare `!LS` returns an error.
 Command results appear beside the originating form and in Communications; partial
 results list instructions already applied, so review state before resubmitting. Aircraft commands
 include `PLANE0 H270`, `PLANE0 S250`, and `PLANE0 F120`.
@@ -78,9 +78,7 @@ Long server stalls catch up at most ten real seconds per sample; extra time is
 reported as discarded instead of causing an unbounded movement jump.
 Heading/speed/altitude instructions can retarget ongoing maneuvers. Vectors replace
 previous lateral guidance; speed/altitude changes preserve it. Procedure guidance
-currently supports IF/TF/DF/CF/CA/VA/VM/HM; unsupported legs or missing required
-geometry return an error without replacing the active route. Full RNAV constraints
-and pilot requests remain planned work.
+uses the published leg types, including arcs, range/radial terminations, intercepts and holds. Missing required source geometry returns an error without replacing the active route. Use `CALLSIGN PROC NAME VIA VARIANT` to select a SID/STAR branch; the Controls panel lists the exact commands for all loaded variants. Synthetic traffic uses remote airports from the same database.
 
 Schedule, METAR and Runways panels are available through the Add buttons (or Show in a new
 layout's sidebar). Schedule creates rolling arrivals/departures with ETA/ETD; inactive strips
@@ -175,13 +173,13 @@ require takeoff first. `CAI` rejects a completed or failed route needing new ins
 IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
 IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
 
-Published approach commands are available for the audited ROME subset:
-`CALLSIGN C 16R APP I16RY`, optionally `VIA EXAMA`, and `CALLSIGN GA`.
+Published approach commands use the selected airport’s database inventory:
+`CALLSIGN C RUNWAY APP NAME`, optionally `VIA TRANSITION`, and `CALLSIGN GA`.
 `C RUNWAY` selects a unique executable approach at the destination; ambiguity requires `APP NAME`.
 ILS includes geometric localizer/glideslope guidance; RNAV uses encoded constraints with an
 advisory final vertical profile. Early GA retains the final lateral path to MAP before the
 published missed legs. Landing is not implemented: reaching MAP automatically goes missed.
-See [approach coverage, commands and limits](docs/approaches.md). Squawk assignment does not
+See [database scenario implementation and data mapping](docs/database_scenario.md). Run `pnpm test:database` after building for a read-only worldwide audit and isolated browser smoke test against the configured database. The legacy text gateway remains only for explicit historical test fixtures. Squawk assignment does not
 yet detect duplicate codes or model emergency responses.
 
 # Legacy browser application

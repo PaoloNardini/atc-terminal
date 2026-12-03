@@ -1,3 +1,9 @@
+import {
+  extendedTypes,
+  guideExtendedLeg,
+  validateExtendedLeg,
+  type LegProgress,
+} from './procedure-leg'
 import type { ApproachState } from './approach'
 import type { Plane } from '../entities/Plane'
 import { AtsRoute, Step, StepType } from '../entities/AtsRoute'
@@ -8,6 +14,7 @@ import { coordsFromCoarseDistance } from '../../helpers/geomath'
 import { headingDifference, normalizeHeading } from '../motion'
 
 export interface NavigationState {
+  legProgress?: LegProgress
   approach?: ApproachState
   turnDirection?: string
   mode: 'vector' | 'direct' | 'procedure' | 'radial' | 'hold'
@@ -34,6 +41,7 @@ export interface NavigationState {
     legNm: number
     direction: string
     holding_identifier?: string
+    outboundStarted?: number
   }
 }
 export const newNavigation = (): NavigationState => ({
@@ -93,16 +101,21 @@ const supported = new Set<StepType>([
   StepType.VA,
   StepType.VM,
   StepType.HM,
+  StepType.HA,
+  StepType.HF,
+  ...extendedTypes,
 ])
 export const prepareProcedure = (
   route: AtsRoute,
   waypoints: Readonly<Record<string, Waypoint>> = {}
 ) => {
+  if (route.issue) throw Error(route.issue)
   if (!route.legs.length) throw new Error('Procedure has no legs')
   for (const step of route.legs)
     if (!step.type || !supported.has(step.type))
       throw new Error(`Unsupported procedure leg ${step.type || 'unknown'}`)
-  const steps = route.legs.map((source) => {
+  const steps = route.legs.map((source, index) => {
+    validateExtendedLeg(source, route.legs[index + 1], route.legs[index + 2])
     const step = Object.assign(new Step(), source)
     const fix = waypoints[step.identifier]
     if (
@@ -112,6 +125,8 @@ export const prepareProcedure = (
         StepType.DF,
         StepType.CF,
         StepType.HM,
+        StepType.HA,
+        StepType.HF,
       ].includes(step.type!)
     ) {
       const latitude = step.coordinate?.latitude ?? fix?.latitude
@@ -127,6 +142,8 @@ export const prepareProcedure = (
         StepType.VA,
         StepType.VM,
         StepType.HM,
+        StepType.HA,
+        StepType.HF,
       ].includes(step.type!) &&
       !Number.isFinite(step.heading)
     )
@@ -137,8 +154,8 @@ export const prepareProcedure = (
     )
       throw new Error('Altitude leg requires a nonnegative target in feet')
     if (
-      step.type === StepType.HM &&
-      (!Number.isFinite(step.leg_distance) || step.leg_distance! <= 0)
+      [StepType.HM, StepType.HA, StepType.HF].includes(step.type!) &&
+      !(Number(step.leg_distance) > 0 || Number(step.legMinutes) > 0)
     )
       throw new Error('Holding leg requires a positive leg distance')
     return step
@@ -178,20 +195,27 @@ export const planeAdvance2NextStep = (plane: Plane) => {
     nav.completed = true
     return
   }
+  nav.legProgress = undefined
   nav.index++
   nav.reached = false
   nav.target = undefined
+  nav.intercept.intercepting = false
   if (nav.index >= nav.steps.length) {
     nav.completed = true
     plane.turnToHeading(plane.heading, undefined)
     return
   }
   const step = nav.steps[nav.index]
-  if (nav.approach) {
+  if (nav.approach || nav.route) {
     nav.turnDirection = step.turn_direction
-    const missed = nav.approach.phase === 'missed'
-    const bridge = missed && nav.index < nav.approach.missedStartIndex
-    if (!bridge && missed && !nav.approach.verticalOverride) {
+    const missed = nav.approach?.phase === 'missed'
+    const bridge = missed && nav.index < nav.approach!.missedStartIndex
+    if (
+      !bridge &&
+      step.type !== StepType.FA &&
+      (!nav.approach || missed) &&
+      !nav.approach?.verticalOverride
+    ) {
       const a = step.altitude_1,
         b = step.altitude_2
       if (a !== undefined && step.altitude_constraint) {
@@ -259,18 +283,23 @@ export const planeAdvance2NextStep = (plane: Plane) => {
       )
       break
     case StepType.VM:
+      if (step.coordinate) {
+        guideExtendedLeg(plane)
+        break
+      }
       if (!Number.isFinite(step.heading)) {
         nav.issue = 'VM leg requires heading'
         return
       }
       plane.turnToHeading(step.heading!, step.turn_direction)
       break
+    case StepType.HA:
+    case StepType.HF:
     case StepType.HM:
       if (
         !step.coordinate ||
         !Number.isFinite(step.heading) ||
-        !Number.isFinite(step.leg_distance) ||
-        step.leg_distance! <= 0
+        !(Number(step.leg_distance) > 0 || Number(step.legMinutes) > 0)
       ) {
         nav.issue = 'Holding leg requires fix, radial, and leg distance'
         return
@@ -284,11 +313,14 @@ export const planeAdvance2NextStep = (plane: Plane) => {
         plane,
         holdingFix,
         step.heading!,
-        step.leg_distance!,
+        step.legMinutes
+          ? (plane.speed * step.legMinutes) / 60
+          : step.leg_distance!,
         step.turn_direction || 'R'
       )
       break
     default:
+      if (guideExtendedLeg(plane)) return
       nav.issue = `Unsupported procedure leg ${step.type}`
   }
 }
@@ -365,14 +397,43 @@ const configureHold = (
   const b = coordsFromCoarseDistance(
     a.lat,
     a.lon,
-    normalizeHeading(radial + (direction === 'L' ? 90 : -90)),
+    normalizeHeading(radial + (direction === 'L' ? -90 : 90)),
     legNm / 2
   )
-  const c = coordsFromCoarseDistance(b.lat, b.lon, radial, legNm)
-  const d = coordsFromCoarseDistance(a.lat, a.lon, radial, legNm)
+  const c = coordsFromCoarseDistance(
+    b.lat,
+    b.lon,
+    normalizeHeading(radial + 180),
+    legNm
+  )
+  const d = coordsFromCoarseDistance(
+    a.lat,
+    a.lon,
+    normalizeHeading(radial + 180),
+    legNm
+  )
+  const points = [a, b, c, d]
+  if (plane.navigation.mode === 'procedure') {
+    // Standard-rate racetrack: two semicircles joined by the published outbound leg.
+    const sign = direction === 'L' ? -1 : 1
+    const radius = Math.max(
+      100,
+      (plane.speed * 1852) / 3600 / ((3 * Math.PI) / 180)
+    )
+    const center = a.destinationPoint(radius, radial + sign * 90)
+    const second = center.destinationPoint(legNm * 1852, radial + 180)
+    const initial = center.bearingTo(a)
+    points.splice(0, points.length, a)
+    for (let angle = 10; angle <= 180; angle += 10)
+      points.push(center.destinationPoint(radius, initial + sign * angle))
+    points.push(second.destinationPoint(radius, initial + sign * 180))
+    for (let angle = 190; angle <= 360; angle += 10)
+      points.push(second.destinationPoint(radius, initial + sign * angle))
+    points.push(a)
+  }
   plane.navigation.holding = {
     holding: true,
-    holding_points: [a, b, c, d],
+    holding_points: points,
     holding_point_next: 0,
     radial,
     legNm,
@@ -404,10 +465,63 @@ export const planeHoldingPattern = (
 export const updateGuidance = (plane: Plane, previous?: LatLon) => {
   const nav = plane.navigation
   if (nav.issue || nav.completed) return
+  if (nav.mode === 'procedure' && guideExtendedLeg(plane, previous)) return
   if (nav.holding.holding) {
-    if (atTarget(plane, previous)) {
+    const holding = nav.holding,
+      step = nav.steps[nav.index]
+    if (
+      step?.legMinutes &&
+      holding.holding_points.length > 4 &&
+      holding.holding_point_next === 19
+    ) {
+      holding.outboundStarted ??= plane.flightSeconds
+      const remaining =
+        step.legMinutes * 60 - (plane.flightSeconds - holding.outboundStarted)
+      if (remaining > 0) {
+        nav.target = undefined
+        plane.turnToHeading(normalizeHeading(holding.radial + 180))
+        return
+      }
+      // Anchor the second turn at the actual timed-leg endpoint, including speed changes.
+      const sign = holding.direction === 'L' ? -1 : 1
+      const radius = Math.max(
+        100,
+        (plane.speed * 1852) / 3600 / ((3 * Math.PI) / 180)
+      )
+      const here = plane.getLatLon(),
+        center = here.destinationPoint(radius, holding.radial + 180 + sign * 90)
+      const initial = center.bearingTo(here)
+      for (let index = 0; index < 18; index++)
+        holding.holding_points[20 + index] = center.destinationPoint(
+          radius,
+          initial + sign * (index + 1) * 10
+        )
+      holding.holding_point_next = 20
+      const target = holding.holding_points[20]
+      setTarget(plane, target.lat, target.lon)
+    }
+    if (
+      atTarget(plane, previous) ||
+      (nav.mode === 'procedure' &&
+        targetPoint(plane) &&
+        plane.getLatLon().distanceTo(targetPoint(plane)!) < 0.15 * 1852)
+    ) {
       nav.holding.holding_point_next =
         (nav.holding.holding_point_next + 1) % nav.holding.holding_points.length
+      const step = nav.steps[nav.index]
+      if (nav.holding.holding_point_next === 0)
+        nav.holding.outboundStarted = undefined
+      if (
+        nav.holding.holding_point_next === 0 &&
+        (step?.type === StepType.HF ||
+          (step?.type === StepType.HA &&
+            step.altitude_1 !== undefined &&
+            Math.abs(plane.fl - step.altitude_1) < 100))
+      ) {
+        nav.holding.holding = false
+        nav.reached = true
+        return
+      }
       const point = nav.holding.holding_points[nav.holding.holding_point_next]
       setTarget(plane, point.lat, point.lon)
     }

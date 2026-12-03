@@ -6,6 +6,9 @@ import { Runway } from './Runway'
 import { Waypoint } from './Waypoint'
 
 export class Scenario {
+  source?: { cycle: string; version: string }
+  diagnostics: string[] = []
+  remoteAirports: { icao: string; latitude: number; longitude: number }[] = []
   weather: WeatherReport[] = []
   name: string = ''
   minCoordinates?: Coordinate

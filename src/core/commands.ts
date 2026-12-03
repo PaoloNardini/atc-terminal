@@ -18,7 +18,7 @@ export type AircraftAction =
   | { type: 'speed'; knots: number }
   | { type: 'altitude'; feet: number }
   | { type: 'direct'; waypoint: string }
-  | { type: 'procedure'; name: string }
+  | { type: 'procedure'; name: string; variant?: string }
   | { type: 'radial'; radial: number; inbound: boolean; waypoint: string }
   | { type: 'hold'; waypoint: string; radial: number }
 export type AircraftCommand = { planeId: string; action: AircraftAction }
@@ -62,15 +62,18 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           /^(CONFIRM|CORRECTION|TAKEOFF|REL|ID|CAI|GA)()(?=\s|$)/
         ) ||
         remaining.match(
-          /^(C)\s+(\d{2}[LCR]?)(?:\s+APP\s+([A-Z][A-Z0-9-]{0,15}))?(?:\s+VIA\s+([A-Z0-9]{1,10}))?(?!\s+(?:APP|VIA)(?:\s|$))(?=\s|$)/
+          /^(C)\s+(\d{2}[LCRT]?)(?:\s+APP\s+([A-Z][A-Z0-9-]{0,15}))?(?:\s+VIA\s+([A-Z0-9]{1,10}))?(?!\s+(?:APP|VIA)(?:\s|$))(?=\s|$)/
         ) ||
         remaining.match(/^(C)\s+(TO)(?=\s|$)/) ||
         remaining.match(/^(CH)\s+(TWR|ATC)(?=\s|$)/) ||
         remaining.match(/^(SQ)\s+([0-7]{4})(?=\s|$)/) ||
         remaining.match(
-          /^(C)\s+(?!\d{2}[LCR]?(?=\s|$))([A-Z0-9]{1,10})(?=\s|$)/
+          /^(C)\s+(?!\d{2}[LCRT]?(?=\s|$))([A-Z0-9]{1,10})(?=\s|$)/
         ) ||
-        remaining.match(/^(PROC|TO)\s*([A-Z0-9]{1,10})(?=\s|$)/) ||
+        remaining.match(
+          /^(PROC)\s+([A-Z0-9-]{1,16})(?:\s+VIA\s+([A-Z0-9-]{1,80}))?(?=\s|$)/
+        ) ||
+        remaining.match(/^(TO)\s*([A-Z0-9]{1,10})(?=\s|$)/) ||
         remaining.match(
           /^(RAD)\s+(\d{1,3})\s+(TO|FROM)\s+([A-Z0-9]{1,10})(?=\s|$)/
         ) ||
@@ -110,7 +113,7 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           action =
             a === 'TO'
               ? { type: 'takeoff' }
-              : /^\d{2}[LCR]?$/.test(a)
+              : /^\d{2}[LCRT]?$/.test(a)
                 ? {
                     type: 'approach',
                     runway: a,
@@ -148,7 +151,7 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           action = { type: 'direct', waypoint: a }
           break
         case 'PROC':
-          action = { type: 'procedure', name: a }
+          action = { type: 'procedure', name: a, ...(b ? { variant: b } : {}) }
           break
         case 'RAD':
           action = {

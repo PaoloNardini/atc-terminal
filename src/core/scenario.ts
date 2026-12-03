@@ -49,15 +49,16 @@ export const validateScenario = (scenario: Scenario): void => {
       a.coordinate!.getLongitude() > max.getLongitude()
     )
       throw new Error(`Airport outside bounds ${a.icao}`)
-    if (!a.runways?.length) throw new Error(`No runways for ${a.icao}`)
+    if (!scenario.source && !a.runways?.length)
+      throw new Error(`No runways for ${a.icao}`)
   }
   for (const r of scenario.runways) {
     if (
       !scenario.airports.some((a) => a.icao === r.icao) ||
       !r.name ||
       !Number.isFinite(r.heading?.degrees) ||
-      !(Number(r.strip_length) > 0) ||
-      !(Number(r.strip_width) > 0)
+      (!scenario.source &&
+        (!(Number(r.strip_length) > 0) || !(Number(r.strip_width) > 0)))
     )
       throw new Error(`Invalid runway ${r.icao}/${r.name}`)
     coordinate(r.coordinate1)
@@ -72,7 +73,7 @@ export const validateScenario = (scenario: Scenario): void => {
   unique(
     scenario.atsRoutes.map(
       (r) =>
-        `${r.icao ?? ''}/${r.type}/${r.name}/${r.name2}/${r.type_number ?? ''}`
+        `${r.icao ?? ''}/${r.type}/${r.name}/${r.name2}/${r.type_number ?? ''}/${r.runwayName ?? ''}`
     )
   )
   for (const route of scenario.atsRoutes) {
@@ -116,8 +117,7 @@ export const validateScenario = (scenario: Scenario): void => {
         )
           throw new Error(`Invalid constraint ${route.name}`)
       for (const value of [
-        leg.altitude_1,
-        leg.altitude_2,
+        ...(!scenario.source ? [leg.altitude_1, leg.altitude_2] : []),
         leg.speed_1,
         leg.speed_2,
         leg.distance,

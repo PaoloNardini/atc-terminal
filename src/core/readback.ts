@@ -35,7 +35,7 @@ export const instructionPhrases = (
       case 'continue':
         return 'continuing as instructed'
       case 'approach':
-        return `cleared approach runway ${action.runway}${(plane.approach ?? action.procedure) ? ` via ${plane.approach ?? action.procedure}` : ''}${action.transition ? ` transition ${action.transition}` : ''}`
+        return `cleared approach runway ${action.runway}${(plane.approach ?? action.procedure) ? `, via ${plane.approach ?? action.procedure}` : ''}${action.transition ? ` transition ${action.transition}` : ''}`
       case 'goaround':
         return 'going around, published missed approach'
       case 'heading':
@@ -47,7 +47,7 @@ export const instructionPhrases = (
       case 'direct':
         return `direct ${action.waypoint}`
       case 'procedure':
-        return `proceed via ${action.name}`
+        return `proceed via ${action.name}${action.variant ? ` variant ${action.variant}` : ''}`
       case 'radial':
         return `intercept radial ${heading(action.radial)} ${action.inbound ? 'to' : 'from'} ${action.waypoint}`
       case 'hold':

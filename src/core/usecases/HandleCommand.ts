@@ -74,7 +74,7 @@ export const createUseCase =
             if (
               arguments_.length !== 2 ||
               !/^[A-Z0-9]{4}$/.test(arguments_[0]) ||
-              !/^[0-9]{2}[LCR]?$/.test(arguments_[1])
+              !/^[0-9]{2}[LCRT]?$/.test(arguments_[1])
             )
               return {
                 context,
@@ -143,6 +143,8 @@ export const createUseCase =
             }
           case 'P+':
           case 'ADDPLANE':
+            if (!context.scenario.name)
+              throw Error('Select an airport before adding aircraft')
             await useCases.testPlanes({ context, useCases })
             return { context, result: success('Aircraft added', ['ADDPLANE']) }
           default:

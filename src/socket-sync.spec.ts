@@ -3,6 +3,7 @@ import { AddressInfo } from 'net'
 // Match the browser command timeout while large fixture loads run alongside other suites.
 jest.setTimeout(20000)
 import { io, Socket } from 'socket.io-client'
+import { makeScenarioGateway } from './infrastructure/navdata/plainTextGateway/Scenario'
 import { createApplication } from './start'
 import { PlaneMessage, SimulationSnapshot } from './shared/protocol'
 import type { CommandResult } from './shared/protocol'
@@ -39,7 +40,7 @@ const request = (
   })
 
 it('synchronizes new/reconnected clients without resetting and broadcasts an explicit reset', async () => {
-  const app = createApplication()
+  const app = createApplication({ scenarioGateway: makeScenarioGateway() })
   const address = (await app.listen(0)) as AddressInfo
   const url = `http://127.0.0.1:${address.port}`
   const a = io(url, { autoConnect: false, reconnection: false })
@@ -113,7 +114,7 @@ it('synchronizes new/reconnected clients without resetting and broadcasts an exp
 })
 
 it('validates requests, returns partial results only to the sender, and honors subscriptions', async () => {
-  const app = createApplication()
+  const app = createApplication({ scenarioGateway: makeScenarioGateway() })
   const address = (await app.listen(0)) as AddressInfo
   const url = `http://127.0.0.1:${address.port}`
   const a = io(url, { autoConnect: false, reconnection: false })
@@ -149,7 +150,7 @@ it('validates requests, returns partial results only to the sender, and honors s
     expect((await scoped).scenario).toBeNull()
     let scenarios = 0
     b.on('SCENARIO', () => scenarios++)
-    await request(a, 'TALK', '!LS')
+    await request(a, 'TALK', '!LS ROME')
     const added = event<PlaneMessage>(
       b,
       'PLANES',
@@ -174,7 +175,7 @@ it('validates requests, returns partial results only to the sender, and honors s
     const failed = jest
       .spyOn(app.useCases, 'loadScenario')
       .mockRejectedValueOnce(new Error('private path'))
-    const failure = await request(a, 'TALK', '!LS')
+    const failure = await request(a, 'TALK', '!LS ROME')
     expect(failure.status).toBe('error')
     expect(failure.message).not.toContain('private path')
     expect((await request(a, 'TALK', '!P+')).status).toBe('success')
@@ -187,7 +188,7 @@ it('validates requests, returns partial results only to the sender, and honors s
 })
 
 it('shares bounded communications and fences strip commands against stale aircraft identities', async () => {
-  const app = createApplication()
+  const app = createApplication({ scenarioGateway: makeScenarioGateway() })
   const address = (await app.listen(0)) as AddressInfo
   const a = io(`http://127.0.0.1:${address.port}`, {
     autoConnect: false,
@@ -202,6 +203,7 @@ it('shares bounded communications and fences strip commands against stale aircra
     a.connect()
     b.connect()
     await Promise.all(ready)
+    await request(a, 'TALK', '!LS ROME')
     await request(a, 'TALK', '!P+')
     const old = app.context.planes[0]
     const radio = event<import('./shared/protocol').RadioMessage>(
@@ -261,6 +263,7 @@ it('shares bounded communications and fences strip commands against stale aircra
     await request(a, 'TALK', 'PLANE0 REL')
     expect(old.control).toBe('local')
     await request(a, 'GEN', { type: 'RESET', requestId: 'clear-history-test' })
+    await request(a, 'TALK', '!LS ROME')
     await request(a, 'TALK', '!P+')
     const replacement = app.context.planes[0]
     const before = replacement.heading_target

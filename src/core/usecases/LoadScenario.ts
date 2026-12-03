@@ -16,9 +16,9 @@ export const createUseCase = (
   let pending: Promise<unknown> = Promise.resolve()
   const load = (input: Input): Promise<{ context: Context }> => {
     const next = pending.then(async () => {
-      const candidate = await scenarioGateway.loadScenarioByName(
-        input.name ?? 'ROME'
-      )
+      if (!input.name?.trim())
+        throw Error('Select an airport before loading a simulation')
+      const candidate = await scenarioGateway.loadScenarioByName(input.name)
       return coordinator.run(async () => {
         simulation.installScenario(candidate)
         installed()

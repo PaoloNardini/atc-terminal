@@ -1,3 +1,4 @@
+import { procedureSegments } from '../../../src/shared/route-preview'
 import { RoutePreview } from './route-preview'
 it('keeps pinned previews across release/blur, toggles them off across windows, and clears held previews', () => {
   jest.useFakeTimers()
@@ -58,4 +59,24 @@ it('keeps pinned previews across release/blur, toggles them off across windows, 
     })
     jest.useRealTimers()
   }
+})
+
+it('previews published arcs as curved geometry rather than a direct chord', () => {
+  const segments = procedureSegments([
+    { type: 'IF', coordinate: { latitude: 0.1, longitude: 0 } },
+    {
+      type: 'RF',
+      coordinate: { latitude: 0, longitude: 0.1 },
+      center: { latitude: 0, longitude: 0 },
+      turn_direction: 'R',
+    },
+  ])
+  expect(segments).toHaveLength(1)
+  expect(segments[0].length).toBeGreaterThan(10)
+  expect(
+    segments[0][Math.floor(segments[0].length / 2)].latitude
+  ).toBeGreaterThan(0.06)
+  expect(
+    segments[0][Math.floor(segments[0].length / 2)].longitude
+  ).toBeGreaterThan(0.06)
 })

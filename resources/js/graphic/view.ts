@@ -1,8 +1,8 @@
 import type { WaypointSnapshot } from '../../../src/shared/protocol'
 /** Browser view state only. These values never change the server simulation. */
 export class ViewParameters {
-  latitudeCenter = 41.7
-  longitudeCenter = 12.2
+  latitudeCenter = 0
+  longitudeCenter = 0
   screenCenterX = 512
   screenCenterY = 384
   currentScale = 1
@@ -12,7 +12,11 @@ export const project = (
   longitude: number,
   view: ViewParameters
 ) => ({
-  x: view.screenCenterX + (longitude - view.longitudeCenter) * 1500,
+  x:
+    view.screenCenterX +
+    (((longitude - view.longitudeCenter + 540) % 360) - 180) *
+      Math.max(0.01, Math.cos((view.latitudeCenter * Math.PI) / 180)) *
+      1500,
   y: view.screenCenterY - (latitude - view.latitudeCenter) * 1500,
 })
 export const zoomAt = (

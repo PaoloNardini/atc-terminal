@@ -6,6 +6,8 @@ import { chromium } from 'playwright-core'
 process.env.APP_ENV = 'qa'
 const require = createRequire(import.meta.url)
 const { createApplication } = require('../dist/start.js')
+// Explicit legacy fixture; database startup/selection is covered by database-scenario-smoke.mjs.
+const { makeScenarioGateway: legacyGateway } = require('../dist/infrastructure/navdata/plainTextGateway/Scenario.js')
 const {
   AtsRoute,
   Step,
@@ -13,7 +15,7 @@ const {
   StepType,
 } = require('../dist/core/entities/AtsRoute.js')
 const { Coordinate } = require('../dist/core/valueObjects/Coordinate.js')
-const app = createApplication({
+const app = createApplication({ scenarioGateway: legacyGateway(),
   now: () => 0,
   random: () => 0.5,
   utcStart: Date.UTC(2026, 10, 29, 9),

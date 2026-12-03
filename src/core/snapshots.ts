@@ -73,6 +73,11 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
             coordinate: coordinate(step.coordinate),
             heading: step.heading,
             distance: step.distance,
+            center: coordinate(step.center),
+            navaidCoordinate: coordinate(step.navaidCoordinate),
+            arcRadius: step.arcRadius,
+            turn_direction: step.turn_direction,
+            legMinutes: step.legMinutes,
             altitude_constraint: step.altitude_constraint,
             altitude_1: step.altitude_1,
             altitude_2: step.altitude_2,
@@ -95,6 +100,9 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
             p.navigation.steps.map((step) => ({
               type: step.type,
               coordinate: coordinate(step.coordinate),
+              center: coordinate(step.center),
+              navaidCoordinate: coordinate(step.navaidCoordinate),
+              turn_direction: step.turn_direction,
             }))
           )
         : p.navigation.mode === 'direct' && p.navigation.target
@@ -126,6 +134,8 @@ const routeSnapshot = (r: AtsRoute) => ({
   finalFixName: r.finalFixName,
   mapFixName: r.mapFixName,
   mapFixPos: r.mapFixPos,
+  fafIndex: r.fafIndex,
+  issue: r.issue,
   legs: r.legs.map((s) => ({
     identifier: s.identifier,
     type: s.type,
@@ -144,11 +154,19 @@ const routeSnapshot = (r: AtsRoute) => ({
     speed_2: optionalNumber(s.speed_2),
     overfly: optionalNumber(s.overfly),
     leg_distance: optionalNumber(s.leg_distance),
+    legMinutes: optionalNumber(s.legMinutes),
+    center: coordinate(s.center),
+    navaidCoordinate: coordinate(s.navaidCoordinate),
+    arcRadius: optionalNumber(s.arcRadius),
+    verticalAngle: optionalNumber(s.verticalAngle),
+    glideAltitude: optionalNumber(s.glideAltitude),
     change_flight_status: s.change_flight_status,
     inbound: s.inbound,
   })),
 })
 export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
+  source: s.source,
+  diagnostics: s.diagnostics,
   approaches: approachAvailability(s),
   name: s.name,
   weather: s.weather.map((w) => ({ ...w })),

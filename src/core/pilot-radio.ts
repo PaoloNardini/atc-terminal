@@ -4,6 +4,14 @@ import type { Communication } from '../shared/protocol'
 import { LatLon } from '../helpers/latlon'
 import { radioSpeech, timeGreeting } from './phraseology'
 export const RADIO_REPLY_WAIT_SECONDS = 10
+export const PILOT_UNANSWERED_REPEAT_SECONDS = 30
+/** Keep unsolicited calls clear while an ATC exchange is active; each valid command renews it. */
+export const reserveRadioConversation = (context: Context, plane: Plane) => {
+  context.radioConversation = {
+    planeId: plane.id,
+    until: context.elapsedSeconds + RADIO_REPLY_WAIT_SECONDS,
+  }
+}
 export type AwaitingReply = { kind: 'request' | 'check-in'; key: string }
 export const awaitPilotAnswer = (
   context: Context,
@@ -159,7 +167,11 @@ export const pilotRadioMessages = (
       state.awaitingCheckIn ||
       state.awaitingReply?.kind === 'check-in'
     ) {
-      if (now - state.lastSpoken < RADIO_REPLY_WAIT_SECONDS) continue
+      if (
+        now - state.lastSpoken < PILOT_UNANSWERED_REPEAT_SECONDS ||
+        now < context.radioConversation.until
+      )
+        continue
       state.awaitingCheckIn = false
       text = `${plane.callsign}, ${stationName(context)}, with you, good ${timeGreeting(utcMillis)}.`
       kind = 'check-in'
@@ -171,11 +183,14 @@ export const pilotRadioMessages = (
         state.awaitingReply = undefined
         continue
       }
+      if (now < context.radioConversation.until) continue
       const unanswered = state.awaitingReply?.key === request.key
       if (
         now - state.lastCommand < PILOT_RADIO_GAP_SECONDS ||
         now - state.lastSpoken <
-          (unanswered ? RADIO_REPLY_WAIT_SECONDS : PILOT_RADIO_GAP_SECONDS)
+          (unanswered
+            ? PILOT_UNANSWERED_REPEAT_SECONDS
+            : PILOT_RADIO_GAP_SECONDS)
       )
         continue
       if (

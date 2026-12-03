@@ -37,6 +37,7 @@ export class Plane {
   private readonly random: () => number
   private readonly clock: AircraftClock
   private readonly delayed = new Set<unknown>()
+  flightSeconds = 0
   pilotRadio = newPilotRadio()
   navigation = newNavigation()
   scheduleId?: string
@@ -218,14 +219,14 @@ export class Plane {
     })
   }
   setCurrentAltitudeFeet = (feet: number) => {
-    if (!Number.isFinite(feet) || feet < 0)
-      throw new Error('Altitude must be finite and nonnegative')
+    if (!Number.isFinite(feet) || feet < -2000)
+      throw new Error('Altitude must be finite and at least -2000 feet')
     this.actor.send({ type: 'Level' })
     this.actor.send({ type: 'Update Altitude', FL: feet })
   }
   setTargetAltitudeFeet = (feet: number) => {
-    if (!Number.isFinite(feet) || feet < 0)
-      throw new Error('Altitude must be finite and nonnegative')
+    if (!Number.isFinite(feet) || feet < -2000)
+      throw new Error('Altitude must be finite and at least -2000 feet')
     if (feet === this.fl) {
       this.actor.send({ type: 'Level' })
       return
@@ -355,6 +356,7 @@ export const planeMove = (plane: Plane, elapsedSeconds: number): void => {
   if (elapsedSeconds === 0) return
   if (plane.actor.getSnapshot().matches({ FlightPhase: 'ScheduledHold' }))
     return
+  plane.flightSeconds += elapsedSeconds
   planeAdvance2NextStep(plane)
   updateGuidance(plane)
   updateApproach(plane)

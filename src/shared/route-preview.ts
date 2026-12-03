@@ -1,3 +1,4 @@
+import { LatLon } from '../helpers/latlon'
 import type {
   CoordinateSnapshot,
   PlaneSnapshot,
@@ -11,12 +12,42 @@ export type PreviewTarget = { planeId?: string; flightId?: string }
 
 /** Break at non-geographic legs; never draw an invented link across a vector/altitude/hold leg. */
 export const procedureSegments = (
-  steps: { type?: string; coordinate?: RoutePoint }[]
+  steps: {
+    type?: string
+    coordinate?: RoutePoint
+    center?: RoutePoint
+    navaidCoordinate?: RoutePoint
+    turn_direction?: string
+  }[]
 ): RoutePoint[][] => {
   const segments: RoutePoint[][] = []
   let current: RoutePoint[] = []
   for (const step of steps) {
-    if (step.coordinate && ['IF', 'TF', 'DF', 'CF'].includes(step.type ?? '')) {
+    const origin = current[current.length - 1],
+      centre = step.center ?? step.navaidCoordinate
+    if (
+      ['RF', 'AF'].includes(step.type ?? '') &&
+      origin &&
+      centre &&
+      step.coordinate
+    ) {
+      const center = new LatLon(centre.latitude, centre.longitude),
+        start = new LatLon(origin.latitude, origin.longitude),
+        end = new LatLon(step.coordinate.latitude, step.coordinate.longitude)
+      const bearing = center.bearingTo(start),
+        sign = step.turn_direction === 'L' ? -1 : 1
+      const sweep =
+        (((sign * (center.bearingTo(end) - bearing)) % 360) + 360) % 360
+      const radius = center.distanceTo(end)
+      for (let angle = 5; angle < sweep; angle += 5) {
+        const p = center.destinationPoint(radius, bearing + sign * angle)
+        current.push({ latitude: p.lat, longitude: p.lon })
+      }
+      current.push({ ...step.coordinate })
+    } else if (
+      step.coordinate &&
+      ['IF', 'TF', 'DF', 'CF'].includes(step.type ?? '')
+    ) {
       current.push({ ...step.coordinate })
     } else {
       if (current.length) segments.push(current)

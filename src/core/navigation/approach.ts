@@ -11,7 +11,7 @@ export interface ApproachState {
   runway: string
   procedure: string
   transition?: string
-  kind: 'ILS' | 'RNAV'
+  kind: 'ILS' | 'RNAV' | 'CONVENTIONAL'
   phase: 'transition' | 'intercept' | 'localizer' | 'final' | 'missed'
   fafIndex: number
   mapIndex: number
@@ -41,6 +41,27 @@ const supportedFinal = (
   route: AtsRoute,
   runway: Runway
 ) => {
+  if (route.source) {
+    prepareProcedure(route, scenario.waypoints)
+    const map = (route.mapFixPos ?? 0) - 1
+    if (map < 0 || map >= route.legs.length - 1)
+      throw Error('Published MAP/missed boundary is missing')
+    const faf =
+      route.fafIndex !== undefined && route.fafIndex >= 0
+        ? route.fafIndex
+        : route.legs.findIndex(
+            (s, i) => i < map && s.coordinate && s.altitude_1 !== undefined
+          )
+    if (faf < 0 || !route.legs[map].coordinate)
+      throw Error('Published approach geometry is incomplete')
+    const start = point(route.legs[faf]),
+      end = point(route.legs[map])
+    const thresholdAltitude =
+      route.legs[map].glideAltitude ??
+      route.legs[map].altitude_1 ??
+      (runway.elevationFeet ?? 0) + (runway.thresholdCrossingFeet ?? 0)
+    return { faf, map, start, end, thresholdAltitude }
+  }
   if (!['I', 'G'].includes(route.type_number ?? ''))
     throw Error('Only ILS/RNAV approaches are supported')
   const map = (route.mapFixPos ?? 0) - 1
@@ -58,10 +79,12 @@ const supportedFinal = (
       )
   )
     throw Error('Unsupported final geometry')
-  const faf = route.legs.findIndex(
-    (leg, index) =>
-      index < map && leg.sourceFields?.[leg.sourceFields.length - 2] === '2'
-  )
+  const faf =
+    route.fafIndex ??
+    route.legs.findIndex(
+      (leg, index) =>
+        index < map && leg.sourceFields?.[leg.sourceFields.length - 2] === '2'
+    )
   if (faf < 0 || route.legs[faf].altitude_1 === undefined)
     throw Error('Missing FAF/altitude')
   const end = point(route.legs[map]),
@@ -100,7 +123,14 @@ export const approachAvailability = (scenario: Scenario) =>
     .filter(
       (route) =>
         route.type === RouteType.FINAL &&
-        ['I', 'G'].includes(route.type_number ?? '')
+        (route.approachKind || ['I', 'G'].includes(route.type_number ?? ''))
+    )
+    .flatMap((route) =>
+      route.runwayName
+        ? [route]
+        : scenario.runways.map((runway) =>
+            Object.assign(new AtsRoute(), route, { runwayName: runway.name })
+          )
     )
     .map((route) => {
       const runway = scenario.runways.find(
@@ -119,7 +149,7 @@ export const approachAvailability = (scenario: Scenario) =>
             r.type === RouteType.APPTR &&
             r.icao === route.icao &&
             r.name === route.name &&
-            r.runwayName === route.runwayName
+            (!r.runwayName || r.runwayName === route.runwayName)
         )
         .flatMap((r) => {
           try {
@@ -133,7 +163,9 @@ export const approachAvailability = (scenario: Scenario) =>
         airport: route.icao!,
         runway: route.runwayName!,
         name: route.name,
-        kind: route.type_number === 'I' ? ('ILS' as const) : ('RNAV' as const),
+        kind:
+          route.approachKind ??
+          (route.type_number === 'I' ? ('ILS' as const) : ('RNAV' as const)),
         available: !issue,
         issue,
         transitions,
@@ -146,7 +178,7 @@ export const clearApproach = (
   request: { runway: string; procedure?: string; transition?: string },
   confirmed = false
 ) => {
-  if (plane.motion.GROUND || plane.fl <= 0 || plane.speed <= 0)
+  if (plane.motion.GROUND || plane.speed <= 0)
     throw Error('Approach requires an airborne aircraft')
   const airport = plane.airp_dest
   if (!airport)
@@ -175,7 +207,7 @@ export const clearApproach = (
       r.type === RouteType.FINAL &&
       r.icao === airport &&
       r.name === selected.name &&
-      r.runwayName === request.runway
+      (!r.runwayName || r.runwayName === request.runway)
   )!
   const geometry = supportedFinal(scenario, final, runway)
   let transition: AtsRoute | undefined
@@ -185,7 +217,7 @@ export const clearApproach = (
         r.type === RouteType.APPTR &&
         r.icao === airport &&
         r.name === selected.name &&
-        r.runwayName === request.runway &&
+        (!r.runwayName || r.runwayName === request.runway) &&
         r.type_number === request.transition
     )
     if (matches.length !== 1)
@@ -242,9 +274,11 @@ export const clearApproach = (
     finalStart: {
       latitude: geometry.start.lat,
       longitude: geometry.start.lon,
-      altitude: final.legs[geometry.faf].altitude_1!,
+      altitude:
+        final.legs[geometry.faf].glideAltitude ??
+        final.legs[geometry.faf].altitude_1!,
     },
-    glideAngle: runway.glideAngle!,
+    glideAngle: final.glideAngle ?? runway.glideAngle ?? 3,
     missedSteps: prepareProcedure(
       Object.assign(new AtsRoute(), final, {
         legs: final.legs.slice(geometry.map + 1),
@@ -318,6 +352,10 @@ export const updateApproach = (plane: Plane) => {
     return
   }
   if (nav.index < app.fafIndex) return
+  if (app.kind === 'CONVENTIONAL') {
+    app.phase = 'final'
+    return
+  }
   const start = new LatLon(app.finalStart.latitude, app.finalStart.longitude),
     end = new LatLon(app.threshold.latitude, app.threshold.longitude)
   const cross = Math.abs(plane.getLatLon().crossTrackDistanceTo(start, end))
@@ -382,7 +420,7 @@ export const approachAltitude = (
     const step = plane.navigation.steps[Math.max(0, plane.navigation.index)]
     if (
       !app.holdUntilSlope &&
-      plane.navigation.index <= app.fafIndex &&
+      (plane.navigation.index <= app.fafIndex || app.kind === 'CONVENTIONAL') &&
       step?.coordinate &&
       step.altitude_1 !== undefined
     ) {
@@ -393,7 +431,7 @@ export const approachAltitude = (
         3600
       target =
         plane.fl -
-        Math.max(0, plane.fl - step.altitude_1) *
+        Math.max(0, plane.fl - (step.glideAltitude ?? step.altitude_1)) *
           Math.min(
             1,
             seconds /
@@ -409,7 +447,7 @@ export const approachAltitude = (
   const altitude = Math.max(app.threshold.altitude, target)
   if (delta < -0.001 && !app.descending)
     plane.pilotRadio.descentReports.push(
-      `Leaving flight level ${Math.round(plane.fl / 100)}, descending on the published approach`
+      `Leaving now flight level ${Math.round(plane.fl / 100)}, cleared for the approach`
     )
   app.descending = delta < -0.001
   if (delta === 0) {

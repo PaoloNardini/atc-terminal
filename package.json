@@ -17,7 +17,8 @@
     "dev:client": "vite --config vite.config.mts",
     "typecheck:client": "tsc --project tsconfig-browser.json",
     "test:workspace": "node scripts/workspace-smoke.mjs",
-    "test:schedule": "node scripts/schedule-smoke.mjs"
+    "test:schedule": "node scripts/schedule-smoke.mjs",
+    "test:database": "node scripts/database-scenario-smoke.mjs"
   },
   "devDependencies": {
     "@splidejs/splide": "^2.4.21",

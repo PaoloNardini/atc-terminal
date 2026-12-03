@@ -9,16 +9,19 @@ const env = cleanEnv(
     APP_ENV: appEnvironment({
       desc: 'The application environment production, staging or dev',
     }),
+    SQLITE_DB_PATH: str({
+      default: '',
+      desc: 'Read-only DFD v1 SQLite navigation database',
+    }),
     AUDIO: num({ default: 0 }),
     TEST_MODE: num({ default: 0 }),
     DEPARTURES_ENABLED: num({ default: 1 }),
     ARRIVALS_ENABLED: num({ default: 0 }),
 
-    STRIP_ARRIVALS: str({ default: 'ARRIVALS'}),
-    STRIP_DEPARTURES:str({ default: 'DEPARTURES'}),
+    STRIP_ARRIVALS: str({ default: 'ARRIVALS' }),
+    STRIP_DEPARTURES: str({ default: 'DEPARTURES' }),
 
-    TALK_GENERAL_PREFIX:str({ default: '!'}),
-
+    TALK_GENERAL_PREFIX: str({ default: '!' }),
   },
   { strict: true }
 )
@@ -27,6 +30,7 @@ export const IS_PRODUCTION = env.APP_ENV === 'production'
 
 export const PARAMS = {
   port: env.PORT,
+  sqliteDbPath: env.SQLITE_DB_PATH,
   appEnv: env.APP_ENV,
   audio: env.AUDIO,
   test_mode: env.TEST_MODE,

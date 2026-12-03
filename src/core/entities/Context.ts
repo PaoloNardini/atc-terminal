@@ -24,6 +24,7 @@ export class Context {
     issues: [],
   }
   radioChannel: { waitingFor?: string; until: number } = { until: 0 }
+  radioConversation: { planeId?: string; until: number } = { until: 0 }
   communications: Communication[] = []
   generation = 0
   revision = 0
@@ -46,7 +47,10 @@ export class Context {
     if (this.scenario.waypoints[wpName]) {
       return this.scenario.waypoints[wpName]
     }
-    return undefined
+    const matches = Object.values(this.scenario.waypoints).filter(
+      (w) => w.label === wpName
+    )
+    return matches.length === 1 ? matches[0] : undefined
   }
 
   findRunwayByName(icao?: string, name?: string): Runway | undefined {

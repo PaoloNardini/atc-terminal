@@ -192,6 +192,10 @@ export const parseProcedures = (
   }
   for (const procedure of routes) {
     if (procedure.type !== RouteType.FINAL) continue
+    procedure.fafIndex = procedure.legs.findIndex(
+      (leg) => leg.sourceFields?.[leg.sourceFields.length - 2] === '2'
+    )
+    if (procedure.fafIndex < 0) procedure.fafIndex = undefined
     const map = procedure.mapFixPos
     if (map && Number.isInteger(map) && map > 0 && map <= procedure.legs.length)
       procedure.mapFixName = procedure.legs[map - 1].identifier

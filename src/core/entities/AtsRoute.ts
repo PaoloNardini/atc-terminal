@@ -30,6 +30,9 @@ export enum StepType {
   RF = 'RF',
   V = 'V',
   FM = 'FM',
+  VD = 'VD',
+  VR = 'VR',
+  PI = 'PI',
 }
 
 export class AtsRoute {
@@ -44,6 +47,11 @@ export class AtsRoute {
   finalFixName?: string
   mapFixName?: string
   mapFixPos?: number
+  fafIndex?: number
+  approachKind?: 'ILS' | 'RNAV' | 'CONVENTIONAL'
+  glideAngle?: number
+  source?: { table: string; routeTypes: string[]; transitions: string[] }
+  issue?: string
 
   constructor() {}
 
@@ -57,6 +65,19 @@ export class AtsRoute {
 }
 
 export class Step {
+  source?: {
+    sequence: number
+    reference?: string
+    description: string
+    magneticCourse?: number
+  }
+  center?: Coordinate
+  navaidCoordinate?: Coordinate
+  arcRadius?: number
+  legMinutes?: number
+  verticalAngle?: number
+  glideAltitude?: number
+  flyOver?: boolean
   sourceFields?: string[] // Original navdata fields for leg kinds not yet executed by guidance
   coordinate?: Coordinate
   type?: StepType

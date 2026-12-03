@@ -1,6 +1,24 @@
 # Database-backed scenarios: analysis and migration plan
 
-Status: proposed implementation plan; no runtime migration has been made.
+Status: implemented database-backed runtime, with the original analysis and migration plan retained below.
+
+## Implementation record
+
+The application now uses `src/infrastructure/navdata/sqlLiteGateway/Scenario.ts` at runtime. It opens the configured source read-only, expands `~/`, validates the DFD v1.15 header/schema, serializes access, and builds candidates in read transactions. No regional preset or automatic airport load remains. The legacy text adapter is injected explicitly by historical regression tests only.
+
+Simulation controls search the worldwide airport catalogue (`GET /api/airports`), preview the selected airport (`GET /api/airports/:icao`), then load it through `!LS ICAO`. Exactly that airport becomes the simulation centre. Search/preview do not mutate the running simulation. All published runway records, SID/STAR branches, approach transitions, finals and missed legs are retained. The controls also list commands for composed procedure variants (`PROC NAME VIA VARIANT`).
+
+Initial background navigation uses a 100 NM radius. Procedure dependencies are retained outside it, and airway segments crossing the region retain both endpoints. Date-line filtering and centre-relative longitude wrapping are implemented; polar cases are included in the live audit. Synthetic remote traffic airports come from the same database, replacing the fixed European network.
+
+DFD decoding now separates crossing constraints from glide altitudes, assembles common/runway/en-route branches, resolves typed references including GLS facilities, and records explicit FAF/MAP metadata. Database guidance includes arcs, DME/radial terminations, course intercepts, fix-to-altitude/distance/manual legs, procedure reversals and HA/HF/HM holds. Time-coded holding legs are timed in simulation seconds, including speed changes. Arc previews retain curved geometry. Genuine incomplete source geometry remains visible in diagnostics rather than receiving invented coordinates.
+
+Courses use the selected airport's runway true-minus-magnetic offset as a terminal-area simulation approximation. Source magnetic courses are retained. This is not a worldwide declination model. Nonprecision approaches follow published step altitudes; ILS and advisory RNAV retain their respective final guidance. Existing MAP/go-around and ATC override semantics remain in place; touchdown is unchanged.
+
+Verification uses synthetic SQLite fixtures in `Scenario.spec.ts`, motion regressions in `procedure-leg.spec.ts`, and `pnpm test:database` against the configured private source read-only. The latter audits EGLL, KJFK, RJTT, YSSY, NZAA, NSTU and NZSP, and exercises empty startup, airport search/preview, load, shared replacement, failed-load recovery, reload and scheduled traffic in headless Chrome. It does not claim that every procedure at every database airport has been flight-tested.
+
+Format reference used for decoding: [Navigraph DFD v1 specification](https://developers.navigraph.com/docs/navigation-data/dfd-data-format).
+
+---
 
 Analysis date: 3 December 2026. Evidence comes from the SQLite file selected by the local `SQLITE_DB_PATH`, inspected with a read-only connection and `PRAGMA query_only=ON`, and the current repository. The database was not modified. Counts below describe this particular file, not a guarantee about future database versions.
 
@@ -269,7 +287,7 @@ The single-airport worldwide selection, airport-centred simulation, removal of r
 - Specify execution behavior for additional leg types, time-coded holds, circling/non-threshold approaches and worldwide projection cases. These are required implementation tasks rather than optional procedure exclusions.
 - Define how genuine missing or contradictory source records are reported while retaining the complete inventory. Never invent navigation data to present a broken record as executable.
 
-This revision records the clarified product requirements. No runtime behavior or `.env` values were changed as part of this planning work.
+The implementation record above documents the chosen technical behavior. The remaining items in this original plan are reference material for subsequent accuracy improvements; the confirmed product requirements remain unchanged.
 
 ## 11. Reproducing the inspection
 

@@ -10,7 +10,8 @@ import type { CommandMetadata, CommandResult } from './shared/protocol'
 import type { Subscription } from './shared/protocol'
 import { createNewSocket } from './infrastructure/socket'
 import { SocketMsgType } from './core/entities'
-import { makeScenarioGateway } from './infrastructure/navdata/plainTextGateway/Scenario'
+import { makeScenarioGateway } from './infrastructure/navdata/sqlLiteGateway/Scenario'
+import type { ScenarioGateway } from './core/gateways/ScenarioGateway'
 import { Simulation } from './core/Simulation'
 import { parseRadio } from './core/commands'
 import { Coordinator } from './application/Coordinator'
@@ -19,6 +20,7 @@ const debug = D('app:start')
 
 export const createApplication = (
   options: {
+    scenarioGateway?: ScenarioGateway
     now?: () => number
     random?: () => number
     simulationId?: string
@@ -33,7 +35,10 @@ export const createApplication = (
   let isShuttingDown = false
   let interval: ReturnType<typeof setInterval> | undefined
   let closing: Promise<void> | undefined
+  const scenarioGateway =
+    options.scenarioGateway ?? makeScenarioGateway(config.PARAMS.sqliteDbPath)
   const httpServer = createNewHttpServer({
+    scenarioGateway,
     isServerShuttingDown: () => isShuttingDown,
   })
   const {
@@ -44,7 +49,6 @@ export const createApplication = (
     httpServer,
   })
 
-  const scenarioGateway = makeScenarioGateway()
   const coordinator = new Coordinator()
 
   debug(`Initialize use-cases...`)
@@ -241,6 +245,7 @@ export const createApplication = (
     closing = drainLoads()
       .then(() => coordinator.drain())
       .then(async () => {
+        await scenarioGateway.close?.()
         simulation.dispose()
         await closeSocket()
       })

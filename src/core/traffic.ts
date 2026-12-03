@@ -4,16 +4,6 @@ import { AtsRoute, RouteType } from './entities/AtsRoute'
 import { LatLon } from '../helpers/latlon'
 import type { ScheduledFlight } from '../shared/protocol'
 
-// Coordinates from bundled cycle 1712 Airports.txt; synthetic traffic, not published timetables.
-const network = [
-  ['EDDF', 50.033306, 8.570456],
-  ['EGLL', 51.4775, -0.461389],
-  ['EHAM', 52.308056, 4.764167],
-  ['LEBL', 41.296944, 2.078333],
-  ['LFPG', 49.009722, 2.547778],
-  ['LOWW', 48.110278, 16.569722],
-  ['LSZH', 47.458056, 8.548056],
-] as const
 export const SLOT_INTERVALS = [360, 240, 180, 120, 60] as const
 export const PREVIEW_SECONDS = 180
 export const routeKey = (r: AtsRoute) =>
@@ -61,7 +51,11 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
             r.runwayName === 'ALL' ||
             r.runwayName === runway.name)
       )
-      for (const [remote, latitude, longitude] of network) {
+      for (const {
+        icao: remote,
+        latitude,
+        longitude,
+      } of scenario.remoteAirports) {
         if (scenario.airports.some((a) => a.icao === remote)) continue
         const bearing = origin.bearingTo(new LatLon(latitude, longitude))
         const candidates = routes

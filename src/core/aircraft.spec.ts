@@ -231,7 +231,7 @@ it('advances supported procedure legs on capture, not on ticks, and replaces rat
   unsupported.type = StepType.RF
   invalid.addLeg(unsupported)
   expect(() => p.followProcedure(invalid)).toThrow(
-    'Unsupported procedure leg RF'
+    'RF leg requires fix coordinates'
   )
   expect(p.navigation).toBe(old)
 })

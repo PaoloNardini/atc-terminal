@@ -49,7 +49,7 @@ it('audits available and unsupported approaches, including runway vertical data 
   })
   expect(options.find((o) => o.name === 'I16C')).toMatchObject({
     available: false,
-    issue: expect.stringMatching(/Unsupported.*CD/),
+    issue: expect.stringMatching(/CD.*reference navaid/),
   })
   const runway = scenery.runways.find(
     (r) => r.icao === 'LIRF' && r.name === '16R'

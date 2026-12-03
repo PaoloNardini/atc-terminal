@@ -486,3 +486,11 @@ body:not(.layout-mode) #workspace-status:empty {
   padding: 6px;
   border-bottom: 1px solid #34454e;
 }
+
+.airport-selector { display: grid; gap: .6rem; padding: .8rem; border-bottom: 1px solid #444; }
+.airport-selector input, .airport-selector select { width: 100%; min-width: 0; padding: .45rem; color: inherit; background: #171d25; border: 1px solid #56616e; }
+.airport-selector p { margin: 0; white-space: pre-line; }
+.airport-preview { max-height: 16rem; overflow: auto; }
+.procedure-inventory { padding: .6rem; }
+.procedure-inventory ul { max-height: 20rem; overflow: auto; padding-left: 1.4rem; }
+.procedure-inventory code { user-select: text; }

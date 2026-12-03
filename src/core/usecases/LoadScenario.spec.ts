@@ -123,7 +123,7 @@ it('retains unsupported source leg types and rejects unknown encodings', () => {
 })
 
 it('loads bundled ROME with valid references, stable route counts, and publishes a full replacement', async () => {
-  const app = createApplication()
+  const app = createApplication({ scenarioGateway: makeScenarioGateway() })
   const dispatch = jest.spyOn(app.useCases, 'dispatch')
   try {
     const plane = app.simulation.createPlane()
@@ -132,6 +132,7 @@ it('loads bundled ROME with valid references, stable route counts, and publishes
     await app.useCases.loadScenario({
       context: app.context,
       useCases: app.useCases,
+      name: 'ROME',
     })
     const first = scenarioSnapshot(app.context.scenario)
     expect(first.airports.map((a) => a.icao)).toEqual(['LIRF', 'LIRA', 'LIRE'])
@@ -146,6 +147,7 @@ it('loads bundled ROME with valid references, stable route counts, and publishes
     await app.useCases.loadScenario({
       context: app.context,
       useCases: app.useCases,
+      name: 'ROME',
     })
     const reloaded = scenarioSnapshot(app.context.scenario)
     // Navigation is stable; synthetic weather and operational runway selection regenerate on load.

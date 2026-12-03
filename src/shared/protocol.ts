@@ -129,6 +129,12 @@ export const RoutePreviewLeg = t.intersection([
     speed_2: finite,
     overfly: finite,
     leg_distance: finite,
+    legMinutes: finite,
+    center: CoordinateSnapshot,
+    navaidCoordinate: CoordinateSnapshot,
+    arcRadius: finite,
+    verticalAngle: finite,
+    glideAltitude: finite,
     change_flight_status: t.string,
     inbound: t.boolean,
   }),
@@ -137,7 +143,7 @@ export const ApproachSnapshot = t.type({
   airport: t.string,
   runway: t.string,
   procedure: t.string,
-  kind: t.keyof({ ILS: null, RNAV: null }),
+  kind: t.keyof({ ILS: null, RNAV: null, CONVENTIONAL: null }),
   phase: t.keyof({
     transition: null,
     intercept: null,
@@ -154,7 +160,7 @@ export const ApproachOption = t.intersection([
     airport: t.string,
     runway: t.string,
     name: t.string,
-    kind: t.keyof({ ILS: null, RNAV: null }),
+    kind: t.keyof({ ILS: null, RNAV: null, CONVENTIONAL: null }),
     available: t.boolean,
     transitions: t.array(t.string),
   }),
@@ -255,6 +261,8 @@ const RouteSnapshot = t.intersection([
     finalFixName: t.string,
     mapFixName: t.string,
     mapFixPos: finite,
+    fafIndex: finite,
+    issue: t.string,
   }),
 ])
 export const WeatherReport = t.type({
@@ -288,7 +296,11 @@ export const ScenarioSnapshot = t.intersection([
     procedures: t.array(RouteSnapshot),
     weather: t.array(WeatherReport),
   }),
-  t.partial({ approaches: t.array(ApproachOption) }),
+  t.partial({
+    approaches: t.array(ApproachOption),
+    source: t.type({ cycle: t.string, version: t.string }),
+    diagnostics: t.array(t.string),
+  }),
 ])
 export type ScenarioSnapshot = t.TypeOf<typeof ScenarioSnapshot>
 export const StateHeader = t.type({

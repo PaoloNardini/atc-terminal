@@ -6,8 +6,10 @@ import { chromium } from 'playwright-core'
 process.env.APP_ENV = 'qa'
 const require = createRequire(import.meta.url)
 const { createApplication } = require('../dist/start.js')
+// Explicit legacy fixture; database startup/selection is covered by database-scenario-smoke.mjs.
+const { makeScenarioGateway: legacyGateway } = require('../dist/infrastructure/navdata/plainTextGateway/Scenario.js')
 const { seededRandom } = require('../dist/core/SimulationClock.js')
-const app = createApplication({ random: seededRandom(42), now: () => 0 })
+const app = createApplication({ scenarioGateway: legacyGateway(), random: seededRandom(42), now: () => 0 })
 const address = await app.listen(0)
 let browser
 const errors = []
@@ -79,7 +81,7 @@ try {
   const panel = (window, id) =>
     window.locator(`section.panel[data-panel-id="${id}"]`)
   const controls = panel(page, 'controls-main')
-  await controls.getByRole('button', { name: 'Load ROME', exact: true }).click()
+  await app.useCases.loadScenario({context:app.context,useCases:app.useCases,name:'ROME'})
   await page.waitForFunction(() =>
     document.querySelector('.scenario-label')?.textContent.includes('ROME')
   )

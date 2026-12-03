@@ -22,7 +22,7 @@ Planes could send radio messages when need further instructions or to solicitate
 
 - [x] In plane messages, when not readback, the plane callsing must be in front of the message.
 
-- [x] When a plane send a message and it's waiting for an answer, other planes must respect the radio blank, and only in case the ATC doesn't answer for 10 seconds, another plane could send its message, or the same plane could repeat its message.
+- [x] When a plane send a message and it's waiting for an answer, other planes must respect the radio blank, and another plane may send its message after the 10-second reply reservation, but the unanswered plane must wait at least 30 simulation seconds before repeating. Active ATC exchanges defer unsolicited calls further.
 
 - [x] Try to assign different voices to planes, using always the same voice to the same plane for the duration of simulation.
 
@@ -43,7 +43,7 @@ Planes could send radio messages when need further instructions or to solicitate
 - Pilot requests originate on the backend and do not modify targets, route progress or
   control ownership. After a valid ATC answer, aircraft respect a 30-simulation-second command quiet gap and
   ordinary repeated conditions have a 120-second cooldown. Unanswered calls may repeat after
-  the shared ten-second reply reservation, subject to fair turns for other waiting aircraft. Requests are silent
+  at least 30 simulation seconds, subject to fair turns for other waiting aircraft and active ATC exchanges. Requests are silent
   off-frequency, during pause, and on active approach/missed guidance. Reset discards them.
 - Arrival descent requests use an initial heuristic: a nominal 1,500-ft/min descent to
   3,000 ft plus 10 NM for final setup, based on current distance/speed/altitude. They are
@@ -71,9 +71,10 @@ Planes could send radio messages when need further instructions or to solicitate
   that window. A successful instruction addressed to the waiting aircraft releases it early;
   commands to another aircraft and invalid instructions do not count as its answer.
 - After timeout, aircraft that have waited longest get priority; ties use stable aircraft
-  order. The original aircraft can repeat if still unanswered. Candidates are re-evaluated
+  order. The original aircraft can repeat if still unanswered and at least 30 simulation seconds have elapsed since its last call. Candidates are re-evaluated
   against current conditions, so obsolete requests disappear. Radio arbitration never
   changes clearances and is independent of browser windows and audio enablement.
+- Each valid aircraft instruction reserves a further ten simulation seconds of conversation quiet time, renewed by subsequent instructions. Requests/check-ins wait until this exchange window expires, even when their 30-second repeat interval has elapsed. Invalid commands do not extend it; reset clears it. Required descent reports retain their existing priority.
 - ATC messages and their solicited command readbacks retain immediate priority. The
   ten-second wait applies to unsolicited pilot calls, not a delay on command execution or
   required readbacks. The single speaking-window queue serializes actual audio playback;
@@ -82,6 +83,7 @@ Planes could send radio messages when need further instructions or to solicitate
   events carry it. Browser output reserves one installed English voice for ATC and distributes
   the remaining English voices across aircraft. Each aircraft's selected voice and pitch/rate
   stay pinned for the simulation; returning calls and readbacks use the same profile.
+- All ATC and pilot speech runs at 1.5 times its original voice-profile rate; per-aircraft voice and rate differences are preserved.
 - If voices are insufficient, aircraft reuse installed voices with stable pitch/rate variations.
   Reloads/owner changes select deterministically from the available voice list and server index.
   A browser removing/changing installed voices can limit consistency; no cloud service is needed.

@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => {
       port: 5174,
       strictPort: true,
       proxy: {
+        '/api': { target: backend },
         '/socket.io': { target: backend, ws: true },
         '/healthcheck': { target: backend },
       },

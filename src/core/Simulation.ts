@@ -1,4 +1,4 @@
-import { pilotRadioMessages } from './pilot-radio'
+import { pilotRadioMessages, reserveRadioConversation } from './pilot-radio'
 import { clearApproach, goAround } from './navigation/approach'
 import {
   flightOptions,
@@ -91,10 +91,19 @@ export class Simulation {
     try {
       plane.setCoordinate(
         new Coordinate(
-          context.parameters.latitudeCenter + this.random() - 0.5,
-          context.parameters.longitudeCenter + this.random() - 0.5
+          Math.max(
+            -89.999,
+            Math.min(
+              89.999,
+              context.parameters.latitudeCenter + this.random() - 0.5
+            )
+          ),
+          ((context.parameters.longitudeCenter + this.random() - 0.5 + 540) %
+            360) -
+            180
         )
       )
+      plane.airp_dest = context.scenario.airports[0]?.icao ?? ''
       plane.callsign = `PLANE${context.planes.length}`
       plane.completeCallsign = plane.callsign
       plane.setCurrentHeadingDegrees(this.random() * 360)
@@ -228,7 +237,11 @@ export class Simulation {
         break
       case 'procedure': {
         const routes = this.context.scenario.atsRoutes.filter(
-          (r) => r.name === action.name
+          (r) =>
+            r.type !== 'APPTR' &&
+            r.type !== 'ATS' &&
+            r.name === action.name &&
+            (!action.variant || r.name2 === action.variant)
         )
         if (routes.length !== 1)
           throw new Error(
@@ -238,7 +251,7 @@ export class Simulation {
           )
         if (routes[0].type === 'FINAL')
           clearApproach(plane, this.context.scenario, {
-            runway: routes[0].runwayName!,
+            runway: routes[0].runwayName ?? plane.runway?.name ?? '',
             procedure: routes[0].name,
           })
         else plane.followProcedure(routes[0], this.context.scenario.waypoints)
@@ -266,6 +279,7 @@ export class Simulation {
         plane.setTargetAltitudeFeet(plane.fl)
       plane.actor.send({ type: 'Approach Cancelled' })
     }
+    reserveRadioConversation(this.context, plane)
     plane.pilotRadio.awaitingReply = undefined
     if (this.context.radioChannel.waitingFor === plane.id)
       this.context.radioChannel = { until: 0 }
@@ -321,6 +335,7 @@ export class Simulation {
     this.context.planes = []
     this.context.communications = []
     this.context.radioChannel = { until: 0 }
+    this.context.radioConversation = { until: 0 }
     this.voiceSequence = 0
     this.context.traffic = {
       running: false,

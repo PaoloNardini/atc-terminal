@@ -1,3 +1,4 @@
+import { mountAirportSelector } from './airport-selector'
 import type { WorkspaceSpeech } from './speech'
 import { CommandComposer } from './command-composer'
 import type { PreviewTarget } from '../../../src/shared/route-preview'
@@ -116,6 +117,8 @@ export class PanelRenderer implements IContentRenderer {
   private routeDetails?: HTMLElement
   private routeDetailsSignature = ''
   private rows = new Map<string, HTMLButtonElement>()
+  private inventoryGeneration = ''
+  private airportSelector?: ReturnType<typeof mountAirportSelector>
   private busy = false
   private initReady = false
   private pendingRefresh?: number
@@ -652,11 +655,17 @@ export class PanelRenderer implements IContentRenderer {
   }
 
   private mountControls() {
+    this.airportSelector = mountAirportSelector(
+      this.body!,
+      async (icao) => {
+        await this.send(`!LS ${icao}`)
+      },
+      () => this.host.connection.state.synchronized && !this.busy
+    )
     this.result = element('div', 'command-result')
     this.result.setAttribute('role', 'status')
     const actions = element('div', 'control-buttons')
     for (const [label, text] of [
-      ['Load ROME', '!LS ROME'],
       ['Add aircraft', '!P+'],
       ['Pause', '!PAUSE'],
       ['Resume', '!RESUME'],
@@ -676,11 +685,13 @@ export class PanelRenderer implements IContentRenderer {
     this.body!.append(
       element('p', 'control-clock'),
       actions,
-      element('p', 'scenario-label')
+      element('p', 'scenario-label'),
+      element('details', 'procedure-inventory')
     )
     this.element.append(this.result)
   }
   private updateEnabled() {
+    this.airportSelector?.refresh()
     for (const control of this.element.querySelectorAll<HTMLButtonElement>(
       '.command-form button,.control-buttons button,.runway-status'
     ))
@@ -868,7 +879,36 @@ export class PanelRenderer implements IContentRenderer {
       this.body!.querySelector('.control-clock')!.textContent =
         `${state.time.elapsedSeconds.toFixed(1)} s · ${state.time.paused ? 'paused' : `×${state.time.rate}`}`
       this.body!.querySelector('.scenario-label')!.textContent =
-        `Scenario: ${state.scenario?.name || 'not loaded'} · ${state.planes.size} aircraft`
+        `Airport: ${state.scenario?.name || 'select an airport to begin'}${state.scenario?.source ? ` · AIRAC ${state.scenario.source.cycle}` : ''} · ${state.planes.size} aircraft`
+      const signature = `${state.simulationId}/${state.generation}`
+      if (signature !== this.inventoryGeneration) {
+        this.inventoryGeneration = signature
+        const inventory = this.body!.querySelector('.procedure-inventory')!
+        const summary = element(
+          'summary',
+          '',
+          'All published procedures and variants'
+        )
+        const list = element('ul')
+        for (const route of state.scenario?.atsRoutes.filter(
+          (r) => r.type !== 'ATS'
+        ) ?? []) {
+          const item = element('li')
+          const command =
+            route.type === 'FINAL'
+              ? `C ${route.runwayName || '<runway>'} APP ${route.name}`
+              : route.type === 'APPTR'
+                ? `C ${route.runwayName || '<runway>'} APP ${route.name} VIA ${route.type_number}`
+                : `PROC ${route.name} VIA ${route.name2}`
+          item.append(
+            element('span', '', `${route.type} · `),
+            element('code', '', command),
+            ...(route.issue ? [element('span', '', ` — ${route.issue}`)] : [])
+          )
+          list.append(item)
+        }
+        inventory.replaceChildren(summary, list)
+      }
     }
     this.selectionChanged()
   }
@@ -1028,6 +1068,7 @@ export class PanelRenderer implements IContentRenderer {
       )
   }
   dispose() {
+    this.airportSelector?.dispose()
     if (this.disposed) return
     this.disposed = true
     if (this.pendingRefresh !== undefined)

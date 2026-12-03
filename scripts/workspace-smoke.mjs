@@ -8,7 +8,9 @@ import { chromium } from 'playwright-core'
 process.env.APP_ENV = 'qa'
 const require = createRequire(import.meta.url)
 const { createApplication } = require('../dist/start.js')
-const app = createApplication({ random: () => 0.5 })
+// Explicit legacy fixture; database startup/selection is covered by database-scenario-smoke.mjs.
+const { makeScenarioGateway: legacyGateway } = require('../dist/infrastructure/navdata/plainTextGateway/Scenario.js')
+const app = createApplication({ scenarioGateway: legacyGateway(), random: () => 0.5 })
 const address = await app.listen(0)
 const origin = `http://127.0.0.1:${address.port}`
 const browser = await chromium.launch({
@@ -140,7 +142,7 @@ try {
     async () => (await main.locator('section.panel').count()) === 4,
     'default four panels'
   )
-  await control(main, 'Load ROME')
+  await command(main, 'radar-main', '!LS ROME')
   assert.equal(app.context.scenario.name, 'ROME')
   await control(main, 'Add aircraft')
   await control(main, 'Pause')
@@ -544,7 +546,7 @@ try {
   await control(newMain, 'Start/Reset simulation')
   assert.equal(app.context.traffic.running, true)
   assert.ok(app.context.traffic.flights.length > 0)
-  await control(newMain, 'Load ROME')
+  await command(newMain, 'radar-main', '!LS ROME')
   assert.equal(app.context.scenario.name, 'ROME')
   await control(newMain, 'Add aircraft')
   await panel(newMain, 'strips-main').locator('.flight-strip').waitFor()
