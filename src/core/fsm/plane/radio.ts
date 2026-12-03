@@ -2,14 +2,25 @@ import type { AircraftDraft } from './draft'
 import type { Scenario } from '../../entities/Scenario'
 import type { AwaitingReply } from '../../pilot-radio'
 import { LatLon } from '../../../helpers/latlon'
+export type PilotProposal = {
+  key: string
+  text: string
+  reason?: 'descent' | 'higher' | 'onward'
+  report?: 'holding-entry' | 'holding-level'
+}
 export const newPilotRadio = () => ({
   pendingApproach: undefined as
     | { runway: string; procedure?: string; transition?: string }
     | undefined,
   turnQuestion: undefined as string | undefined,
   descentReports: [] as string[],
-  proposal: undefined as
-    | { key: string; text: string; reason: 'descent' | 'higher' | 'onward' }
+  proposal: undefined as PilotProposal | undefined,
+  holding: undefined as
+    | {
+        entryReported: boolean
+        levelReported?: number
+        requestAfterCircuit: number
+      }
     | undefined,
   awaitingCheckIn: false,
   awaitingReply: undefined as AwaitingReply | undefined,
@@ -22,9 +33,7 @@ export const newPilotRadio = () => ({
 export const evaluatePilotRequest = (
   plane: AircraftDraft,
   scenario: Scenario
-):
-  | { key: string; text: string; reason: 'descent' | 'higher' | 'onward' }
-  | undefined => {
+): PilotProposal | undefined => {
   if (plane.motion.GROUND || plane.speed <= 0) return
   const nav = plane.navigation
   if (nav.approach?.phase === 'missed' && nav.completed)
@@ -35,6 +44,39 @@ export const evaluatePilotRequest = (
     }
   if (nav.approach) return
   const clearance = plane.state.operations.clearance
+  if (nav.mode === 'hold' && nav.holding.holding) {
+    const holding = nav.holding,
+      radio = plane.pilotRadio.holding,
+      fix = holding.holding_identifier,
+      level = Math.round(plane.fl_cleared / 100),
+      atLevel = Math.abs(plane.fl - plane.fl_cleared) < 1
+    if (!radio) return
+    if (holding.entered && !radio.entryReported)
+      return {
+        key: `holding-entry:${clearance.revision}`,
+        text: `entering holding over ${fix}, ${atLevel ? 'maintaining' : plane.fl > plane.fl_cleared ? 'descending to' : 'climbing to'} FL ${level}`,
+        report: 'holding-entry',
+      }
+    if (atLevel && radio.levelReported !== plane.fl_cleared)
+      return {
+        key: `holding-level:${clearance.revision}:${plane.fl_cleared}`,
+        text: holding.entered
+          ? `maintain FL ${level}, ${fix} holding`
+          : `maintain FL ${level}, inbound to ${fix} holding`,
+        report: 'holding-level',
+      }
+    if (
+      !holding.entered ||
+      !atLevel ||
+      holding.completedCircuits < radio.requestAfterCircuit
+    )
+      return
+    return {
+      key: `holding-onward:${clearance.revision}:${radio.requestAfterCircuit}`,
+      text: `maintaining ${fix} holding pattern at FL ${level}. Request further instructions when possible`,
+      reason: 'onward',
+    }
+  }
   if (clearance.status === 'holding' || clearance.status === 'requesting')
     return {
       key: `limit:${clearance.revision}:${clearance.limit}`,

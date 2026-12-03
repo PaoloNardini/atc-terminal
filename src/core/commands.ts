@@ -61,7 +61,7 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
         remaining.match(
-          /^(CONFIRM|CORRECTION|TAKEOFF|LINEUP|LAND|REL|ID|CAI|GA)()(?=\s|$)/
+          /^(CONFIRM|CORRECTION|TAKEOFF|LINEUP|LAND|REL|ID|CAI|MAINTAIN|GA)()(?=\s|$)/
         ) ||
         remaining.match(
           /^(C)\s+(\d{2}[LCRT]?)(?:\s+APP\s+([A-Z][A-Z0-9-]{0,15}))?(?:\s+VIA\s+([A-Z0-9]{1,10}))?(?!\s+(?:APP|VIA)(?:\s|$))(?=\s|$)/
@@ -112,6 +112,7 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           action = { type: 'identify' }
           break
         case 'CAI':
+        case 'MAINTAIN':
           action = { type: 'continue' }
           break
         case 'GA':

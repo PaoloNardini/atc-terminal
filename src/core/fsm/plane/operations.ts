@@ -133,6 +133,9 @@ export const executeClearance = (
     case 'continue':
       if (c.navigation.issue || c.navigation.completed)
         throw Error('No executable remaining clearance; issue new instructions')
+      if (c.navigation.mode === 'hold' && c.pilotRadio.holding)
+        c.pilotRadio.holding.requestAfterCircuit =
+          c.navigation.holding.completedCircuits + 1
       break
     case 'lineup':
       if (!c.GROUND || c.PHASE !== 'Hold' || !c.runway?.takeoff)
@@ -203,6 +206,9 @@ export const executeClearance = (
       break
     case 'altitude':
       clearance.altitude = numeric(action.feet, 99900)
+      if (c.navigation.mode === 'hold' && c.pilotRadio.holding)
+        c.pilotRadio.holding.requestAfterCircuit =
+          c.navigation.holding.completedCircuits + 1
       if (clearance.fallback) {
         const fallback = { ...clearance.fallback, altitude: action.feet }
         validateFallback(fallback)

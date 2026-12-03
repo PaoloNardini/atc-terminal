@@ -45,6 +45,7 @@ const clone = (c: AirplaneContext): AirplaneContext => ({
   },
   pilotRadio: {
     ...c.pilotRadio,
+    holding: c.pilotRadio.holding ? { ...c.pilotRadio.holding } : undefined,
     descentReports: [...c.pilotRadio.descentReports],
   },
   operations: {

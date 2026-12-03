@@ -129,6 +129,21 @@ it('speaks only new pilot events, elects one window, cancels on reset and permit
       'Request descent, B A W one two five zero.',
       'pilot'
     )
+    state.communications.push({
+      id: 'holding-report',
+      speaker: 'pilot',
+      text: 'TST1, maintain FL 75, inbound to GONGA holding.',
+      speechText:
+        'T S T one, maintain flight level seven five, inbound to gonga holding.',
+      kind: 'report',
+      result: { status: 'success', appliedActions: [] },
+    })
+    listener('radio')
+    await Promise.resolve()
+    expect(speak).toHaveBeenLastCalledWith(
+      'T S T one, maintain flight level seven five, inbound to gonga holding.',
+      'pilot'
+    )
     state.generation++
     listener('snapshot')
     expect(cancel).toHaveBeenCalled()

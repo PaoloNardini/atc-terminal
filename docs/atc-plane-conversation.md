@@ -29,9 +29,9 @@ Planes could send radio messages when need further instructions or to solicitate
 ## Implemented behavior
 
 - Accepted aircraft commands produce ATC radio text with the full callsign first and pilot
-  readbacks with the callsign last. For example, `BAW1250 F090` becomes ATC:
+  readbacks with the callsign last. For example, from FL120, `BAW1250 F090` becomes ATC:
   "BAW1250, descend to flight level 90." and pilot:
-  "descend to flight level 90, BAW1250." Unsolicited pilot requests and greetings instead put the callsign first, as requested in
+  "Descending to FL 90, leaving now 120, BAW1250." Unsolicited pilot requests and greetings instead put the callsign first, as requested in
   the follow-up points: "BAW1250, Request descent." Manual REL check-ins use this order too.
 - History shows readable numeric levels and compact callsigns. Separate provider-independent
   `speechText` spells callsigns letter by letter/digit by digit and pronounces levels as
@@ -83,7 +83,7 @@ Planes could send radio messages when need further instructions or to solicitate
   events carry it. Browser output reserves one installed English voice for ATC and distributes
   the remaining English voices across aircraft. Each aircraft's selected voice and pitch/rate
   stay pinned for the simulation; returning calls and readbacks use the same profile.
-- All ATC and pilot speech runs at 1.5 times its original voice-profile rate; per-aircraft voice and rate differences are preserved.
+- ATC and pilot speech uses the current 1.3 voice-profile multiplier, with an ATC base rate of 0.8 and pilot base rates starting at 0.95; per-aircraft voice and rate differences are preserved.
 - If voices are insufficient, aircraft reuse installed voices with stable pitch/rate variations.
   Reloads/owner changes select deterministically from the available voice list and server index.
   A browser removing/changing installed voices can limit consistency; no cloud service is needed.
@@ -102,3 +102,14 @@ See [conversation panel](validation/conversation-panel.png) and
 Speech recognition, free-form conversations, full flight-performance prediction and
 operational safety/refusal rules remain separate planned work. Actual installed OS voices
 are provider-dependent; automated browser checks use fake output rather than playing audio.
+
+## Explicit holding assignments
+
+`HOLD GONGA 90 FL75` suppresses ordinary onward, descent and higher-level requests while inbound or changing level. The pilot instead sends one report upon entering the holding and one upon reaching the assigned level, when those events occur separately. Examples:
+
+- `TST1, entering holding over GONGA, descending to FL 75.`
+- `TST1, maintain FL 75, inbound to GONGA holding.`
+
+These are status reports, not questions: they do not reserve a reply slot or repeat as unanswered requests. They respect the shared conversation quiet period and the aircraft's radio spacing, and are spoken by the normal pilot voice queue.
+
+Only after an actual complete circuit, with the assigned level reached, may the pilot call `TST1, maintaining GONGA holding pattern at FL 75. Request further instructions when possible.` Unanswered requests keep the normal repeat and shared-channel rules. `CAI` or its `MAINTAIN` alias preserves the hold, cursor and motion targets, clears the pending question, and defers the next request until another circuit completes. A revised holding assignment resets entry/circuit reporting; a changed level requires level capture and a further completed circuit. Inbound flight to the holding fix never counts as a circuit. Automatic fallback holding at an unanswered finite route limit retains its existing onward-request behavior.

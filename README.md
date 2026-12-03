@@ -166,13 +166,14 @@ stops the remainder and reports the instructions already applied.
 | `CH TWR`, `CH ATC`                     | Transfer radio control to tower/enroute ATC; preserve flight guidance                  |
 | `SQ 0042`                              | Assign a four-digit octal transponder code; leading zeroes are preserved               |
 | `ID`                                   | Show IDENT and highlight the aircraft for 18 simulation seconds                        |
-| `CAI`                                  | Continue the current clearance without restarting its route or targets                 |
+| `CAI`, `MAINTAIN`                      | Continue the current clearance; in a hold, wait another circuit before requesting onward instructions |
 
 Scheduled handoff automatically puts an aircraft on your frequency. After `CH TWR` or
 `CH ATC`, flight continues but further instructions require `REL`. This is shared control
 state, not a simulation of another controller's decisions or a real radio frequency.
 Administrative instructions are allowed at the holding point; flight instructions still
-require takeoff first. `CAI` rejects a completed or failed route needing new instructions.
+require takeoff first. `CAI` / `MAINTAIN` reject a completed or failed route needing new instructions.
+After `HOLD GONGA 90 FL75`, the pilot reports holding entry or reaching FL75 without requesting further instructions. It may request onward instructions only after a full holding circuit and reaching FL75. Answering `CAI` or `MAINTAIN` keeps the current hold and defers the next request until another completed circuit.
 IDENT duration pauses/scales with simulation time. Radar labels and strips show squawk,
 IDENT and transferred frequency state; text/optional voice readbacks acknowledge accepted commands.
 

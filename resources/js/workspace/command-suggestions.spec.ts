@@ -30,6 +30,13 @@ const plane = (): PlaneSnapshot => ({
   },
 })
 const scenario = () => new Simulation().snapshot().scenario!
+it('offers MAINTAIN to continue an active holding assignment', () => {
+  const p = plane(),
+    s = scenario()
+  p.navigation!.mode = 'hold'
+  const options = commandSuggestions('TST1 M', new Map([[p.id, p]]), s)
+  expect(options.some((option) => option.text === 'TST1 MAINTAIN')).toBe(true)
+})
 it('ranks actions from the current maneuver and route; candidates only compose text', () => {
   const p = plane(),
     s = scenario()

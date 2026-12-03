@@ -590,3 +590,9 @@ An accepted airborne altitude change now produces one pilot acknowledgment inclu
 Speech text reads five-letter alphabetic fixes as normal words. Three-letter names and alphanumeric fixes use phonetic letters and individual digits (`OST` → Oscar Sierra Tango; `VP280` → Victor Papa two eight zero). Scenario navaid metadata also forces phonetic spelling for longer navaid identifiers. Runway suffix pronunciation, ordinary radio abbreviations, and existing callsign speech remain supported; compact displayed identifiers are unchanged.
 
 Validation: all 38 suites / 251 tests pass, including combined climb/descent socket delivery without a duplicate movement report, ground/equal-level and compound readbacks, fix/navaid pronunciation and preserved callsign/runway speech. Server/client typechecks, server/assets builds, formatting and diff checks pass.
+
+### Explicit holding conversations
+
+The actor distinguishes assignment from actual entry and counts full circuits on returns to the holding fix. Explicit HOLD commands generate entry/assigned-level status reports without an onward question. Radio requests wait for both a completed circuit and the assigned level. Status reports use the shared `report` communication kind, do not await an answer, and remain eligible for pilot speech. The MAINTAIN alias is parsed as CAI/continue and offered for holding aircraft. As confirmed by the user, either answer preserves navigation/motion targets and defers the next question until the next completed circuit. Level amendments also renew the circuit gate. Existing automatic fallback requests remain supported.
+
+Validation: all 39 suites / 258 tests pass. Coverage includes actual entry/full-circuit flight, descent lasting beyond the first circuit, no reply reservation for reports, repeated CAI/MAINTAIN continuation, and pilot speech of status reports. Server/client typechecks, server/assets builds, formatting and diff checks pass.

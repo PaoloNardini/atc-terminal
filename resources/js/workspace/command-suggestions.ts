@@ -75,6 +75,13 @@ export const commandSuggestions = (
       'Keep the current route and altitude/speed targets.',
       25
     )
+  if (plane.navigation?.mode === 'hold')
+    add(
+      'MAINTAIN',
+      'Maintain holding',
+      'Continue holding until further instructions.',
+      25
+    )
   add(
     'CH TWR',
     'Contact tower',

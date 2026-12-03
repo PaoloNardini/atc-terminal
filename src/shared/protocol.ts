@@ -398,6 +398,7 @@ export const Communication = t.intersection([
       command: null,
       readback: null,
       request: null,
+      report: null,
       'check-in': null,
     }),
     requestReason: t.keyof({ descent: null, higher: null, onward: null }),

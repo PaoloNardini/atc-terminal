@@ -141,7 +141,7 @@ export class WorkspaceSpeech {
         (!entry.result.appliedActions.length &&
           !(
             entry.speaker === 'pilot' &&
-            ['request', 'check-in'].includes(entry.kind ?? '')
+            ['request', 'check-in', 'report'].includes(entry.kind ?? '')
           )) ||
         entry.text.trim().startsWith('!')
       )

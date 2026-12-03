@@ -54,10 +54,13 @@ export const pilotRadioMessages = (
   for (const plane of candidates) {
     const state = {
       ...plane.pilotRadio,
+      holding: plane.pilotRadio.holding
+        ? { ...plane.pilotRadio.holding }
+        : undefined,
       descentReports: [...plane.pilotRadio.descentReports],
     }
     let text: string,
-      kind: 'check-in' | 'request',
+      kind: 'check-in' | 'request' | 'report',
       key: string,
       reason: 'descent' | 'higher' | 'onward' | undefined
     if (state.descentReports.length) {
@@ -105,12 +108,19 @@ export const pilotRadioMessages = (
       state.lastReason = request.key
       state.lastRequest = now
       text = `${plane.callsign}, ${request.text}.`
-      kind = 'request'
+      kind = request.report ? 'report' : 'request'
       key = request.key
       reason = request.reason
+      if (request.report && state.holding) {
+        state.lastSpoken = now
+        if (request.report === 'holding-entry')
+          state.holding.entryReported = true
+        if (Math.abs(plane.fl - plane.fl_target) < 1)
+          state.holding.levelReported = plane.fl_target
+      }
     }
     plane.updateRadio(state)
-    if (key !== 'descent-report')
+    if (key !== 'descent-report' && kind !== 'report')
       awaitPilotAnswer(context, plane, { kind, key })
     const message: Communication = {
       id: `pilot:${context.simulationId}:${context.generation}:${plane.id}:${state.sequence + 1}`,

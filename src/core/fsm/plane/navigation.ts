@@ -35,6 +35,8 @@ export interface NavigationState {
   }
   holding: {
     holding: boolean
+    entered: boolean
+    completedCircuits: number
     holding_points: LatLon[]
     holding_point_next: number
     radial: number
@@ -53,6 +55,8 @@ export const newNavigation = (): NavigationState => ({
   intercept: { intercepting: false, radial: 0, inbound: true },
   holding: {
     holding: false,
+    entered: false,
+    completedCircuits: 0,
     holding_points: [],
     holding_point_next: 0,
     radial: 0,
@@ -458,6 +462,8 @@ const configureHold = (
   }
   plane.navigation.holding = {
     holding: true,
+    entered: false,
+    completedCircuits: 0,
     holding_points: points,
     holding_point_next: 0,
     radial,
@@ -485,6 +491,7 @@ export const planeHoldingPattern = (
   plane.navigation = newNavigation()
   plane.navigation.mode = 'hold'
   configureHold(plane, fix, normalizeHeading(radial), legNm, direction)
+  plane.pilotRadio.holding = { entryReported: false, requestAfterCircuit: 1 }
   updateGuidance(plane)
 }
 export const updateGuidance = (plane: Plane, previous?: LatLon) => {
@@ -531,6 +538,17 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
         targetPoint(plane) &&
         plane.getLatLon().distanceTo(targetPoint(plane)!) < 0.15 * 1852)
     ) {
+      if (holding.holding_point_next === 0) {
+        if (holding.entered && nav.mode === 'hold') holding.completedCircuits++
+        holding.entered = true
+      }
+      // Procedure racetracks include a duplicate fix as their final point;
+      // explicit holds return to point zero after the inbound leg.
+      if (
+        nav.mode === 'procedure' &&
+        holding.holding_point_next === holding.holding_points.length - 1
+      )
+        holding.completedCircuits++
       nav.holding.holding_point_next =
         (nav.holding.holding_point_next + 1) % nav.holding.holding_points.length
       const step = nav.steps[nav.index]
