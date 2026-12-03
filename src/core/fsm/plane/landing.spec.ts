@@ -125,8 +125,68 @@ it('executes the published missed procedure when runway becomes unavailable', ()
       runwayAvailable: false,
     })
     expect(p.navigation.approach?.phase).toBe('missed')
+    expect(p.navigation.approach?.reason).toBe('Landing runway occupied')
     expect(p.navigation.steps.some((s) => s.type === 'CA')).toBe(true)
     expect(p.motion.GROUND).toBe(false)
+  } finally {
+    p.dispose()
+  }
+})
+it.each([0.5, 2])(
+  'resolves threshold crossing within a %s-second movement sample',
+  (seconds) => {
+    const p = fixture()
+    try {
+      p.setCoordinate(new Coordinate(0, -0.0001))
+      p.execute({
+        type: 'command',
+        action: { type: 'land' },
+        scenario: new Scenario(),
+        now: 0,
+      })
+      planeMove(p, seconds)
+      expect(p.longitude).toBeGreaterThan(0)
+      expect(p.fl).toBeLessThan(1250)
+      expect(p.navigation.approach?.phase).toBe('final')
+      for (let i = 0; i < 70; i++) planeMove(p, 1)
+      expect(p.motion.PHASE).toBe('Completed')
+      expect(p.fl).toBe(1200)
+    } finally {
+      p.dispose()
+    }
+  }
+)
+it('starts landing at the physical threshold without waiting for a downstream MAP', () => {
+  const p = fixture()
+  try {
+    p.actor.send({
+      type: 'Initialize navigation',
+      navigation: {
+        ...p.navigation,
+        completed: false,
+        steps: [
+          Object.assign(new Step(), {
+            type: StepType.CF,
+            identifier: 'MAP',
+            coordinate: new Coordinate(0, 0.002),
+            heading: 90,
+          }),
+        ],
+      },
+    })
+    p.execute({
+      type: 'command',
+      action: { type: 'land' },
+      scenario: new Scenario(),
+      now: 0,
+    })
+    planeMove(p, 1)
+    expect(p.longitude).toBeLessThan(0.002)
+    expect(p.motion.landingStage).toBe('flare')
+    expect(p.navigation.completed).toBe(true)
+    for (let i = 0; i < 70; i++) planeMove(p, 1)
+    expect(p.motion.PHASE).toBe('Completed')
+    expect(p.fl).toBe(1200)
   } finally {
     p.dispose()
   }

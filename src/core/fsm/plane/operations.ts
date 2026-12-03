@@ -465,7 +465,7 @@ export const coordinateClearance = (
       throw Error(plan.issue ?? 'Revised IFR plan is incomplete')
     plan = { ...plan, revision: ops.plan!.revision + 1 }
   }
-  c.runway = runway
+  plane.runway = runway
   if (amendment.route) {
     assignProcedure(plane, route, scenario.waypoints)
     ops.plan = plan

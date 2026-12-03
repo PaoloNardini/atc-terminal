@@ -153,13 +153,13 @@ try {
   )
   const id = app.context.planes[0].id
   await panel(main, 'strips-main').locator('.flight-strip').click()
-  await command(main, 'strips-main', 'PLANE0 H180 S240 F120')
+  await command(main, 'strips-main', 'TST0 H180 S240 F120')
   assert.equal(app.context.planes[0].heading_target, 180)
   assert.equal(app.context.planes[0].speed_target, 240)
   assert.equal(app.context.planes[0].fl_target, 12000)
   await until(
     async () =>
-      /PLANE0, heading 180; maintain 240 knots;.*flight level 120/.test(
+      /TST0, heading 180; maintain 240 knots;.*flight level 120/.test(
         await panel(main, 'communications-main').innerText()
       ),
     'shared command history'
@@ -183,7 +183,7 @@ try {
   await radars
     .nth(0)
     .getByLabel('Radar callsign filter', { exact: true })
-    .fill('PLANE0')
+    .fill('TST0')
   assert.equal(
     await radars
       .nth(1)
@@ -206,7 +206,7 @@ try {
     .click()
   await panel(main, 'strips-main')
     .locator('.command-form input')
-    .fill('PLANE0 H90')
+    .fill('TST0 H90')
   let popup = await detach(main, 'strips-main')
   assert.equal(
     await panel(popup, 'strips-main')
@@ -218,7 +218,7 @@ try {
     await panel(popup, 'strips-main')
       .locator('.command-form input')
       .inputValue(),
-    'PLANE0 H90'
+    'TST0 H90'
   )
   assert.equal(
     await panel(popup, 'strips-main')
@@ -266,7 +266,7 @@ try {
   )
   assert.match(String(staleError), /stale update ignored/)
   checks.push('retired window settings are fenced after ownership handoff')
-  await command(popup, 'strips-main', 'PLANE0 H90')
+  await command(popup, 'strips-main', 'TST0 H90')
   assert.equal(app.context.planes[0].heading_target, 90)
   await until(
     async () => (await socketCount(popup)) === 1,
@@ -413,7 +413,7 @@ try {
     await panel(popup, 'radar-main')
       .getByLabel('Radar callsign filter', { exact: true })
       .inputValue(),
-    'PLANE0'
+    'TST0'
   )
   await attach(popup, main, 'radar-main')
   await popup.close()
@@ -445,7 +445,7 @@ try {
   // Move via keyboard-accessible controls; draft and aircraft state must survive.
   await panel(main, 'strips-main')
     .locator('.command-form input')
-    .fill('PLANE0 S245')
+    .fill('TST0 S245')
   await panel(main, 'strips-main')
     .getByRole('button', { name: 'Move below', exact: true })
     .click()
@@ -453,7 +453,7 @@ try {
     await panel(main, 'strips-main')
       .locator('.command-form input')
       .inputValue(),
-    'PLANE0 S245'
+    'TST0 S245'
   )
   await panel(main, 'strips-main')
     .getByRole('button', { name: 'Hide', exact: true })
@@ -471,7 +471,7 @@ try {
     await panel(main, 'strips-main')
       .locator('.command-form input')
       .inputValue(),
-    'PLANE0 S245'
+    'TST0 S245'
   )
   await until(
     async () => !!(await layout(main, key)).docks.main,
@@ -484,7 +484,7 @@ try {
     await panel(main, 'strips-main')
       .locator('.command-form input')
       .inputValue(),
-    'PLANE0 S245'
+    'TST0 S245'
   )
   assert.equal(app.context.planes[0].id, id)
   checks.push('rearrange, hide/show, layout restoration, command focus/draft')
@@ -526,7 +526,7 @@ try {
       ),
     'writer takeover after main closes'
   )
-  await command(popup, 'strips-main', 'PLANE0 H220')
+  await command(popup, 'strips-main', 'TST0 H220')
   assert.equal(app.context.planes[0].heading_target, 220)
   await popup.reload()
   await connected(popup)

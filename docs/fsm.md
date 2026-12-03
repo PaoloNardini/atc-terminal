@@ -558,3 +558,27 @@ Per the user clarification, holding at the last cleared fix is internal simulato
 ATC messages and pilot readbacks contain only the issued instructions, with no appended fallback holding text. Numeric headings/radials, speeds and flight levels are rounded to whole numbers for radio text; simulation geometry remains precise. `PLANE0 TO GONGA FL90` produces `PLANE0, direct GONGA; descend to flight level 90.` when descending. This supersedes the earlier requirement to announce a fallback with local direct/procedure commands.
 
 Verification after the radio clarification: all 38 suites / 227 tests passed, including approach-to-fix requests, unanswered repeats, internal holding with and without published geometry, and rounded instruction-only readbacks. Server TypeScript/build, client typecheck, formatting and diff checks passed.
+
+### Landing elevation correction
+
+Assigning an approach runway through the actor's draft facade now updates `groundElevation`, as does a coordinated runway change. Previously this field could remain zero: landing criteria then treated an elevated runway as excessive height above ground, triggering a missed approach, and some low-elevation runway landings incorrectly completed at zero MSL. Regression tests fly complete I16RY and I15-U approaches after a separate LAND clearance and verify touchdown at 7 ft and 341 ft respectively.
+
+An isolated plain-text ROME scenario trace now completes seven of eight tested approaches with LAND (I16RY, I25, I34L, I34R, R34C, R34R, I15-U). That initial trace also identified a separate I15-X final-course/capture inconsistency, resolved by the continuation below. This change does not disable go-around checks for an unavailable runway or an invalid final path.
+
+Validation: the focused approach/landing/operations suites passed (36 tests); server typecheck/build, client typecheck, formatting and diff checks passed. The full run passed 228 tests and failed one existing speech-rate expectation in `resources/js/workspace/speech.spec.ts` (expected 1.425, actual 1.04); speech files were not changed by the landing correction.
+
+### Final-course and threshold-crossing continuation
+
+The final CF leg of an ILS/RNAV approach now steers along the resolved FAF-to-threshold axis used for capture and vertical guidance. Previously I15-X could follow the CF source course while capture checked a different line through the FAF coordinates, lose vertical capture and reach RW15 above its altitude constraint. CF completion now checks the actual guidance course. Other procedure legs and published missed routes retain their source courses.
+
+Landing captures the physical runway threshold within each movement sample and integrates the remaining sample time under flare guidance. It does not postpone the flare until the end of a two-second sample or until a downstream MAP is reached. This avoids consuming runway distance before flare and falsely failing the stopping-distance check. Threshold intersection allows one centimetre of numerical roundoff; landing speed, sink, alignment, height, runway availability and stopping limits remain unchanged.
+
+Go-around reasons now identify the failed check: occupancy/closure, lateral/heading alignment, speed, sink, threshold height or stopping distance. These reasons use the existing approach snapshot/strip field.
+
+The rebuilt-server trace completes all eight ROME approaches with separate LAND clearance: I16RY, I25, I34L, I34R, R34C, R34R, I15-U and I15-X. Focused approach/landing coverage passes 31 tests, including actual course loss, occupied pavement, a downstream MAP and 0.5/2-second threshold crossings. Server typecheck/build and client typecheck pass.
+
+Full continuation run: 230 passed / 4 failed across 38 suites. The remaining speech-rate assertion expects the previous rate; two socket cases still command PLANE0 after the concurrently edited default callsign became TST0. The full run also reported an application-lifecycle failure; all three application tests pass in isolation. The speech/default-callsign edits were left intact.
+
+### Speech and test-callsign expectations
+
+After the user changed speech profiles and the generated test-aircraft prefix, the speech assertions use ATC base rate 0.8 / pilot base rates 0.95 and 0.99 with the 1.3 multiplier. Socket and workspace browser tests now address TST0, including its spoken T S T zero callsign. All 38 suites / 234 tests pass. Server/assets builds and formatting checks pass; all 14 workspace browser checks complete with no page errors. The isolated browser runner exited successfully after delayed cleanup.

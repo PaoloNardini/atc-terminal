@@ -101,7 +101,7 @@ export class Simulation {
         )
       )
       plane.airp_dest = context.scenario.airports[0]?.icao ?? ''
-      plane.callsign = `PLANE${context.planes.length}`
+      plane.callsign = `TST${context.planes.length}`
       plane.completeCallsign = plane.callsign
       plane.setCurrentHeadingDegrees(this.random() * 360)
       plane.setCurrentSpeedKts(this.random() * 300 + 150)

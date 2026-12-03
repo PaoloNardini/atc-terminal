@@ -66,6 +66,29 @@ it('audits available and unsupported approaches, including runway vertical data 
     )?.mapFixName
   ).toBe('RW16R')
 })
+it.each(['I16RY', 'I15-U', 'I15-X'])(
+  'lands %s at the assigned runway elevation after separate LAND clearance',
+  (name) => {
+    const { sim, plane } = setup(name)
+    try {
+      sim.applyCommand({ planeId: plane.id, action: { type: 'land' } })
+      for (let seconds = 0; seconds < 1800; seconds += 2) {
+        sim.tick(2)
+        if (
+          plane.navigation.approach?.phase === 'missed' ||
+          plane.motion.PHASE === 'Completed'
+        )
+          break
+      }
+      expect(plane.navigation.approach?.reason).toBeUndefined()
+      expect(plane.motion.PHASE).toBe('Completed')
+      expect(plane.fl).toBe(plane.runway!.elevationFeet)
+      expect(plane.motion.contact).toBe('ground')
+    } finally {
+      sim.dispose()
+    }
+  }
+)
 it.each(['I16RY', 'I25', 'I34L', 'I34R', 'R34C', 'R34R', 'I15-U', 'I15-X'])(
   'flies %s to final then automatically executes only its published missed path at MAP',
   (name) => {
@@ -242,6 +265,27 @@ it('goes missed on closure during final and does not capture a glideslope from f
     expect(high.plane.navigation.approach?.verticalCaptured).toBe(false)
   } finally {
     high.sim.dispose()
+  }
+})
+it('still suspends final descent when the aircraft leaves the resolved final course', () => {
+  const { sim, plane } = setup('I15-X')
+  try {
+    sim.applyCommand({ planeId: plane.id, action: { type: 'land' } })
+    for (
+      let seconds = 0;
+      seconds < 180 && !plane.navigation.approach?.verticalCaptured;
+      seconds += 2
+    )
+      sim.tick(2)
+    expect(plane.navigation.approach?.verticalCaptured).toBe(true)
+    plane.setCoordinate(new Coordinate(plane.latitude, plane.longitude + 0.02))
+    sim.tick(1)
+    expect(plane.navigation.approach).toMatchObject({
+      verticalCaptured: false,
+      reason: 'Final course lost; vertical capture suspended',
+    })
+  } finally {
+    sim.dispose()
   }
 })
 it.each(['I16RY', 'R34R'])(

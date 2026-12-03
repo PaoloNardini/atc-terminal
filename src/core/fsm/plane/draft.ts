@@ -27,6 +27,7 @@ export class AircraftDraft {
   }
   set runway(value: Runway | undefined) {
     this.state.runway = value
+    this.state.groundElevation = value?.elevationFeet ?? 0
   }
   get airp_dest() {
     return this.state.destination

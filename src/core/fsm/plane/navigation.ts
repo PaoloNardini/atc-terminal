@@ -269,9 +269,26 @@ export const planeAdvance2NextStep = (plane: Plane) => {
           latitude,
           longitude,
         })
+        const app = nav.approach
+        // Final capture and descent use the resolved FAF-to-threshold axis.
+        // Steer the final CF along that same axis instead of a separate source
+        // course through the runway fix that can disagree with the coordinates.
+        const course =
+          app &&
+          app.kind !== 'CONVENTIONAL' &&
+          app.phase !== 'missed' &&
+          nav.index === app.mapIndex &&
+          nav.index > app.fafIndex
+            ? new LatLon(
+                app.finalStart.latitude,
+                app.finalStart.longitude
+              ).bearingTo(
+                new LatLon(app.threshold.latitude, app.threshold.longitude)
+              )
+            : step.heading!
         nav.intercept = {
           intercepting: true,
-          radial: normalizeHeading(step.heading! + 180),
+          radial: normalizeHeading(course + 180),
           inbound: true,
           navaid,
         }
@@ -537,7 +554,12 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
     const step = nav.steps[nav.index]
     nav.reached =
       step?.type !== StepType.CF ||
-      Math.abs(headingDifference(plane.heading, step.heading!)) < 5
+      Math.abs(
+        headingDifference(
+          plane.heading,
+          normalizeHeading(nav.intercept.radial + 180)
+        )
+      ) < 5
     if (
       nav.reached &&
       nav.approach &&

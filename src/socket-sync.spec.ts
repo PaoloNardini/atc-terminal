@@ -160,14 +160,14 @@ it('validates requests, returns partial results only to the sender, and honors s
     expect(PlaneMessage.is(await added)).toBe(true)
     const result = await request(a, 'TALK', {
       requestId: 'partial',
-      text: 'PLANE0 H90 TO UNKNOWN S250',
+      text: 'TST0 H90 TO UNKNOWN S250',
     })
     expect(result).toMatchObject({
       requestId: 'partial',
       status: 'partial',
       appliedActions: ['H90'],
     })
-    const invalid = await request(a, 'TALK', 'PLANE0 H999')
+    const invalid = await request(a, 'TALK', 'TST0 H999')
     expect(invalid.status).toBe('error')
     await request(b, 'GEN', 'SYNC')
     expect(scenarios).toBe(0)
@@ -209,7 +209,7 @@ it('shares bounded communications and fences strip commands against stale aircra
     const radio = event<import('./shared/protocol').RadioMessage>(
       b,
       'RADIO',
-      (m) => m.entry.rawCommand === 'PLANE0 H180 S240 F120'
+      (m) => m.entry.rawCommand === 'TST0 H180 S240 F120'
     )
     const pilot = event<import('./shared/protocol').RadioMessage>(
       b,
@@ -220,21 +220,21 @@ it('shares bounded communications and fences strip commands against stale aircra
       requestId: 'strip',
       panelId: 'strips-main',
       planeId: old.id,
-      text: 'PLANE0 H180 S240 F120',
+      text: 'TST0 H180 S240 F120',
     })
     expect(result.status).toBe('success')
     expect((await radio).entry).toMatchObject({
       planeId: old.id,
       panelId: 'strips-main',
-      rawCommand: 'PLANE0 H180 S240 F120',
-      text: expect.stringMatching(/^PLANE0, heading 180/),
+      rawCommand: 'TST0 H180 S240 F120',
+      text: expect.stringMatching(/^TST0, heading 180/),
     })
     const readback = (await pilot).entry
     expect(Number.isFinite(Date.parse(readback.recordedAt!))).toBe(true)
     const pilotCount = app.context.communications.filter(
       (entry) => entry.kind === 'readback'
     ).length
-    const invalid = await request(a, 'TALK', 'PLANE0 TO UNKNOWNFIX')
+    const invalid = await request(a, 'TALK', 'TST0 TO UNKNOWNFIX')
     expect(invalid.status).toBe('error')
     expect(
       app.context.communications.filter((entry) => entry.kind === 'readback')
@@ -243,14 +243,14 @@ it('shares bounded communications and fences strip commands against stale aircra
     expect(readback.callsign).toBe(old.callsign)
     expect(readback.text).toContain('heading 180; maintain 240 knots;')
     expect(readback.text).toContain('flight level 120')
-    expect(readback.text).toMatch(/, PLANE0\.$/)
+    expect(readback.text).toMatch(/, TST0\.$/)
     expect(readback.speechText).toContain('flight level one two zero')
-    expect(readback.speechText).toContain('P L A N E zero')
+    expect(readback.speechText).toContain('T S T zero')
     expect(
       app.context.communications.find((entry) => entry.id === readback.replyTo)
         ?.rawCommand
-    ).toBe('PLANE0 H180 S240 F120')
-    const handoff = await request(a, 'TALK', 'PLANE0 SQ 0042 ID CH TWR')
+    ).toBe('TST0 H180 S240 F120')
+    const handoff = await request(a, 'TALK', 'TST0 SQ 0042 ID CH TWR')
     expect(handoff.status).toBe('success')
     b.disconnect()
     const handoffSync = event<SimulationSnapshot>(b, 'GEN')
@@ -258,9 +258,9 @@ it('shares bounded communications and fences strip commands against stale aircra
     expect(
       (await handoffSync).planes.find((plane) => plane.id === old.id)
     ).toMatchObject({ squack: '0042', identifying: true, control: 'tower' })
-    const offFrequency = await request(a, 'TALK', 'PLANE0 H270')
+    const offFrequency = await request(a, 'TALK', 'TST0 H270')
     expect(offFrequency.status).toBe('error')
-    await request(a, 'TALK', 'PLANE0 REL')
+    await request(a, 'TALK', 'TST0 REL')
     expect(old.control).toBe('local')
     await request(a, 'GEN', { type: 'RESET', requestId: 'clear-history-test' })
     await request(a, 'TALK', '!LS ROME')
@@ -271,7 +271,7 @@ it('shares bounded communications and fences strip commands against stale aircra
       requestId: 'stale',
       panelId: 'strips-main',
       planeId: old.id,
-      text: 'PLANE0 H270',
+      text: 'TST0 H270',
     })
     expect(stale.status).toBe('error')
     expect(
@@ -280,7 +280,7 @@ it('shares bounded communications and fences strip commands against stale aircra
       )
     ).toBe(false)
     expect(replacement.heading_target).toBe(before)
-    for (let i = 0; i < 102; i++) await request(a, 'TALK', 'PLANE0 H180')
+    for (let i = 0; i < 102; i++) await request(a, 'TALK', 'TST0 H180')
     expect(app.context.communications).toHaveLength(100)
     b.disconnect()
     const resync = event<SimulationSnapshot>(b, 'GEN')

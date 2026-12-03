@@ -198,9 +198,9 @@ it('uses different installed English voices for ATC and pilots', async () => {
       key: 'generation/plane1',
       index: 0,
     })
-    expect(spoken[0].rate).toBeCloseTo(0.95 * 1.5)
-    expect(spoken[1].rate).toBeCloseTo(0.95 * 1.5)
-    expect(spoken[2].rate).toBeCloseTo(0.99 * 1.5)
+    expect(spoken[0].rate).toBeCloseTo(0.8 * 1.3)
+    expect(spoken[1].rate).toBeCloseTo(0.95 * 1.3)
+    expect(spoken[2].rate).toBeCloseTo(0.99 * 1.3)
     expect(spoken[3].rate).toBe(spoken[1].rate)
     expect(spoken[0].voice).toBe(voices[1])
     expect(spoken[1].voice).toBe(voices[0])

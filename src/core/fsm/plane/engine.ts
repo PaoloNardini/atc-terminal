@@ -1,4 +1,4 @@
-import { validateLandingProfile } from './landing'
+import { validateLandingProfile, captureLandingThreshold } from './landing'
 import type { AirplaneContext, AirplaneEvents } from './index'
 import { AircraftDraft } from './draft'
 import {
@@ -326,7 +326,7 @@ export const reduceAircraft = (
           ...step,
           previous: { latitude: c.latitude, longitude: c.longitude },
         }
-        const motion = integrateMotion(
+        let motion = integrateMotion(
           c,
           step.seconds,
           c.PHASE === 'Landing'
@@ -339,6 +339,12 @@ export const reduceAircraft = (
           c.landingStage !== 'flare'
         )
           motion.FL = approachAltitude(plane, motion, step.seconds)
+        motion = captureLandingThreshold(
+          plane,
+          motion,
+          step.seconds,
+          step.runwayAvailable
+        )
         if (
           !c.navigation.approach &&
           motion.FL < c.FL &&
