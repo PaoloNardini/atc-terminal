@@ -1,4 +1,43 @@
 import { pilotReadback } from './readback'
+it('retains the combined level readback when an approach turn also needs confirmation', () => {
+  expect(
+    pilotReadback(
+      {
+        callsign: 'PLANE123',
+        altitude: 17000,
+        turnQuestion: 'Confirm turning left inbound to GONGA',
+      },
+      [
+        { type: 'approach', runway: '09' },
+        { type: 'altitude', feet: 12000 },
+      ],
+      {
+        status: 'success',
+        message: 'Applied',
+        appliedActions: ['C 09', 'FL120'],
+      }
+    )
+  ).toBe(
+    'Confirm turning left inbound to GONGA?; Descending to FL 120, leaving now 170, PLANE123.'
+  )
+})
+it.each([
+  [17000, 12000, false, 'Descending to FL 120, leaving now 170'],
+  [12000, 17000, false, 'Climbing to FL 170, leaving now 120'],
+  [17000, 17000, false, 'maintain flight level 170'],
+  [0, 12000, true, 'climb to flight level 120'],
+] as const)(
+  'combines an airborne level change from %s to %s with its leaving report',
+  (altitude, feet, grounded, expected) => {
+    expect(
+      pilotReadback(
+        { callsign: 'PLANE123', altitude, grounded },
+        [{ type: 'altitude', feet }],
+        { status: 'success', message: 'Applied', appliedActions: ['FL'] }
+      )
+    ).toBe(`${expected}, PLANE123.`)
+  }
+)
 it('reads back the applied clearance without claiming maneuver completion', () => {
   const text = pilotReadback(
     { callsign: 'TST1', runway: '09', altitude: 12000 },
@@ -15,7 +54,7 @@ it('reads back the applied clearance without claiming maneuver completion', () =
     }
   )
   expect(text).toBe(
-    'turn left heading 270; maintain 240 knots; descend to flight level 100; direct FIX, TST1.'
+    'turn left heading 270; maintain 240 knots; Descending to FL 100, leaving now 120; direct FIX, TST1.'
   )
 })
 it('acknowledges only applied partial actions and stays silent for invalid instructions', () => {

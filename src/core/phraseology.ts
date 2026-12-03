@@ -13,6 +13,54 @@ const digits = [
   'eight',
   'nine',
 ]
+const alphabet = [
+  'Alpha',
+  'Bravo',
+  'Charlie',
+  'Delta',
+  'Echo',
+  'Foxtrot',
+  'Golf',
+  'Hotel',
+  'India',
+  'Juliett',
+  'Kilo',
+  'Lima',
+  'Mike',
+  'November',
+  'Oscar',
+  'Papa',
+  'Quebec',
+  'Romeo',
+  'Sierra',
+  'Tango',
+  'Uniform',
+  'Victor',
+  'Whiskey',
+  'X-ray',
+  'Yankee',
+  'Zulu',
+]
+const radioAbbreviations = new Set([
+  'ATC',
+  'ILS',
+  'VOR',
+  'NDB',
+  'MAP',
+  'SID',
+  'IFR',
+  'UTC',
+  'DME',
+  'RNP',
+])
+const identifierSpeech = (identifier: string) =>
+  [...identifier]
+    .map((character) =>
+      /\d/.test(character)
+        ? digits[Number(character)]
+        : alphabet[character.charCodeAt(0) - 65]
+    )
+    .join(' ')
 export const digitSpeech = (value: string) =>
   [...value]
     .map((character) =>
@@ -20,8 +68,26 @@ export const digitSpeech = (value: string) =>
     )
     .join(' ')
 /** Plain provider-independent speech text. Display keeps compact, recognizable identifiers. */
-export const radioSpeech = (text: string, callsign?: string) => {
-  let speech = text
+export const radioSpeech = (
+  text: string,
+  callsign?: string,
+  waypoints?: Readonly<Record<string, { isNavaid?: boolean }>>
+) => {
+  let speech = text.replace(/\bFL(?=\s+\d)/g, 'flight level')
+  speech = speech.replace(
+    /\brunway (\d{2})([LCR])?\b/gi,
+    (_all, number: string, suffix: string) =>
+      `runway ${digitSpeech(number)}${suffix ? ` ${{ L: 'left', C: 'center', R: 'right' }[suffix.toUpperCase()]}` : ''}`
+  )
+  speech = speech.replace(/\b[A-Z0-9]*[A-Z][A-Z0-9]*\b/g, (identifier) => {
+    if (identifier === callsign) return identifier
+    const navaid = waypoints?.[identifier]?.isNavaid
+    if (!navaid && radioAbbreviations.has(identifier)) return identifier
+    if (navaid || /^[A-Z]{3}$/.test(identifier) || /\d/.test(identifier))
+      return identifierSpeech(identifier)
+    // Lowercase prevents speech providers treating five-letter fixes as acronyms.
+    return /^[A-Z]{5}$/.test(identifier) ? identifier.toLowerCase() : identifier
+  })
   if (callsign) {
     const escaped = callsign.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     speech = speech.replace(
@@ -29,11 +95,6 @@ export const radioSpeech = (text: string, callsign?: string) => {
       digitSpeech(callsign)
     )
   }
-  speech = speech.replace(
-    /\brunway (\d{2})([LCR])?\b/gi,
-    (_all, number: string, suffix: string) =>
-      `runway ${digitSpeech(number)}${suffix ? ` ${{ L: 'left', C: 'center', R: 'right' }[suffix.toUpperCase()]}` : ''}`
-  )
   return speech.replace(/\b\d+\b/g, digitSpeech)
 }
 export const atcRadioMessage = (

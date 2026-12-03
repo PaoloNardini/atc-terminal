@@ -131,6 +131,10 @@ export const reduceAircraft = (
       case 'Radio state':
         Object.assign(c.pilotRadio, event.patch)
         break
+      case 'Altitude read back':
+        if (!c.GROUND && event.target === c.TARGET_FL)
+          c.descentReportedFor = event.target
+        break
       case 'Ground movement':
         if (event.duration < 0 || !Number.isFinite(event.duration))
           throw Error('Invalid ground duration')

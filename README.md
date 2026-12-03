@@ -106,8 +106,8 @@ its flight level, waypoint or other parameter. Options fill the draft; Send subm
 Use Up/Down and Enter/Tab to choose, or Escape to dismiss. See [interaction details](docs/improve1.md).
 
 Radio history translates accepted compact aircraft commands into ATC phrases (callsign first)
-and pilot readbacks (callsign last); unsolicited pilot calls put the callsign first. Optional speech spells callsigns and numeric levels digit by
-digit. Pilots check in at scheduled handoff and request descent, higher levels or onward routing
+and pilot readbacks (callsign last); unsolicited pilot calls put the callsign first. An airborne altitude change combines its acknowledgment and leaving level in one reply, for example `Descending to FL 120, leaving now 170, PLANE123.`
+Optional speech reads five-letter fixes as words, uses the phonetic alphabet for three-letter names, known navaids and numbered fixes, and reads numbers digit by digit. Displayed identifiers stay unchanged. Pilots check in at scheduled handoff and request descent, higher levels or onward routing
 when needed. Unsolicited calls reserve ten simulation seconds for a reply, with fair waiting
 aircraft and stable per-aircraft voices where available. Requests do not change clearances. See
 [conversation behavior](docs/atc-plane-conversation.md).

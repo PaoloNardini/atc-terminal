@@ -582,3 +582,11 @@ Full continuation run: 230 passed / 4 failed across 38 suites. The remaining spe
 ### Speech and test-callsign expectations
 
 After the user changed speech profiles and the generated test-aircraft prefix, the speech assertions use ATC base rate 0.8 / pilot base rates 0.95 and 0.99 with the 1.3 multiplier. Socket and workspace browser tests now address TST0, including its spoken T S T zero callsign. All 38 suites / 234 tests pass. Server/assets builds and formatting checks pass; all 14 workspace browser checks complete with no page errors. The isolated browser runner exited successfully after delayed cleanup.
+
+### Combined altitude readbacks and fix pronunciation
+
+An accepted airborne altitude change now produces one pilot acknowledgment including the current level: `Descending to FL 120, leaving now 170, PLANE123.` Climbs use the same structure. Equal-level and ground assignments do not claim that the aircraft is leaving its level. The application marks that target as read back through an actor event so the next movement sample does not enqueue a duplicate leaving-level descent report. Compound instructions retain the merged altitude reply even if the pilot also asks for approach-turn confirmation. Automatic procedure/approach descent reports remain available when no combined radio acknowledgment was issued.
+
+Speech text reads five-letter alphabetic fixes as normal words. Three-letter names and alphanumeric fixes use phonetic letters and individual digits (`OST` → Oscar Sierra Tango; `VP280` → Victor Papa two eight zero). Scenario navaid metadata also forces phonetic spelling for longer navaid identifiers. Runway suffix pronunciation, ordinary radio abbreviations, and existing callsign speech remain supported; compact displayed identifiers are unchanged.
+
+Validation: all 38 suites / 251 tests pass, including combined climb/descent socket delivery without a duplicate movement report, ground/equal-level and compound readbacks, fix/navaid pronunciation and preserved callsign/runway speech. Server/client typechecks, server/assets builds, formatting and diff checks pass.

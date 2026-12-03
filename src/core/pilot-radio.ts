@@ -122,7 +122,7 @@ export const pilotRadioMessages = (
       planeId: plane.id,
       voiceIndex: plane.voiceIndex,
       text,
-      speechText: radioSpeech(text, plane.callsign),
+      speechText: radioSpeech(text, plane.callsign, context.scenario.waypoints),
       kind,
       requestReason: reason,
       result: {

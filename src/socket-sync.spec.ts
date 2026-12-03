@@ -39,6 +39,49 @@ const request = (
       )
   })
 
+it.each([
+  [17000, 12000, 'Descending'],
+  [12000, 17000, 'Climbing'],
+] as const)(
+  'combines the readback and leaving report when changing from %s to %s',
+  async (from, to, verb) => {
+    const app = createApplication({ now: () => 0 })
+    const address = (await app.listen(0)) as AddressInfo
+    const plane = app.simulation.createPlane()
+    plane.callsign = 'PLANE123'
+    plane.setCurrentAltitudeFeet(from)
+    plane.setCurrentSpeedKts(200)
+    const socket = io(`http://127.0.0.1:${address.port}`, {
+      autoConnect: false,
+      reconnection: false,
+    })
+    try {
+      const ready = event(socket, 'GEN')
+      socket.connect()
+      await ready
+      const readback = event<import('./shared/protocol').RadioMessage>(
+        socket,
+        'RADIO',
+        (message) => message.entry.kind === 'readback'
+      )
+      const result = await request(socket, 'TALK', `PLANE123 FL${to / 100}`)
+      expect(result.status).toBe('success')
+      expect((await readback).entry.text).toBe(
+        `${verb} to FL ${to / 100}, leaving now ${from / 100}, PLANE123.`
+      )
+      app.simulation.tick(2)
+      expect(plane.fl).not.toBe(from)
+      expect(plane.pilotRadio.descentReports).toEqual([])
+      expect(
+        app.context.communications.filter((entry) => entry.speaker === 'pilot')
+      ).toHaveLength(1)
+    } finally {
+      socket.disconnect()
+      await app.close()
+    }
+  }
+)
+
 it('synchronizes new/reconnected clients without resetting and broadcasts an explicit reset', async () => {
   const app = createApplication({ scenarioGateway: makeScenarioGateway() })
   const address = (await app.listen(0)) as AddressInfo
@@ -242,7 +285,7 @@ it('shares bounded communications and fences strip commands against stale aircra
     expect(readback.speaker).toBe('pilot')
     expect(readback.callsign).toBe(old.callsign)
     expect(readback.text).toContain('heading 180; maintain 240 knots;')
-    expect(readback.text).toContain('flight level 120')
+    expect(readback.text).toContain('FL 120')
     expect(readback.text).toMatch(/, TST0\.$/)
     expect(readback.speechText).toContain('flight level one two zero')
     expect(readback.speechText).toContain('T S T zero')

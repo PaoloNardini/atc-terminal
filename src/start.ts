@@ -107,6 +107,7 @@ export const createApplication = (
           callsign: plane.callsign,
           runway: plane.runway?.name,
           altitude: plane.fl,
+          grounded: plane.motion.GROUND,
           approach: plane.navigation.approach?.procedure,
           turnQuestion: plane.pilotRadio.turnQuestion,
           station: stationName(context),
@@ -122,7 +123,7 @@ export const createApplication = (
       text: radioText || text,
       rawCommand: text,
       speechText: radioText
-        ? radioSpeech(radioText, aircraft?.callsign)
+        ? radioSpeech(radioText, aircraft?.callsign, context.scenario.waypoints)
         : undefined,
       callsign: aircraft?.callsign,
       kind: 'command' as const,
@@ -142,6 +143,15 @@ export const createApplication = (
       const replyText = checkIn
         ? `${aircraft.callsign}, ${aircraft.station}, with you, good ${aircraft.greeting}.`
         : pilotReadback(aircraft, actions, result)
+      const altitude = [...actions]
+        .reverse()
+        .find((action) => action.type === 'altitude')
+      if (
+        altitude?.type === 'altitude' &&
+        !aircraft.grounded &&
+        altitude.feet !== aircraft.altitude
+      )
+        plane.actor.send({ type: 'Altitude read back', target: altitude.feet })
       if (checkIn)
         awaitPilotAnswer(context, plane, { kind: 'check-in', key: 'check-in' })
       const reply = {
@@ -158,7 +168,11 @@ export const createApplication = (
         voiceIndex: plane.voiceIndex,
         result,
         text: replyText,
-        speechText: radioSpeech(replyText, aircraft.callsign),
+        speechText: radioSpeech(
+          replyText,
+          aircraft.callsign,
+          context.scenario.waypoints
+        ),
       }
       context.communications = [...context.communications, reply].slice(-100)
       await useCases.dispatch({

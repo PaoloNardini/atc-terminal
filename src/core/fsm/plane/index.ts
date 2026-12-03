@@ -92,6 +92,7 @@ export type AirplaneEvents =
     }
   | { type: 'Initialize navigation'; navigation: NavigationState }
   | { type: 'Radio state'; patch: Partial<ReturnType<typeof newPilotRadio>> }
+  | { type: 'Altitude read back'; target: number }
   | { type: 'Ground movement'; duration: number; now: number }
   | { type: 'Ground contact'; grounded: boolean; elevation: number }
   | {
@@ -355,6 +356,7 @@ export const machine = setup({
     'Configure aircraft': { actions: 'aircraftOperation' },
     'Initialize navigation': { actions: 'aircraftOperation' },
     'Radio state': { actions: 'aircraftOperation' },
+    'Altitude read back': { actions: 'aircraftOperation' },
     'Ground movement': { actions: 'aircraftOperation' },
     'Ground contact': { actions: 'aircraftOperation' },
     'Update Motion': { actions: 'updateMotion' },
