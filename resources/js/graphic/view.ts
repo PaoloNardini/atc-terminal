@@ -45,6 +45,7 @@ export const color = {
 }
 
 export type RadarSettings = {
+  waypointLayers?: WaypointLayers
   labelSize?: 'small' | 'medium' | 'large'
   zoom: number
   centerX: number
@@ -157,3 +158,52 @@ export const radarLabelSize = (
   zoom: number
 ) =>
   Math.min(14, { small: 10, medium: 12, large: 14 }[size] * Math.max(1, zoom))
+
+export type AirportLayers = {
+  enabled: boolean
+  sid: boolean
+  star: boolean
+  approach: boolean
+  centerlines: boolean
+  runways: boolean
+}
+export type WaypointLayers = {
+  enroute: boolean
+  terminal: boolean
+  low: boolean
+  high: boolean
+  airports: Record<string, AirportLayers>
+}
+export const defaultAirportLayers = (): AirportLayers => ({
+  enabled: true,
+  sid: true,
+  star: true,
+  approach: true,
+  centerlines: true,
+  runways: true,
+})
+export const defaultWaypointLayers = (): WaypointLayers => ({
+  enroute: true,
+  terminal: true,
+  low: true,
+  high: true,
+  airports: {},
+})
+export const airwayVisible = (
+  level: 'L' | 'H' | 'B' | undefined,
+  layers: WaypointLayers
+) => (level !== 'H' && layers.low) || (level !== 'L' && layers.high)
+export const procedureCategory = (type?: string) =>
+  type === 'SID' ? 'sid' : type === 'STAR' ? 'star' : 'approach'
+export const sameWaypoint = (
+  point: Pick<WaypointSnapshot, 'label' | 'latitude' | 'longitude'>,
+  leg: {
+    identifier: string
+    coordinate?: { latitude: number; longitude: number }
+  }
+) =>
+  !!leg.coordinate &&
+  point.label === leg.identifier &&
+  Math.abs(point.latitude - leg.coordinate.latitude) < 0.0001 &&
+  Math.abs(((point.longitude - leg.coordinate.longitude + 540) % 360) - 180) <
+    0.0001

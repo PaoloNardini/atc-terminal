@@ -376,3 +376,53 @@ it('retains contradictory source rows as a diagnosed procedure instead of reject
     'Ambiguous duplicate'
   )
 })
+
+it('preserves source navaid scope and airway flight levels in browser snapshots', async () => {
+  const db = new sqlite3.Database(file)
+  const run = (sql: string) =>
+    new Promise<void>((resolve, reject) =>
+      db.run(sql, (error) => (error ? reject(error) : resolve()))
+    )
+  await run('ALTER TABLE tbl_vhfnavaids ADD COLUMN airport_identifier')
+  await run('ALTER TABLE tbl_enroute_airways ADD COLUMN flightlevel')
+  await run(
+    "INSERT INTO tbl_vhfnavaids VALUES ('V1','ENV',0,179.8,110,'V',NULL),('V2','TMV',0,179.9,111,'V','TEST')"
+  )
+  await run(
+    "INSERT INTO tbl_terminal_ndbnavaids VALUES ('N1','TMN',0,179.85,350)"
+  )
+  await run(
+    "INSERT INTO tbl_enroute_airways VALUES ('LOW',10,'A',0,179.8,'L'),('LOW',20,'B',0,179.9,'L'),('HIGH',10,'A',0,179.8,'H'),('HIGH',20,'B',0,179.9,'H'),('BOTH',10,'A',0,179.8,'B'),('BOTH',20,'B',0,179.9,'B')"
+  )
+  await new Promise<void>((resolve, reject) =>
+    db.close((error) => (error ? reject(error) : resolve()))
+  )
+  const gateway = makeScenarioGateway(file)
+  try {
+    const snapshot = scenarioSnapshot(
+      await gateway.loadScenarioByAirportCode('TEST')
+    )
+    const points = Object.values(snapshot.waypoints)
+    expect(points.find((point) => point.label === 'ENV')?.navaidScope).toBe(
+      'enroute'
+    )
+    expect(points.find((point) => point.label === 'TMV')?.navaidScope).toBe(
+      'terminal'
+    )
+    expect(points.find((point) => point.label === 'TMN')?.navaidScope).toBe(
+      'terminal'
+    )
+    expect(
+      snapshot.atsRoutes
+        .filter((route) => route.type === 'ATS')
+        .map((route) => [route.name, route.flightLevel])
+    ).toEqual([
+      ['BOTH', 'B'],
+      ['HIGH', 'H'],
+      ['LOW', 'L'],
+    ])
+    expect(ScenarioSnapshot.is(snapshot)).toBe(true)
+  } finally {
+    await gateway.close!()
+  }
+})

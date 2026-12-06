@@ -4,6 +4,7 @@ import { LatLon } from '../../../src/helpers/latlon'
 import { color, project, ViewParameters } from './view'
 
 export class RunwayGraphic extends Container {
+  private lastZoom?: number
   stripSegment?: {
     from: { x: number; y: number }
     to: { x: number; y: number }
@@ -14,7 +15,10 @@ export class RunwayGraphic extends Container {
   }
   readonly strip = new Graphics()
   readonly centerline = new Graphics()
-  constructor(runway: RunwaySnapshot, view: ViewParameters) {
+  constructor(
+    readonly runway: RunwaySnapshot,
+    view: ViewParameters
+  ) {
     super()
     this.eventMode = 'none'
     this.addChild(this.strip, this.centerline)
@@ -54,5 +58,34 @@ export class RunwayGraphic extends Container {
           (dy * Math.min(d + 5, length)) / length
         )
     centerline.stroke({ width: 1, color: color.landing, alpha: 0.5 })
+  }
+  layout(zoom: number) {
+    if (this.lastZoom === zoom) return
+    this.lastZoom = zoom
+    this.strip.clear()
+    if (this.stripSegment) {
+      const { from, to } = this.stripSegment
+      this.strip
+        .moveTo(0, 0)
+        .lineTo(to.x - from.x, to.y - from.y)
+        .stroke({ width: 2 / zoom, color: color.runway, alpha: 0.5 })
+    }
+    this.centerline.clear()
+    if (!this.centerlineSegment) return
+    const { from, to } = this.centerlineSegment
+    const dx = to.x - from.x,
+      dy = to.y - from.y,
+      length = Math.hypot(dx, dy)
+    for (let d = 0; d < length; d += 10 / zoom) {
+      const end = Math.min(d + 5 / zoom, length)
+      this.centerline
+        .moveTo((dx * d) / length, (dy * d) / length)
+        .lineTo((dx * end) / length, (dy * end) / length)
+    }
+    this.centerline.stroke({
+      width: 1 / zoom,
+      color: color.landing,
+      alpha: 0.5,
+    })
   }
 }

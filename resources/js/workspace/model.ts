@@ -156,6 +156,49 @@ export const readSettings = (value: unknown): PanelSettings => {
       trails: r.trails,
       filter: r.filter,
     }
+    if (r.waypointLayers !== undefined) {
+      const layers = r.waypointLayers
+      if (
+        !object(layers) ||
+        !['enroute', 'terminal', 'low', 'high'].every(
+          (key) => typeof layers[key] === 'boolean'
+        ) ||
+        !object(layers.airports)
+      )
+        throw Error('Invalid waypoint layers')
+      const airports: NonNullable<RadarSettings['waypointLayers']>['airports'] =
+        {}
+      for (const [icao, settings] of Object.entries(layers.airports)) {
+        if (
+          !/^[A-Z0-9]{1,10}$/.test(icao) ||
+          !object(settings) ||
+          ![
+            'enabled',
+            'sid',
+            'star',
+            'approach',
+            'centerlines',
+            'runways',
+          ].every((key) => typeof settings[key] === 'boolean')
+        )
+          throw Error('Invalid airport layers')
+        airports[icao] = {
+          enabled: settings.enabled as boolean,
+          sid: settings.sid as boolean,
+          star: settings.star as boolean,
+          approach: settings.approach as boolean,
+          centerlines: settings.centerlines as boolean,
+          runways: settings.runways as boolean,
+        }
+      }
+      result.radar.waypointLayers = {
+        enroute: layers.enroute as boolean,
+        terminal: layers.terminal as boolean,
+        low: layers.low as boolean,
+        high: layers.high as boolean,
+        airports,
+      }
+    }
     for (const [key] of mapLayerControls)
       result.radar[key] =
         r[key] === undefined

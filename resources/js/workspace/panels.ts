@@ -1,3 +1,4 @@
+import { waypointControls } from './waypoint-controls'
 import { mountCoordinationEditor } from './coordination-editor'
 import {
   AIRCRAFT_TYPES,
@@ -445,9 +446,13 @@ export class PanelRenderer implements IContentRenderer {
   private async mountRadar() {
     const controls = element('div', 'radar-filters')
     const radar = { ...defaultRadarSettings(), ...this.settings.radar }
+    const waypoints = waypointControls(() => this.canvas, radar)
+    controls.append(waypoints.root)
     for (const [key, title] of [
       ['navigation', 'Map'],
-      ...mapLayerControls,
+      ...mapLayerControls.filter(
+        ([key]) => key === 'pointLabels' || key === 'grid'
+      ),
       ['labels', 'Aircraft labels'],
       ['trails', 'Vectors'],
     ] as const) {
@@ -511,6 +516,7 @@ export class PanelRenderer implements IContentRenderer {
       settings: radar,
       onChange: (value) => {
         this.settings.radar = value
+        waypoints.refresh()
         this.persist()
       },
     })

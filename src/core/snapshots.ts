@@ -167,6 +167,7 @@ const optionalNumber = (value?: number) =>
 const routeSnapshot = (r: AtsRoute) => ({
   name: r.name,
   name2: r.name2,
+  flightLevel: r.flightLevel,
   type: r.type,
   icao: r.icao,
   type_number: r.type_number,
@@ -254,6 +255,7 @@ export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
         useCounter: w.useCounter,
         labelVisibleTemp: w.labelVisibleTemp,
         navaidType: w.navaidType,
+        navaidScope: w.navaidScope,
       },
     ])
   ),

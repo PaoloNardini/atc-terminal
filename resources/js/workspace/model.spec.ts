@@ -212,3 +212,47 @@ it('validates and restores the strips traffic filter while upgrading old setting
   ;(panel.settings as unknown as { stripView: string }).stripView = 'invalid'
   expect(() => readLayout(layout)).toThrow('Invalid strip view')
 })
+
+it('round trips independent airport waypoint settings and rejects malformed preferences', () => {
+  const layout = defaultLayout()
+  const layers = {
+    enroute: false,
+    terminal: true,
+    low: true,
+    high: false,
+    airports: {
+      LIRF: {
+        enabled: false,
+        sid: true,
+        star: false,
+        approach: true,
+        centerlines: false,
+        runways: true,
+      },
+      LIRA: {
+        enabled: true,
+        sid: false,
+        star: true,
+        approach: false,
+        centerlines: true,
+        runways: false,
+      },
+    },
+  }
+  layout.panels[0].settings.radar = {
+    zoom: 1,
+    centerX: 512,
+    centerY: 384,
+    navigation: true,
+    labels: true,
+    trails: true,
+    filter: '',
+    waypointLayers: layers,
+  }
+  expect(
+    readLayout(JSON.parse(JSON.stringify(layout))).panels[0].settings.radar
+      ?.waypointLayers
+  ).toEqual(layers)
+  ;(layers.airports.LIRF as any).sid = 'invalid'
+  expect(() => readLayout(layout)).toThrow('Invalid airport layers')
+})

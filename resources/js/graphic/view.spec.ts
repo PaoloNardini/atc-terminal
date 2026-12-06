@@ -101,3 +101,42 @@ it('wraps longitude around a date-line airport and keeps polar projection finite
   view.latitudeCenter = -89.99
   expect(Number.isFinite(project(-89.9, -179.9, view).x)).toBe(true)
 })
+
+import {
+  airwayVisible,
+  defaultWaypointLayers,
+  sameWaypoint,
+  procedureCategory,
+} from './view'
+it('selects low, high and both-level airways independently', () => {
+  const layers = defaultWaypointLayers()
+  layers.low = false
+  expect(airwayVisible('L', layers)).toBe(false)
+  expect(airwayVisible('H', layers)).toBe(true)
+  expect(airwayVisible('B', layers)).toBe(true)
+  layers.high = false
+  expect(airwayVisible('B', layers)).toBe(false)
+  layers.low = true
+  expect(airwayVisible('H', layers)).toBe(false)
+  expect(airwayVisible('B', layers)).toBe(true)
+})
+it('matches procedure membership by identifier and location across the date line', () => {
+  const point = { label: 'FIX', latitude: 0, longitude: 180 }
+  expect(
+    sameWaypoint(point, {
+      identifier: 'FIX',
+      coordinate: { latitude: 0, longitude: -180 },
+    })
+  ).toBe(true)
+  expect(
+    sameWaypoint(point, {
+      identifier: 'FIX',
+      coordinate: { latitude: 1, longitude: 180 },
+    })
+  ).toBe(false)
+  expect(sameWaypoint(point, { identifier: 'FIX' })).toBe(false)
+  expect(procedureCategory('SID')).toBe('sid')
+  expect(procedureCategory('STAR')).toBe('star')
+  expect(procedureCategory('APPTR')).toBe('approach')
+  expect(procedureCategory('FINAL')).toBe('approach')
+})

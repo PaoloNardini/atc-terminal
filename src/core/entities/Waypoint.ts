@@ -45,6 +45,7 @@ export class Waypoint {
     isRunwayVisible: boolean = false
     isAtsVisible: boolean = false
 
+    navaidScope?: 'enroute' | 'terminal'
     freq: number | undefined
 
     // Navaid specific attributes

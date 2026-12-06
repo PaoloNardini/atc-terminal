@@ -25,8 +25,14 @@ import {
   fitRoutePreview,
   radarLabelSize,
   defaultRadarSettings,
+  defaultWaypointLayers,
+  defaultAirportLayers,
+  airwayVisible,
+  procedureCategory,
+  sameWaypoint,
   type RadarSettings,
 } from './view'
+import { AirwayGraphic } from './airway'
 import { RunwayGraphic } from './runway'
 import { WaypointGraphic } from './waypoint'
 import { PlaneGraphic } from './plane'
@@ -74,6 +80,14 @@ export class Canvas implements RadarDisplay {
   private previewActive = false
   private previewView?: { zoom: number; centerX: number; centerY: number }
   private previewPoints: { x: number; y: number }[] = []
+  private scenario: ScenarioSnapshot | null = null
+  private pointMembership = new Map<
+    WaypointGraphic,
+    {
+      airways: ScenarioSnapshot['atsRoutes']
+      procedures: ScenarioSnapshot['procedures']
+    }
+  >()
   private filters = defaultRadarSettings()
   constructor(
     private readonly options: {
@@ -131,15 +145,31 @@ export class Canvas implements RadarDisplay {
         child.setPickable(
           this.waypointPicking ? this.options.onWaypoint : undefined
         )
+        const layers = this.filters.waypointLayers ?? defaultWaypointLayers()
+        const membership = this.pointMembership.get(child)
         child.visible =
-          (child.category === 'waypoints' ||
-            this.filters[child.category] !== false) &&
-          (child.category === 'navaids' ||
-            this.filters[child.nameGroup] !== false)
+          (child.waypoint.isNavaid &&
+            layers[child.waypoint.navaidScope ?? 'enroute']) ||
+          !!membership?.airways.some((route) =>
+            airwayVisible(route.flightLevel, layers)
+          ) ||
+          !!membership?.procedures.some((route) => {
+            const airport =
+              layers.airports[route.icao ?? ''] ?? defaultAirportLayers()
+            return airport.enabled && airport[procedureCategory(route.type)]
+          })
         child.annotation.visible = this.filters.pointLabels !== false
       } else if (child instanceof RunwayGraphic) {
-        child.strip.visible = this.filters.runways !== false
-        child.centerline.visible = this.filters.centerlines !== false
+        const airport =
+          this.filters.waypointLayers?.airports[child.runway.icao ?? ''] ??
+          defaultAirportLayers()
+        child.strip.visible = airport.enabled && airport.runways
+        child.centerline.visible = airport.enabled && airport.centerlines
+      } else if (child instanceof AirwayGraphic) {
+        child.visible = airwayVisible(
+          child.route.flightLevel,
+          this.filters.waypointLayers ?? defaultWaypointLayers()
+        )
       } else if (child instanceof GridGraphic)
         child.visible = this.filters.grid === true
     }
@@ -328,6 +358,7 @@ export class Canvas implements RadarDisplay {
     this.app.renderer.resize(width, height, window.devicePixelRatio || 1)
     this.app.stage.hitArea = new Rectangle(0, 0, width, height)
     if (this.previewView) this.fitPreview()
+    this.changed()
     this.invalidate()
   }
   invalidate = () => {
@@ -474,8 +505,16 @@ export class Canvas implements RadarDisplay {
       y: point.y * scale + pan.y,
     })
     // Aircraft annotations retain their current 14 px screen size at every map zoom.
-    for (const graphic of this.planes.values())
+    for (const graphic of this.planes.values()) {
       graphic.annotation.scale.set(1 / scale)
+      graphic.symbol.scale.set(1.4 / scale)
+    }
+    for (const child of this.navigation.children) {
+      if (child instanceof WaypointGraphic) child.resizeSymbol(scale)
+      if (child instanceof RunwayGraphic) child.layout(scale)
+      if (child instanceof AirwayGraphic && child.visible)
+        child.layout(scale, this.filters.pointLabels !== false)
+    }
     const occupied = new LabelIndex(
       this.previewActive
         ? [
@@ -532,7 +571,7 @@ export class Canvas implements RadarDisplay {
     }
     if (this.navigation.visible)
       for (const point of mapPoints)
-        if (point.visible) reserveMarker(point.position, Math.max(4, 8 * scale))
+        if (point.visible) reserveMarker(point.position, 8)
     for (const point of this.previewPoints) reserveMarker(point, 4)
     for (const { point, label } of this.routeLabelItems) {
       const bounds = label.getLocalBounds()
@@ -633,10 +672,18 @@ export class Canvas implements RadarDisplay {
     // Full replacements can arrive in quick succession. Compact Pixi's released-resource
     // hashes now rather than retaining tombstones until its periodic GC pass.
     this.app.renderer.gc.run()
+    this.scenario = scenario
+    this.pointMembership.clear()
     if (scenario) {
       this.parameters.latitudeCenter = scenario.latitudeCenter
       this.parameters.longitudeCenter = scenario.longitudeCenter
       this.addGrid()
+      for (const route of scenario.atsRoutes.filter(
+        (route) => route.type === 'ATS'
+      ))
+        this.navigation.addChild(
+          new AirwayGraphic(route, this.parameters, this.fontFamily)
+        )
       for (const runway of scenario.runways) this.addRunway(runway)
       for (const waypoint of Object.values(scenario.waypoints))
         this.addWaypoint(waypoint)
@@ -646,8 +693,44 @@ export class Canvas implements RadarDisplay {
     ))
       this.upsertPlane(plane)
     for (const [id, g] of this.planes) g.setSelected(id === this.selectedId)
+    if (scenario) {
+      const procedures = [...scenario.atsRoutes, ...scenario.procedures].filter(
+        (route) => route.type !== 'ATS'
+      )
+      for (const child of this.navigation.children) {
+        if (!(child instanceof WaypointGraphic)) continue
+        const includes = (route: ScenarioSnapshot['atsRoutes'][number]) =>
+          route.legs.some((leg) => sameWaypoint(child.waypoint, leg))
+        this.pointMembership.set(child, {
+          airways: scenario.atsRoutes.filter(
+            (route) => route.type === 'ATS' && includes(route)
+          ),
+          procedures: procedures.filter(includes),
+        })
+      }
+    }
     this.applyFilters()
+    this.changed()
     this.invalidate()
+  }
+  getVisibleAirports() {
+    if (!this.ready) return []
+    return (this.scenario?.airports ?? []).filter((airport) => {
+      if (!airport.coordinate) return false
+      const p = project(
+        airport.coordinate.latitude,
+        airport.coordinate.longitude,
+        this.parameters
+      )
+      const x = p.x * this.mainContainer.scale.x + this.mainContainer.x
+      const y = p.y * this.mainContainer.scale.x + this.mainContainer.y
+      return (
+        x >= 0 &&
+        y >= 0 &&
+        x <= this.app.screen.width &&
+        y <= this.app.screen.height
+      )
+    })
   }
   upsertPlane = (plane: PlaneSnapshot) => {
     if (!this.ready || this.disposed) return

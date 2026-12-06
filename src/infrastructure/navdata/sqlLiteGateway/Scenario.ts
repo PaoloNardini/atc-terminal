@@ -438,6 +438,10 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
         w.isWaypoint = !freq
         w.isNavaid = !!freq
         if (freq) {
+          w.navaidScope =
+            text(r.airport_identifier) || table === 'tbl_terminal_ndbnavaids'
+              ? 'terminal'
+              : 'enroute'
           w.freq = number(r[freq])
           w.navaidType =
             table === 'tbl_vhfnavaids'
@@ -580,6 +584,9 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
         Object.assign(new AtsRoute(), {
           name: text(r.route_identifier),
           name2: `${previous.seqno}-${r.seqno}`,
+          flightLevel: ['L', 'H', 'B'].includes(text(previous.flightlevel))
+            ? text(previous.flightlevel)
+            : 'B',
           type: RouteType.ATS,
           legs: steps,
         })

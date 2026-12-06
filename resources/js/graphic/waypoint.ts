@@ -16,7 +16,7 @@ export class WaypointGraphic extends Container {
   readonly category: ReturnType<typeof waypointCategory>
   readonly annotation: BitmapText
   constructor(
-    waypoint: WaypointSnapshot,
+    readonly waypoint: WaypointSnapshot,
     view: ViewParameters,
     fontFamily: string
   ) {
@@ -69,6 +69,9 @@ export class WaypointGraphic extends Container {
       })
     }
     this.addChild(shape, label)
+  }
+  resizeSymbol(zoom: number) {
+    this.shape.scale.set(1 / zoom)
   }
   setPickable(pick?: (name: string) => void) {
     this.pick = /^[A-Z0-9]{1,10}$/.test(this.identifier) ? pick : undefined

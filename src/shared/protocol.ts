@@ -311,7 +311,10 @@ export const WaypointSnapshot = t.intersection([
     useCounter: finite,
     labelVisibleTemp: t.boolean,
   }),
-  t.partial({ navaidType: finite }),
+  t.partial({
+    navaidType: finite,
+    navaidScope: t.keyof({ enroute: null, terminal: null }),
+  }),
 ])
 export type WaypointSnapshot = t.TypeOf<typeof WaypointSnapshot>
 const StepSnapshot = RoutePreviewLeg
@@ -320,6 +323,7 @@ const RouteSnapshot = t.intersection([
   t.partial({
     type: t.string,
     icao: t.string,
+    flightLevel: t.keyof({ L: null, H: null, B: null }),
     type_number: t.string,
     runwayName: t.string,
     finalFixName: t.string,

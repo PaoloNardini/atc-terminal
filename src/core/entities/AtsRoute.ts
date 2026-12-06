@@ -36,6 +36,7 @@ export enum StepType {
 }
 
 export class AtsRoute {
+  flightLevel?: 'L' | 'H' | 'B'
   name: string = ''
   name2: string = ''
   type?: RouteType
