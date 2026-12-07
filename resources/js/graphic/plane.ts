@@ -12,6 +12,8 @@ export class PlaneGraphic {
   private readonly label: BitmapText
   private selected = false
   private connectorOnLeft?: boolean
+  private direction = { x: 0, y: 0 }
+  private directionZoom?: number
   constructor(
     public plane: PlaneSnapshot,
     view: ViewParameters,
@@ -59,12 +61,8 @@ export class PlaneGraphic {
       (plane.heading + 180) % 360
     )
     const q = project(tail.lat, tail.lon, view)
-    this.trail.clear()
-    if (plane.speed > 0)
-      this.trail
-        .moveTo(3, 3)
-        .lineTo(p.x - q.x, p.y - q.y)
-        .stroke({ color: color.plane, alpha: 0.7, width: 1 })
+    this.direction = { x: p.x - q.x, y: p.y - q.y }
+    this.directionZoom = undefined
     this.drawSymbol()
     const altitude = Math.floor(plane.fl / 100),
       target = Math.floor(plane.fl_cleared / 100)
@@ -81,6 +79,35 @@ export class PlaneGraphic {
       .join(' ')}`
     // Match the legacy aircraft box/text scale at zoom=1; all map objects scale together.
     this.label.scale.set(1.4)
+  }
+  layoutDirection(zoom: number) {
+    if (this.directionZoom === zoom) return
+    this.directionZoom = zoom
+    this.trail.clear()
+    if (this.plane.speed <= 0) return
+    const { x, y } = this.direction
+    const length = Math.hypot(x, y)
+    if (!length) return
+    // The 6px square is scaled by 1.4 / zoom; its center is 4.2 screen pixels
+    // from the aircraft's projected position on both axes.
+    const center = 4.2 / zoom
+    const segment = (start: number, end: number) => {
+      this.trail
+        .moveTo(center + (x * start) / length, center + (y * start) / length)
+        .lineTo(center + (x * end) / length, center + (y * end) / length)
+    }
+    // Repeat dash, gap, dot, gap in screen pixels at every map zoom.
+    for (let d = 0; d < length; d += 14 / zoom) {
+      segment(d, Math.min(d + 6 / zoom, length))
+      if (d + 10 / zoom < length)
+        segment(d + 10 / zoom, Math.min(d + 11 / zoom, length))
+    }
+    this.trail.stroke({
+      color: color.plane,
+      alpha: 0.7,
+      width: 1,
+      pixelLine: true,
+    })
   }
   setSelected(selected: boolean) {
     this.selected = selected

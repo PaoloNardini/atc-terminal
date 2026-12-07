@@ -77,6 +77,8 @@ export class Canvas implements RadarDisplay {
     label: BitmapText
   }[] = []
   private previewLines: Line[] = []
+  private previewSegments: { x: number; y: number }[][] = []
+  private previewZoom?: number
   private previewActive = false
   private previewView?: { zoom: number; centerX: number; centerY: number }
   private previewPoints: { x: number; y: number }[] = []
@@ -465,30 +467,16 @@ export class Canvas implements RadarDisplay {
         this.app.screen.height / 2 - saved.centerY * saved.zoom
       )
     }
-    this.routePreview.clear()
-    let count = 0
-    for (const segment of segments) {
-      for (const [index, point] of segment.entries()) {
-        const p = project(point.latitude, point.longitude, this.parameters)
-        if (index === 0) this.routePreview.moveTo(p.x, p.y)
-        else this.routePreview.lineTo(p.x, p.y)
-        count++
-      }
-    }
-    this.routePreview.stroke({
-      width: 2 / this.mainContainer.scale.x,
-      color: 0xffd166,
-      alpha: 0.95,
-    })
-    for (const point of segments.flat()) {
-      const p = project(point.latitude, point.longitude, this.parameters)
-      this.routePreview.circle(p.x, p.y, 3 / this.mainContainer.scale.x)
-    }
-    this.routePreview.stroke({
-      width: 1 / this.mainContainer.scale.x,
-      color: 0xffd166,
-      alpha: 0.95,
-    })
+    this.previewSegments = segments.map((segment) =>
+      segment.map((point) =>
+        project(point.latitude, point.longitude, this.parameters)
+      )
+    )
+    this.previewZoom = undefined
+    const count = this.previewSegments.reduce(
+      (total, segment) => total + segment.length,
+      0
+    )
     this.app.canvas.setAttribute(
       'aria-description',
       callsign
@@ -497,6 +485,21 @@ export class Canvas implements RadarDisplay {
     )
     this.invalidate()
   }
+  private layoutRoutePreview(zoom: number) {
+    if (this.previewZoom === zoom) return
+    this.previewZoom = zoom
+    this.routePreview.clear()
+    for (const segment of this.previewSegments)
+      for (const [index, point] of segment.entries()) {
+        if (index === 0) this.routePreview.moveTo(point.x, point.y)
+        else this.routePreview.lineTo(point.x, point.y)
+      }
+    this.routePreview.stroke({ width: 2 / zoom, color: 0xffd166, alpha: 0.95 })
+    for (const segment of this.previewSegments)
+      for (const point of segment)
+        this.routePreview.circle(point.x, point.y, 3 / zoom)
+    this.routePreview.stroke({ width: 1 / zoom, color: 0xffd166, alpha: 0.95 })
+  }
   private layoutLabels() {
     const scale = this.mainContainer.scale.x,
       pan = this.mainContainer.position
@@ -504,10 +507,12 @@ export class Canvas implements RadarDisplay {
       x: point.x * scale + pan.x,
       y: point.y * scale + pan.y,
     })
+    this.layoutRoutePreview(scale)
     // Aircraft annotations retain their current 14 px screen size at every map zoom.
     for (const graphic of this.planes.values()) {
       graphic.annotation.scale.set(1 / scale)
       graphic.symbol.scale.set(1.4 / scale)
+      graphic.layoutDirection(scale)
     }
     const viewport = {
       x: (-pan.x - 32) / scale,

@@ -31,6 +31,7 @@ export class Workspace implements PanelHost {
   private restored = false
   private interval?: ReturnType<typeof setInterval>
   private saveTimer?: ReturnType<typeof setTimeout>
+  private reconcileTimer?: ReturnType<typeof setTimeout>
   private listeners: { dispose: () => void }[] = []
   private pending = new Map<
     string,
@@ -167,7 +168,15 @@ export class Workspace implements PanelHost {
         })
       })
     )
-    this.store.onChange = () => this.reconcile()
+    this.store.onChange = () => {
+      if (this.disposed || this.reconcileTimer !== undefined) return
+      // Dockview can resize the radar partway through removing a panel. Saving
+      // its settings must not reconcile (and recreate that panel) before close completes.
+      this.reconcileTimer = setTimeout(() => {
+        this.reconcileTimer = undefined
+        this.reconcile()
+      }, 0)
+    }
     this.store.onMessage = (m) => this.message(m)
     this.unsubscribe = this.connection.subscribe(() => this.ready())
     this.reconcile()
@@ -612,6 +621,7 @@ export class Workspace implements PanelHost {
         dock: this.api.toJSON(),
       })
     this.unsubscribe?.()
+    clearTimeout(this.reconcileTimer)
     for (const d of this.listeners) d.dispose()
     document.body.classList.remove('layout-mode')
     this.api?.dispose()

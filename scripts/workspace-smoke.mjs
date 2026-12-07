@@ -142,6 +142,22 @@ try {
     async () => (await main.locator('section.panel').count()) === 4,
     'default four panels'
   )
+  const groupsBeforeRunways = await main.locator('.dv-groupview').count()
+  await main.getByRole('button', { name: 'Add Runways', exact: true }).click()
+  const runwayTab = main.getByRole('tab', { name: /^Runways/ })
+  await runwayTab.waitFor()
+  await main.locator('section.panel .runways-body').waitFor()
+  await runwayTab.getByRole('button', { name: /^Close Runways/ }).click()
+  await until(
+    async () => (await main.locator('.dv-groupview').count()) === groupsBeforeRunways &&
+      (await runwayTab.count()) === 0,
+    'closing Runways removes its tab and entire column'
+  )
+  await until(
+    async () => (await layout(main, key)).panels.find((p) => p.type === 'runways')?.hidden === true,
+    'Runways close persists as hidden'
+  )
+  checks.push('closing Runways removes its group without leaving an empty column')
   await command(main, 'radar-main', '!LS ROME')
   assert.equal(app.context.scenario.name, 'ROME')
   await control(main, 'Add aircraft')
