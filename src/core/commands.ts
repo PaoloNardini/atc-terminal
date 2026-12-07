@@ -18,6 +18,7 @@ export type AircraftAction =
       transition?: string
     }
   | { type: 'goaround' }
+  | { type: 'descentTurns'; feet: number }
   | { type: 'heading'; heading: number; direction?: 'L' | 'R' }
   | { type: 'speed'; knots: number }
   | { type: 'altitude'; feet: number }
@@ -60,6 +61,9 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
     try {
       const match =
         remaining.match(
+          /^(CLEARED TO 360 UNTIL REACHING FL)\s+(\d{1,3})(?=\s|$)/
+        ) ||
+        remaining.match(
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
         remaining.match(
@@ -87,6 +91,9 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
       const [text, alias, a, b, c] = match
       let action: AircraftAction
       switch (alias) {
+        case 'CLEARED TO 360 UNTIL REACHING FL':
+          action = { type: 'descentTurns', feet: number(a, 999) * 100 }
+          break
         case 'CONFIRM':
           action = { type: 'confirm' }
           break

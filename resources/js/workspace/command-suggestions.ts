@@ -131,6 +131,16 @@ export const commandSuggestions = (
         100
       )
   } else {
+    const recovery = plane.navigation?.descentRecovery
+    if (recovery) {
+      const level = Math.max(0, Math.floor(recovery.altitude / 100))
+      add(
+        `CLEARED TO 360 UNTIL REACHING FL ${String(level).padStart(3, '0')}`,
+        `360 turns to FL ${level}`,
+        `High on profile for ${recovery.procedure}; finish the circle, then resume toward ${recovery.fix}.`,
+        115
+      )
+    }
     if (plane.approach && plane.operations?.landingAvailable)
       add(
         'LAND',

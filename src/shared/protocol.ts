@@ -271,6 +271,12 @@ export const PlaneSnapshot = t.intersection([
       t.type({ mode: t.string, legIndex: finite, completed: t.boolean }),
       t.partial({
         issue: t.string,
+        descentRecovery: t.type({
+          procedure: t.string,
+          fix: t.string,
+          altitude: finite,
+        }),
+        orbit: t.type({ altitude: finite, completedCircuits: finite }),
         previewSegments: t.array(t.array(CoordinateSnapshot)),
         previewLegs: t.array(RoutePreviewLeg),
       }),

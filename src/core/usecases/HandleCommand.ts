@@ -274,7 +274,9 @@ export const createUseCase =
             appliedActions,
           }
         : success(
-            'Instructions applied; maneuver completion is separate',
+            plane.pilotRadio.descentRecovery
+              ? `Unable approach ${plane.pilotRadio.descentRecovery.request.procedure}: high on profile; awaiting holding, delay vectors or 360 descent clearance`
+              : 'Instructions applied; maneuver completion is separate',
             appliedActions
           ),
     }

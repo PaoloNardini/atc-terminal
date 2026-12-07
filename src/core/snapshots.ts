@@ -105,8 +105,24 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
     legIndex: p.navigation.index,
     completed: p.navigation.completed,
     issue: p.navigation.issue,
+    descentRecovery: p.pilotRadio.descentRecovery
+      ? {
+          procedure:
+            p.pilotRadio.descentRecovery.request.procedure ??
+            p.pilotRadio.descentRecovery.request.runway,
+          fix: p.pilotRadio.descentRecovery.fix,
+          altitude: p.pilotRadio.descentRecovery.altitude,
+        }
+      : undefined,
+    orbit: p.navigation.orbit
+      ? {
+          altitude: p.navigation.orbit.altitude,
+          completedCircuits: p.navigation.orbit.completedCircuits,
+        }
+      : undefined,
     previewLegs:
-      p.navigation.mode === 'procedure'
+      p.navigation.mode === 'procedure' ||
+      p.navigation.orbit?.previousMode === 'procedure'
         ? p.navigation.steps.map((step) => ({
             identifier: step.identifier,
             type: step.type,
@@ -135,7 +151,8 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
             ]
           : [],
     previewSegments:
-      p.navigation.mode === 'procedure'
+      p.navigation.mode === 'procedure' ||
+      p.navigation.orbit?.previousMode === 'procedure'
         ? procedureSegments(
             p.navigation.steps.map((step) => ({
               type: step.type,

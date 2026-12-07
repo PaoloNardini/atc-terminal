@@ -177,3 +177,22 @@ it('offers REL instead of flight commands on another frequency, and restores nor
     commandSuggestions('TST1 CH', planes, scenario()).map((item) => item.text)
   ).toEqual(['TST1 CH TWR', 'TST1 CH ATC'])
 })
+
+it('offers the full 360 descent clearance at the published fix level for a high approach', () => {
+  const p = plane()
+  p.navigation!.descentRecovery = {
+    procedure: 'I16RY',
+    fix: 'GONGA',
+    altitude: 3050,
+  }
+  const options = commandSuggestions(
+    'TST1 CLEARED',
+    new Map([[p.id, p]]),
+    scenario()
+  )
+  expect(options).toContainEqual(
+    expect.objectContaining({
+      text: 'TST1 CLEARED TO 360 UNTIL REACHING FL 030',
+    })
+  )
+})

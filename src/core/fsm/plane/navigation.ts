@@ -17,7 +17,14 @@ export interface NavigationState {
   legProgress?: LegProgress
   approach?: ApproachState
   turnDirection?: string
-  mode: 'vector' | 'direct' | 'procedure' | 'radial' | 'hold'
+  mode: 'vector' | 'direct' | 'procedure' | 'radial' | 'hold' | 'orbit'
+  orbit?: {
+    previousMode: Exclude<NavigationState['mode'], 'orbit'>
+    altitude: number
+    resumeHeading: number
+    remainingDegrees: number
+    completedCircuits: number
+  }
   route?: Readonly<
     Pick<AtsRoute, 'name' | 'name2' | 'type' | 'icao' | 'runwayName'>
   >
@@ -497,6 +504,7 @@ export const planeHoldingPattern = (
 }
 export const updateGuidance = (plane: Plane, previous?: LatLon) => {
   const nav = plane.navigation
+  if (nav.orbit) return
   if (nav.issue || nav.completed) return
   if (nav.mode === 'procedure' && guideExtendedLeg(plane, previous)) return
   if (nav.holding.holding) {

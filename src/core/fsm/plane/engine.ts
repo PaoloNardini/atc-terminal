@@ -18,7 +18,8 @@ import {
 } from './approach'
 import { LatLon } from '../../../helpers/latlon'
 import { assertRunwaySuitable } from '../../aircraft-types'
-import { integrateMotion } from '../../motion'
+import { integrateMotion, headingDifference } from '../../motion'
+import { guideDescentTurns } from './descent-turns'
 import { evaluatePilotRequest } from './radio'
 import { routeLimit } from './contracts'
 import {
@@ -33,6 +34,7 @@ const clone = (c: AirplaneContext): AirplaneContext => ({
   ...c,
   navigation: {
     ...c.navigation,
+    orbit: c.navigation.orbit ? { ...c.navigation.orbit } : undefined,
     target: c.navigation.target ? { ...c.navigation.target } : undefined,
     intercept: { ...c.navigation.intercept },
     holding: {
@@ -303,6 +305,7 @@ export const reduceAircraft = (
           ['Landing', 'Completed', 'RunwayVacated'].includes(c.PHASE)
         )
           break
+        guideDescentTurns(plane)
         planeAdvance2NextStep(plane)
         updateGuidance(plane)
         updateApproach(plane)
@@ -353,12 +356,13 @@ export const reduceAircraft = (
           c.landingStage !== 'flare'
         )
           motion.FL = approachAltitude(plane, motion, step.seconds)
-        motion = captureLandingThreshold(
-          plane,
-          motion,
-          step.seconds,
-          step.runwayAvailable
-        )
+        if (!c.navigation.orbit)
+          motion = captureLandingThreshold(
+            plane,
+            motion,
+            step.seconds,
+            step.runwayAvailable
+          )
         if (
           !c.navigation.approach &&
           motion.FL < c.FL &&
@@ -372,6 +376,10 @@ export const reduceAircraft = (
           c.descentReportedFor = c.TARGET_FL
         }
         if (c.ROC >= 0) c.descentReportedFor = undefined
+        if (c.navigation.orbit)
+          c.navigation.orbit.remainingDegrees -= Math.abs(
+            headingDifference(c.HDG, motion.HDG)
+          )
         Object.assign(c, motion)
         break
       }

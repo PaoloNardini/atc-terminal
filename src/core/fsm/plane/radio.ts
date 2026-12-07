@@ -8,7 +8,20 @@ export type PilotProposal = {
   reason?: 'descent' | 'higher' | 'onward'
   report?: 'holding-entry' | 'holding-level'
 }
+export const descentRecoveryRequest = (
+  procedure: string,
+  delayVectors = false
+) =>
+  `UNABLE TO ${procedure} HIGH ON PROFILE, ${delayVectors ? 'REQUEST DELAY VECTORS TO LOSE ALTITUDE' : 'request holding to lose altitude or make some 360 turns'}`
 export const newPilotRadio = () => ({
+  descentRecovery: undefined as
+    | {
+        request: { runway: string; procedure?: string; transition?: string }
+        fix: string
+        altitude: number
+        resumeIndex?: number
+      }
+    | undefined,
   pendingApproach: undefined as
     | { runway: string; procedure?: string; transition?: string }
     | undefined,
@@ -42,6 +55,18 @@ export const evaluatePilotRequest = (
       text: 'Published missed approach complete, request further instructions',
       reason: 'onward',
     }
+  if (plane.pilotRadio.descentRecovery)
+    return {
+      key: `descent-recovery:${plane.pilotRadio.descentRecovery.fix}`,
+      text: descentRecoveryRequest(
+        plane.pilotRadio.descentRecovery.request.procedure ??
+          plane.pilotRadio.descentRecovery.request.runway,
+        plane.pilotRadio.awaitingReply?.key ===
+          `descent-recovery:${plane.pilotRadio.descentRecovery.fix}`
+      ),
+      reason: 'descent',
+    }
+  if (nav.orbit) return
   if (nav.approach) return
   const clearance = plane.state.operations.clearance
   if (nav.mode === 'hold' && nav.holding.holding) {

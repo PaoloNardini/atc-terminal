@@ -14,7 +14,12 @@ import {
   planeInterceptRadial,
   prepareProcedure,
 } from './navigation'
-import { clearApproach, goAround } from './approach'
+import {
+  clearApproach,
+  goAround,
+  nextApproachDescent,
+  MAX_APPROACH_DESCENT_FPM,
+} from './approach'
 import { routeLimit, type Coordination } from './contracts'
 const numeric = (n: number, max: number) => {
   if (!Number.isFinite(n) || n < 0 || n > max)
@@ -94,11 +99,13 @@ export const executeClearance = (
     throw Error(
       'Aircraft is at the holding point; issue TAKEOFF before flight instructions'
     )
+  if (action.type === 'procedure') c.pilotRadio.descentRecovery = undefined
   switch (action.type) {
     case 'roger':
       if (
         c.pilotRadio.awaitingReply?.kind === 'request' ||
-        c.pilotRadio.pendingApproach
+        c.pilotRadio.pendingApproach ||
+        c.pilotRadio.descentRecovery
       )
         throw Error(
           'Pilot is requesting instructions or confirmation; issue the appropriate clearance'
@@ -115,6 +122,7 @@ export const executeClearance = (
     case 'correction':
       c.pilotRadio.pendingApproach = undefined
       c.pilotRadio.turnQuestion = undefined
+      c.pilotRadio.descentRecovery = undefined
       break
     case 'release':
       if (ops.handoff && !ops.handoff.offered)
@@ -214,9 +222,60 @@ export const executeClearance = (
       plane.setSpeedKts(clearance.speed)
       break
     case 'approach':
-      clearance.permissions.landing = false
       clearApproach(plane, scenario, action)
+      if (!c.pilotRadio.descentRecovery) clearance.permissions.landing = false
       break
+    case 'descentTurns': {
+      if (c.GROUND || plane.speed <= 0)
+        throw Error('360 turns require an airborne aircraft')
+      const altitude = numeric(action.feet, 99900)
+      if (altitude >= plane.fl)
+        throw Error('360 descent clearance must specify a lower flight level')
+      if (c.navigation.orbit)
+        throw Error(
+          '360 descent turns are already active; use vectors to cancel'
+        )
+      const recovery = c.pilotRadio.descentRecovery
+      if (recovery) {
+        if (recovery.resumeIndex === undefined)
+          clearApproach(plane, scenario, recovery.request, true, true)
+        const descent = nextApproachDescent(
+          plane,
+          undefined,
+          undefined,
+          altitude
+        )
+        if (descent && descent.rate > MAX_APPROACH_DESCENT_FPM + 1e-6)
+          throw Error(
+            'Cleared level is too high to resume the approach within 2500 ft/min'
+          )
+        if (c.navigation.approach) {
+          c.navigation.approach.verticalOverride = false
+          c.navigation.approach.descending = false
+        }
+      }
+      const previousMode = c.navigation.mode as Exclude<
+        typeof c.navigation.mode,
+        'orbit'
+      >
+      c.navigation.orbit = {
+        previousMode,
+        altitude,
+        resumeHeading: c.TARGET_HDG,
+        remainingDegrees: 360,
+        completedCircuits: 0,
+      }
+      c.navigation.mode = 'orbit'
+      c.pilotRadio.descentRecovery = undefined
+      c.pilotRadio.pendingApproach = undefined
+      c.pilotRadio.turnQuestion = undefined
+      clearance.altitude = altitude
+      clearance.speed = plane.profile.approachSpeedKnots
+      plane.setSpeedKts(clearance.speed)
+      clearance.permissions.landing = false
+      plane.setTargetAltitudeFeet(altitude)
+      break
+    }
     case 'goaround':
       goAround(plane)
       clearance.permissions.landing = false
@@ -236,6 +295,14 @@ export const executeClearance = (
       clearance.speed = action.knots
       break
     case 'altitude':
+      if (c.navigation.orbit) {
+        if (action.feet >= plane.fl)
+          throw Error(
+            'During descent turns specify a lower level, or use vectors to cancel'
+          )
+        c.navigation.orbit.altitude = action.feet
+        c.pilotRadio.descentRecovery = undefined
+      }
       clearance.altitude = numeric(action.feet, 99900)
       if (c.navigation.mode === 'hold' && c.pilotRadio.holding)
         c.pilotRadio.holding.requestAfterCircuit =
@@ -246,7 +313,11 @@ export const executeClearance = (
         clearance.fallback = fallback
       }
       if (!c.GROUND) plane.setTargetAltitudeFeet(action.feet)
-      if (c.navigation.approach && c.navigation.approach.phase !== 'missed') {
+      if (
+        c.navigation.approach &&
+        !c.navigation.orbit &&
+        c.navigation.approach.phase !== 'missed'
+      ) {
         c.navigation.approach.verticalOverride = true
         c.navigation.approach.verticalCaptured = false
         c.navigation.approach.reason =
@@ -352,6 +423,21 @@ export const executeClearance = (
       )
       clearance.speed = plane.speed_target
       break
+  }
+  if (
+    (action.type === 'approach' ||
+      action.type === 'procedure' ||
+      action.type === 'confirm') &&
+    c.pilotRadio.descentRecovery
+  )
+    return
+  if (
+    ['heading', 'direct', 'radial', 'hold', 'goaround'].includes(action.type) ||
+    (action.type === 'procedure' && !c.pilotRadio.descentRecovery)
+  ) {
+    c.pilotRadio.descentRecovery = undefined
+    c.pilotRadio.pendingApproach = undefined
+    c.pilotRadio.turnQuestion = undefined
   }
   if (previous && !c.navigation.approach) {
     if (previous.verticalCaptured && !previous.verticalOverride)
@@ -587,7 +673,8 @@ export const advanceLifecycle = (
     c.PHASE = 'SID'
   if (app?.phase === 'final' && !c.GROUND) c.PHASE = 'Final'
   if (app?.phase === 'missed') c.PHASE = 'Missed'
-  if (c.landingStage !== 'rollout') advanceLanding(plane, runwayAvailable)
+  if (!nav.orbit && c.landingStage !== 'rollout')
+    advanceLanding(plane, runwayAvailable)
   const wasVacated = c.PHASE === 'RunwayVacated'
   if (c.PHASE === 'Landing' && c.KTS === 0) {
     c.PHASE = 'RunwayVacated'
@@ -595,7 +682,7 @@ export const advanceLifecycle = (
     clearance.permissions.landing = false
   }
   if (wasVacated && seconds > 0) c.PHASE = 'Completed'
-  if (nav.completed && !app) {
+  if (nav.completed && !app && !nav.orbit) {
     if (clearance.fallback && clearance.status !== 'holding') {
       const h = clearance.fallback
       const step = Object.assign(new Step(), {

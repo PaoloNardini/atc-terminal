@@ -110,6 +110,7 @@ export const createApplication = (
           grounded: plane.motion.GROUND,
           approach: plane.navigation.approach?.procedure,
           turnQuestion: plane.pilotRadio.turnQuestion,
+          descentRecovery: plane.pilotRadio.descentRecovery?.request.procedure,
           station: stationName(context),
           greeting: timeGreeting(simulation.utcNow),
         }
@@ -155,6 +156,16 @@ export const createApplication = (
         plane.actor.send({ type: 'Altitude read back', target: altitude.feet })
       if (checkIn)
         awaitPilotAnswer(context, plane, { kind: 'check-in', key: 'check-in' })
+      const recoveryRequest =
+        !!aircraft.descentRecovery &&
+        actions.some((action) =>
+          ['approach', 'procedure', 'confirm'].includes(action.type)
+        )
+      if (recoveryRequest)
+        awaitPilotAnswer(context, plane, {
+          kind: 'request',
+          key: `descent-recovery:${plane.pilotRadio.descentRecovery!.fix}`,
+        })
       const reply = {
         id: randomUUID(),
         generation: context.generation,
@@ -165,7 +176,12 @@ export const createApplication = (
         speaker: 'pilot' as const,
         callsign: aircraft.callsign,
         replyTo: entry.id,
-        kind: checkIn ? ('check-in' as const) : ('readback' as const),
+        kind: checkIn
+          ? ('check-in' as const)
+          : recoveryRequest
+            ? ('request' as const)
+            : ('readback' as const),
+        requestReason: recoveryRequest ? ('descent' as const) : undefined,
         voiceIndex: plane.voiceIndex,
         result,
         text: replyText,

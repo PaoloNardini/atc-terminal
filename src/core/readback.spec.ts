@@ -99,3 +99,32 @@ it('reads back release, handoff, squawk, IDENT and CAI acknowledgments', () => {
     'on your frequency, ready for instructions; squawk 0042; ident; continuing as instructed; contact tower, TST1.'
   )
 })
+
+it('refuses a high approach with the procedure name instead of reading back a clearance', () => {
+  expect(
+    pilotReadback(
+      { callsign: 'TST1', altitude: 15000, descentRecovery: 'I16RY' },
+      [{ type: 'approach', runway: '16R', procedure: 'I16RY' }],
+      {
+        status: 'success',
+        message: 'Pending',
+        appliedActions: ['C 16R APP I16RY'],
+      }
+    )
+  ).toBe(
+    'TST1 UNABLE TO I16RY HIGH ON PROFILE, request holding to lose altitude or make some 360 turns.'
+  )
+})
+it('reads back the authorized level and full-circle completion before resuming the route', () => {
+  expect(
+    pilotReadback(
+      { callsign: 'TST1', altitude: 15000 },
+      [{ type: 'descentTurns', feet: 5000 }],
+      {
+        status: 'success',
+        message: 'Applied',
+        appliedActions: ['CLEARED TO 360 UNTIL REACHING FL 050'],
+      }
+    )
+  ).toContain('right-hand 360 turns until reaching flight level 50')
+})

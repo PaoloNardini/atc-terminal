@@ -173,11 +173,41 @@ export const approachAvailability = (scenario: Scenario) =>
       }
     })
 
+export const MAX_APPROACH_DESCENT_FPM = 2500
+
+/** Required average descent to the next published altitude, using distance along remaining fixes. */
+export const nextApproachDescent = (
+  plane: Plane,
+  steps = plane.navigation.steps,
+  index = Math.max(0, plane.navigation.index),
+  altitude = plane.fl
+) => {
+  let previous = plane.getLatLon(),
+    distance = 0
+  for (const step of steps.slice(index)) {
+    if (!step.coordinate) continue
+    const fix = point(step)
+    distance += previous.distanceTo(fix)
+    previous = fix
+    const target = step.glideAltitude ?? step.altitude_1
+    if (target === undefined) continue
+    const loss = Math.max(0, altitude - target)
+    const minutes = (distance / 1852 / Math.max(plane.speed, 1)) * 60
+    return {
+      fix: step.identifier,
+      altitude: target,
+      rate: loss === 0 ? 0 : minutes > 0 ? loss / minutes : Infinity,
+    }
+  }
+  return undefined
+}
+
 export const clearApproach = (
   plane: Plane,
   scenario: Scenario,
   request: { runway: string; procedure?: string; transition?: string },
-  confirmed = false
+  confirmed = false,
+  recoveryTurns = false
 ) => {
   if (plane.motion.GROUND || plane.speed <= 0)
     throw Error('Approach requires an airborne aircraft')
@@ -240,6 +270,22 @@ export const clearApproach = (
     legs: [...prefix, ...final.legs.slice(0, geometry.map + 1)],
   })
   const steps = prepareProcedure(route, scenario.waypoints)
+  const descent = nextApproachDescent(plane, steps, 0)
+  if (
+    !recoveryTurns &&
+    descent &&
+    descent.rate > MAX_APPROACH_DESCENT_FPM + 1e-6
+  ) {
+    plane.pilotRadio.descentRecovery = {
+      request: { ...request, procedure: final.name },
+      fix: descent.fix,
+      altitude: descent.altitude,
+    }
+    plane.pilotRadio.pendingApproach = undefined
+    plane.pilotRadio.turnQuestion = undefined
+    return
+  }
+  plane.pilotRadio.descentRecovery = undefined
   const entry = point(steps[0])
   const turn = headingDifference(
     plane.heading,
@@ -338,12 +384,34 @@ export const goAround = (plane: Plane, reason = 'ATC go-around') => {
 export const updateApproach = (plane: Plane) => {
   const nav = plane.navigation,
     app = nav.approach
-  if (!app) return
+  if (!app || nav.orbit) return
   if (app.phase === 'missed') {
     if (nav.completed)
       app.reason =
         'Published missed approach complete; further instructions required'
     return
+  }
+  if (
+    !app.verticalOverride &&
+    !app.verticalCaptured &&
+    nav.index <= app.fafIndex
+  ) {
+    const descent = nextApproachDescent(plane)
+    if (descent && descent.rate > MAX_APPROACH_DESCENT_FPM + 1e-6) {
+      plane.pilotRadio.descentRecovery = {
+        request: {
+          runway: app.runway,
+          procedure: app.procedure,
+          transition: app.transition,
+        },
+        fix: descent.fix,
+        altitude: descent.altitude,
+        resumeIndex: nav.index,
+      }
+      app.verticalOverride = true
+      app.descending = false
+      plane.setTargetAltitudeFeet(plane.fl)
+    }
   }
   if (!plane.runway?.landing && nav.index >= app.fafIndex) {
     goAround(plane, 'Arrival runway closed')
@@ -418,7 +486,13 @@ export const approachAltitude = (
   seconds: number
 ) => {
   const app = plane.navigation.approach
-  if (!app || app.phase === 'missed' || app.verticalOverride) return motion.FL
+  if (
+    !app ||
+    plane.navigation.orbit ||
+    app.phase === 'missed' ||
+    app.verticalOverride
+  )
+    return motion.FL
   let target = plane.fl
   if (app.verticalCaptured && app.lateralCaptured) {
     target = Math.min(
@@ -452,6 +526,10 @@ export const approachAltitude = (
           )
     }
   }
+  target = Math.max(
+    target,
+    plane.fl - (MAX_APPROACH_DESCENT_FPM * seconds) / 60
+  )
   const delta = target - plane.fl
   const altitude = Math.max(app.threshold.altitude, target)
   if (delta < -0.001 && !app.descending)

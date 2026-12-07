@@ -50,7 +50,7 @@ Unsupported transitions are excluded even when their final approach is executabl
   3.5 degrees at 34L). Lateral capture requires within 0.1 NM of final and 5 degrees of course;
   vertical capture requires the aircraft to be close to the path (60 ft above / 80 ft below).
   A high aircraft does not capture a distant glideslope and dive to it. Vertical rate remains
-  bounded by the current aircraft model at 2,000 ft/min.
+  bounded at 2,500 ft/min for automatic approach guidance (2,000 ft/min for explicit level changes).
 - RNAV follows the encoded lateral fixes and constraints. Between FAF and threshold, vertical
   guidance is a linear **advisory** profile derived from encoded heights. This is not an
   implementation of certified LNAV/VNAV, LPV, RNP-AR or satellite augmentation.
@@ -100,3 +100,40 @@ suggestions, commands, route details, readbacks and reconnect restoration. See t
 After `C`, vertical guidance descends to published fix altitudes using the remaining distance and speed. An aircraft below the initial fix altitude levels off until it intercepts the final slope, then descends along it. Each new approach descent produces a leaving-flight-level pilot report. Explicit ATC altitude instructions still override approach guidance.
 
 An entry turn greater than 90 degrees is held pending a pilot request to confirm left/right inbound to the initial fix. Reply with `<callsign> CONFIRM` to execute the clearance, or `<callsign> CORRECTION <replacement instruction>` to replace it, for example `AZA123 CORRECTION H180`. Bare `CORRECTION` is invalid.
+
+## High-on-profile recovery
+
+An approach is not accepted if reaching the next published fix altitude would require
+more than **2,500 ft/min** at the aircraft's current speed and distance. Exactly 2,500
+ft/min is accepted. The existing lateral clearance and altitude target remain in force;
+the aircraft never starts a hold or 360 turns without ATC clearance. The pilot requests:
+
+```text
+TST1 UNABLE TO I16RY HIGH ON PROFILE, request holding to lose altitude or make some 360 turns.
+```
+
+Unanswered requests may use `UNABLE TO I16RY HIGH ON PROFILE, REQUEST DELAY VECTORS TO LOSE ALTITUDE`.
+The same check runs before uncaptured approach legs; a newly excessive descent suspends
+vertical guidance and requests recovery. Automatic approach descent never exceeds 2,500 ft/min.
+
+ATC can issue an existing holding instruction and a descent level, then reissue the approach
+when ready, or authorize 360 turns:
+
+```text
+TST1 HOLD GONGA 163 FL050
+TST1 CLEARED TO 360 UNTIL REACHING FL 050
+```
+
+The 360 clearance authorizes repeated **right-hand, 3 degrees/second** circles and a
+**2,000 ft/min** descent under the simulator's training model. Both HOLD and 360 descent
+recovery target the aircraft type's initial approach speed, with normal deceleration:
+220 kt for A319 and 250 kt for B738/B787 (training assumptions). The aircraft levels at the
+cleared FL, finishes its current full circle, and automatically resumes the saved approach
+toward the original fix when the required descent rate is within 2,500 ft/min. Procedure
+legs do not advance during the circles. A level still too high for recovery is rejected;
+vectors cancel the circles and their automatic resumption. A new lower altitude clearance
+can extend the circling descent. Landing still requires a separate `LAND` clearance.
+
+The radar command suggestions offer the full 360 instruction using the next fix's published
+altitude rounded down to a whole flight level. Recovery and circling state are included in
+snapshots for reconnecting clients.

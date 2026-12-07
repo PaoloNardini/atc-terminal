@@ -1,4 +1,5 @@
 import type { AircraftAction } from './commands'
+import { descentRecoveryRequest } from './fsm/plane/radio'
 import type { CommandResult } from '../shared/protocol'
 const heading = (degrees: number) =>
   String(Math.round(degrees) % 360).padStart(3, '0')
@@ -11,6 +12,7 @@ export const instructionPhrases = (
     grounded?: boolean
     approach?: string
     turnQuestion?: string
+    descentRecovery?: string
     station?: string
     greeting?: string
   },
@@ -42,6 +44,8 @@ export const instructionPhrases = (
         return 'ROGER'
       case 'approach':
         return `cleared approach runway ${action.runway}${(plane.approach ?? action.procedure) ? `, via ${plane.approach ?? action.procedure}` : ''}${action.transition ? ` transition ${action.transition}` : ''}`
+      case 'descentTurns':
+        return `cleared to make right-hand 360 turns until reaching flight level ${Math.round(action.feet / 100)}, then resume the original route after completing the circle`
       case 'goaround':
         return 'going around, published missed approach'
       case 'heading':
@@ -76,6 +80,14 @@ export const pilotReadback = (
   const readbackActions = actions.filter((action) => action.type !== 'roger')
   if (result.status === 'error' || !readbackActions.length) return ''
   if (
+    plane.descentRecovery &&
+    readbackActions.length === 1 &&
+    readbackActions.some((a) =>
+      ['approach', 'procedure', 'confirm'].includes(a.type)
+    )
+  )
+    return `${plane.callsign} ${descentRecoveryRequest(plane.descentRecovery)}.`
+  if (
     readbackActions.length === 1 &&
     plane.turnQuestion &&
     readbackActions.some((a) => a.type === 'approach' || a.type === 'procedure')
@@ -84,6 +96,13 @@ export const pilotReadback = (
   const phrases = instructionPhrases(plane, readbackActions, result).map(
     (phrase, index) => {
       const action = readbackActions[index]
+      if (action.type === 'descentTurns')
+        return `${phrase}, leaving now flight level ${Math.round(plane.altitude / 100)}`
+      if (
+        plane.descentRecovery &&
+        ['approach', 'procedure', 'confirm'].includes(action.type)
+      )
+        return descentRecoveryRequest(plane.descentRecovery)
       if (
         plane.turnQuestion &&
         (action.type === 'approach' || action.type === 'procedure')

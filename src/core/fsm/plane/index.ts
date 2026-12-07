@@ -8,6 +8,15 @@ import type { AircraftOperation } from './draft'
 import type { Runway } from '../../entities/Runway'
 import type { ScheduledFlight } from '../../../shared/protocol'
 
+const navigationModes = [
+  'vector',
+  'direct',
+  'procedure',
+  'radial',
+  'hold',
+  'orbit',
+]
+
 export interface AirplaneContext {
   aircraftType: AircraftType
   navigation: NavigationState
@@ -650,7 +659,7 @@ export const machine = setup({
     Navigation: {
       initial: 'vector',
       states: Object.fromEntries(
-        ['vector', 'direct', 'procedure', 'radial', 'hold'].map((name) => [
+        navigationModes.map((name) => [
           name,
           {
             id: `navigation_${name}`,
@@ -699,7 +708,7 @@ export const machine = setup({
                   ),
                 }
               : {}),
-            always: ['vector', 'direct', 'procedure', 'radial', 'hold']
+            always: navigationModes
               .filter((target) => target !== name)
               .map((target) => ({
                 target: `#navigation_${target}`,

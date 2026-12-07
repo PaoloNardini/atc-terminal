@@ -459,3 +459,79 @@ it('shares bounded communications and fences strip commands against stale aircra
     await app.close()
   }
 }, 20000)
+
+it('transmits a high-profile refusal as a pilot request and accepts the full 360 descent clearance', async () => {
+  const app = createApplication({
+    now: () => 0,
+    scenarioGateway: makeScenarioGateway(),
+  })
+  const address = (await app.listen(0)) as AddressInfo
+  const socket = io(`http://127.0.0.1:${address.port}`, {
+    autoConnect: false,
+    reconnection: false,
+  })
+  try {
+    const ready = event(socket, 'GEN')
+    socket.connect()
+    await ready
+    expect((await request(socket, 'TALK', '!LS ROME')).status).toBe('success')
+    const route = app.context.scenario.atsRoutes.find(
+      (r) => r.type === 'FINAL' && r.name === 'I16RY'
+    )!
+    for (const runway of app.context.scenario.runways) runway.landing = true
+    const plane = app.simulation.createPlane('B738')
+    plane.callsign = plane.completeCallsign = 'TST1'
+    plane.airp_dest = route.icao
+    const fix = route.legs[0].coordinate!
+    plane.setCoordinate(
+      new Coordinate(fix.getLatitude() + 0.02, fix.getLongitude())
+    )
+    plane.setCurrentSpeedKts(180)
+    plane.setSpeedKts(180)
+    plane.setCurrentHeadingDegrees(180)
+    plane.setCurrentAltitudeFeet(15000)
+    plane.setTargetAltitudeFeet(15000)
+    const reply = event<import('./shared/protocol').RadioMessage>(
+      socket,
+      'RADIO',
+      (m) => m.entry.speaker === 'pilot'
+    )
+    const result = await request(socket, 'TALK', 'TST1 C 16R APP I16RY')
+    expect(result.message).toContain('high on profile')
+    const refusal = (await reply).entry
+    expect(refusal.kind).toBe('request')
+    expect(refusal.text).toBe(
+      'TST1 UNABLE TO I16RY HIGH ON PROFILE, request holding to lose altitude or make some 360 turns.'
+    )
+    expect(plane.navigation.approach).toBeUndefined()
+    const snapshot = app.simulation.snapshot()
+    expect(SimulationSnapshot.is(snapshot)).toBe(true)
+    expect(
+      snapshot.planes.find((p) => p.id === plane.id)?.navigation
+        ?.descentRecovery
+    ).toMatchObject({ procedure: 'I16RY' })
+    const ack = event<import('./shared/protocol').RadioMessage>(
+      socket,
+      'RADIO',
+      (m) => m.entry.kind === 'readback'
+    )
+    const level = Math.floor(route.legs[0].altitude_1! / 100)
+    expect(
+      (
+        await request(
+          socket,
+          'TALK',
+          `TST1 CLEARED TO 360 UNTIL REACHING FL ${level}`
+        )
+      ).status
+    ).toBe('success')
+    expect((await ack).entry.text).toContain(
+      `360 turns until reaching flight level ${level}`
+    )
+    expect(plane.navigation.mode).toBe('orbit')
+    expect(plane.pilotRadio.awaitingReply).toBeUndefined()
+  } finally {
+    socket.disconnect()
+    await app.close()
+  }
+})

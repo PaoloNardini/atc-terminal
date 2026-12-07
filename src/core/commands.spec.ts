@@ -15,6 +15,10 @@ it.each([
   ['ROGER', { type: 'roger' }],
   ['C 16L', { type: 'approach', runway: '16L' }],
   ['GA', { type: 'goaround' }],
+  [
+    'CLEARED TO 360 UNTIL REACHING FL 050',
+    { type: 'descentTurns', feet: 5000 },
+  ],
 ])('parses legacy instruction %s', (instruction, action) => {
   const parsed = parseRadio(`TST1 ${instruction}`)
   expect(parsed).toMatchObject({
@@ -24,16 +28,23 @@ it.each([
   })
   expect('error' in parsed && parsed.error).toBeFalsy()
 })
-it.each(['SQ 8888', 'SQ 123', 'SQ 12345', 'CH XXX', 'RELAX', 'ID123'])(
-  'rejects malformed %s',
-  (instruction) => {
-    expect(parseRadio(`TST1 ${instruction}`)).toMatchObject({
-      type: 'aircraft',
-      actions: [],
-      error: expect.any(String),
-    })
-  }
-)
+it.each([
+  'SQ 8888',
+  'SQ 123',
+  'SQ 12345',
+  'CH XXX',
+  'RELAX',
+  'ID123',
+  'CLEARED TO 360 UNTIL REACHING FL',
+  'CLEARED TO 360 UNTIL REACHING FL 1000',
+  'CLEARED TO 360 UNTIL REACHING FL -10',
+])('rejects malformed %s', (instruction) => {
+  expect(parseRadio(`TST1 ${instruction}`)).toMatchObject({
+    type: 'aircraft',
+    actions: [],
+    error: expect.any(String),
+  })
+})
 it('parses multiple legacy and modern instructions in order', () => {
   const parsed = parseRadio('TST1 rel sq 0042 id c FIX h270 cai ch atc')
   expect(
