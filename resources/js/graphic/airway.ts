@@ -44,8 +44,8 @@ export class AirwayGraphic extends Container {
       this.segments.push({ from, to, label })
     }
   }
-  layout(zoom: number, labels: boolean, viewport: Box) {
-    const signature = `${zoom}/${labels}/${viewport.x}/${viewport.y}/${viewport.width}/${viewport.height}`
+  layout(zoom: number, labels: boolean, viewport: Box, fontSize: number) {
+    const signature = `${zoom}/${labels}/${fontSize}/${viewport.x}/${viewport.y}/${viewport.width}/${viewport.height}`
     if (signature === this.lastLayout) return
     this.lastLayout = signature
     this.line.clear()
@@ -71,6 +71,7 @@ export class AirwayGraphic extends Container {
           .lineTo(from.x + (dx * end) / length, from.y + (dy * end) / length)
       }
       label.position.y = (from.y + to.y) / 2 - 3 / zoom
+      label.style.fontSize = fontSize
       label.scale.set(1 / zoom)
       label.visible = labels
     }

@@ -526,7 +526,12 @@ export class Canvas implements RadarDisplay {
       }
       if (child instanceof RunwayGraphic) child.layout(scale)
       if (child instanceof AirwayGraphic && child.visible)
-        child.layout(scale, this.filters.pointLabels !== false, viewport)
+        child.layout(
+          scale,
+          this.filters.pointLabels !== false,
+          viewport,
+          radarLabelSize(this.filters.labelSize ?? 'small') - 1
+        )
     }
     const occupied = new LabelIndex(
       this.previewActive
@@ -618,10 +623,7 @@ export class Canvas implements RadarDisplay {
         label.visible = false
         continue
       }
-      label.style.fontSize = radarLabelSize(
-        this.filters.labelSize ?? 'small',
-        scale
-      )
+      label.style.fontSize = radarLabelSize(this.filters.labelSize ?? 'small')
       const anchor = screen(point.position)
       if (
         this.routeLabelItems.some(

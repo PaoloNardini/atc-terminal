@@ -83,13 +83,10 @@ it('fits full preview bounds with padding and overlay space without zooming in',
   ).toBe(original)
 })
 
-it('supports three map-label sizes and increases with zoom up to fourteen pixels', () => {
-  expect(radarLabelSize('small', 1)).toBe(10)
-  expect(radarLabelSize('medium', 1)).toBe(12)
-  expect(radarLabelSize('large', 1)).toBe(14)
-  expect(radarLabelSize('small', 1.2)).toBe(12)
-  expect(radarLabelSize('small', 4)).toBe(14)
-  expect(radarLabelSize('medium', 0.2)).toBe(12)
+it('keeps three distinct screen-space label sizes independent of map zoom', () => {
+  expect(radarLabelSize('small')).toBe(12)
+  expect(radarLabelSize('medium')).toBe(14)
+  expect(radarLabelSize('large')).toBe(16)
 })
 
 it('wraps longitude around a date-line airport and keeps polar projection finite', () => {

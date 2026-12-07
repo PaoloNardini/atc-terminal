@@ -153,11 +153,8 @@ export const fitRoutePreview = (
   }
 }
 
-export const radarLabelSize = (
-  size: 'small' | 'medium' | 'large',
-  zoom: number
-) =>
-  Math.min(14, { small: 10, medium: 12, large: 14 }[size] * Math.max(1, zoom))
+export const radarLabelSize = (size: 'small' | 'medium' | 'large') =>
+  ({ small: 12, medium: 14, large: 16 })[size]
 
 export type AirportLayers = {
   enabled: boolean
