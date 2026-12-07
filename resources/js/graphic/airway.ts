@@ -1,6 +1,7 @@
 import { BitmapText, Container, Graphics } from 'pixi.js'
 import type { ScenarioSnapshot } from '../../../src/shared/protocol'
 import { project, ViewParameters } from './view'
+import { clipLine, type Box } from './label-layout'
 
 /** Geographic segments, with dash lengths and text sizes expressed in screen pixels. */
 export class AirwayGraphic extends Container {
@@ -43,8 +44,8 @@ export class AirwayGraphic extends Container {
       this.segments.push({ from, to, label })
     }
   }
-  layout(zoom: number, labels: boolean) {
-    const signature = `${zoom}/${labels}`
+  layout(zoom: number, labels: boolean, viewport: Box) {
+    const signature = `${zoom}/${labels}/${viewport.x}/${viewport.y}/${viewport.width}/${viewport.height}`
     if (signature === this.lastLayout) return
     this.lastLayout = signature
     this.line.clear()
@@ -52,7 +53,18 @@ export class AirwayGraphic extends Container {
       const dx = to.x - from.x,
         dy = to.y - from.y,
         length = Math.hypot(dx, dy)
-      for (let d = 0; d < length; d += 12 / zoom) {
+      const clipped = clipLine({ from, to }, viewport)
+      label.renderable =
+        label.x >= viewport.x &&
+        label.x <= viewport.x + viewport.width &&
+        label.y >= viewport.y &&
+        label.y <= viewport.y + viewport.height
+      // Keep dash phase anchored to the original leg while generating only visible dashes.
+      const start = clipped
+        ? (Math.floor((clipped.low * length * zoom) / 12) * 12) / zoom
+        : 0
+      const stop = clipped ? clipped.high * length : 0
+      for (let d = start; d < stop; d += 12 / zoom) {
         const end = Math.min(d + 6 / zoom, length)
         this.line
           .moveTo(from.x + (dx * d) / length, from.y + (dy * d) / length)

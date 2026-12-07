@@ -1,5 +1,6 @@
 import {
   boxesOverlap,
+  clipLine,
   LabelIndex,
   lineIntersectsBox,
   placeLabel,
@@ -70,4 +71,20 @@ it('indexes marker obstacles and keeps text off waypoint symbols', () => {
   expect(boxesOverlap(box!, { x: 90, y: 90, width: 20, height: 20 })).toBe(
     false
   )
+})
+
+it('clips long crossing legs and rejects offscreen legs', () => {
+  const viewport = { x: 0, y: 0, width: 1000, height: 800 }
+  expect(
+    clipLine(
+      { from: { x: -100000, y: 400 }, to: { x: 100000, y: 400 } },
+      viewport
+    )
+  ).toEqual({ low: 0.5, high: 0.505 })
+  expect(
+    clipLine({ from: { x: -100, y: -100 }, to: { x: 1100, y: -100 } }, viewport)
+  ).toBeUndefined()
+  expect(
+    clipLine({ from: { x: 100, y: 100 }, to: { x: 200, y: 200 } }, viewport)
+  ).toEqual({ low: 0, high: 1 })
 })

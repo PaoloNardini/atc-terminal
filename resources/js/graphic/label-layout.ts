@@ -16,6 +16,14 @@ export const lineIntersectsBox = (
     width: rect.width + padding * 2,
     height: rect.height + padding * 2,
   }
+  return !!clipLine({ from, to }, box)
+}
+
+/** Parametric interval of a segment inside a rectangle, including crossing segments. */
+export const clipLine = (
+  { from, to }: Line,
+  box: Box
+): { low: number; high: number } | undefined => {
   let low = 0,
     high = 1
   for (const [start, delta, min, max] of [
@@ -23,16 +31,16 @@ export const lineIntersectsBox = (
     [from.y, to.y - from.y, box.y, box.y + box.height],
   ]) {
     if (Math.abs(delta) < 1e-9) {
-      if (start < min || start > max) return false
+      if (start < min || start > max) return undefined
       continue
     }
     const a = (min - start) / delta,
       b = (max - start) / delta
     low = Math.max(low, Math.min(a, b))
     high = Math.min(high, Math.max(a, b))
-    if (low > high) return false
+    if (low > high) return undefined
   }
-  return true
+  return { low, high }
 }
 /** Greedy priority placement. Suppress labels when no clear position exists. */
 export const placeLabel = (

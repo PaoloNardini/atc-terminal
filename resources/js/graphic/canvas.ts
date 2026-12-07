@@ -509,11 +509,24 @@ export class Canvas implements RadarDisplay {
       graphic.annotation.scale.set(1 / scale)
       graphic.symbol.scale.set(1.4 / scale)
     }
+    const viewport = {
+      x: (-pan.x - 32) / scale,
+      y: (-pan.y - 32) / scale,
+      width: (this.app.screen.width + 64) / scale,
+      height: (this.app.screen.height + 64) / scale,
+    }
     for (const child of this.navigation.children) {
-      if (child instanceof WaypointGraphic) child.resizeSymbol(scale)
+      if (child instanceof WaypointGraphic) {
+        child.resizeSymbol(scale)
+        child.renderable =
+          child.x >= viewport.x &&
+          child.x <= viewport.x + viewport.width &&
+          child.y >= viewport.y &&
+          child.y <= viewport.y + viewport.height
+      }
       if (child instanceof RunwayGraphic) child.layout(scale)
       if (child instanceof AirwayGraphic && child.visible)
-        child.layout(scale, this.filters.pointLabels !== false)
+        child.layout(scale, this.filters.pointLabels !== false, viewport)
     }
     const occupied = new LabelIndex(
       this.previewActive
@@ -599,6 +612,7 @@ export class Canvas implements RadarDisplay {
       if (
         !this.navigation.visible ||
         !point.visible ||
+        !point.renderable ||
         this.filters.pointLabels === false
       ) {
         label.visible = false
