@@ -1,3 +1,5 @@
+import { AircraftDraft } from '../fsm/plane/draft'
+import { approachAltitude } from '../fsm/plane/approach'
 import { Simulation } from '../Simulation'
 import { seededRandom } from '../SimulationClock'
 import { makeScenarioGateway } from '../../infrastructure/navdata/plainTextGateway/Scenario'
@@ -1116,6 +1118,42 @@ it('anticipates the turn while maintaining an already-cleared below-profile entr
     expect(early).toBe(true)
     expect(captured).toBe(true)
     expect(plane.pilotRadio.descentRecovery).toBeUndefined()
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('reports a departure level once despite repeated level/descent corrections during glide capture', () => {
+  const { sim, plane } = setup('I16RY')
+  try {
+    const draft = new AircraftDraft({
+      ...plane.motion,
+      FL: 3000,
+      navigation: {
+        ...plane.navigation,
+        approach: { ...plane.navigation.approach!, holdUntilSlope: true },
+      },
+      pilotRadio: { ...plane.pilotRadio, descentReports: [] },
+    })
+    const app = draft.navigation.approach!
+    const position = { ...app.threshold, FL: 3000 }
+    for (let correction = 0; correction < 20; correction++) {
+      app.verticalCaptured = app.lateralCaptured = false
+      approachAltitude(draft, position, 2)
+      app.verticalCaptured = app.lateralCaptured = true
+      approachAltitude(draft, position, 2)
+    }
+    expect(draft.pilotRadio.descentReports).toEqual([
+      'Leaving now flight level 30, cleared for the approach',
+    ])
+    // A subsequent departure from a different level still gets its own report.
+    draft.state.FL = 2000
+    app.verticalCaptured = app.lateralCaptured = false
+    approachAltitude(draft, { ...position, FL: 2000 }, 2)
+    app.verticalCaptured = app.lateralCaptured = true
+    approachAltitude(draft, { ...position, FL: 2000 }, 2)
+    expect(draft.pilotRadio.descentReports).toHaveLength(2)
+    expect(draft.pilotRadio.descentReports[1]).toContain('flight level 20')
   } finally {
     sim.dispose()
   }

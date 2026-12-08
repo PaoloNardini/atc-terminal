@@ -24,6 +24,7 @@ export interface ApproachState {
   reason?: string
   verticalOverride?: boolean
   descending?: boolean
+  lastDescentReportLevel?: number
   holdUntilSlope?: boolean
   threshold: { latitude: number; longitude: number; altitude: number }
   finalStart: { latitude: number; longitude: number; altitude: number }
@@ -546,10 +547,19 @@ export const approachAltitude = (
   )
   const delta = target - plane.fl
   const altitude = Math.max(app.threshold.altitude, target)
-  if (delta < -0.001 && !app.descending)
+  const leavingLevel = Math.round(plane.fl / 100)
+  // Capture corrections can alternate level/descent ticks at the same altitude.
+  // Report a new departure level, rather than repeating the same announcement.
+  if (
+    delta < -0.001 &&
+    !app.descending &&
+    app.lastDescentReportLevel !== leavingLevel
+  ) {
     plane.pilotRadio.descentReports.push(
-      `Leaving now flight level ${Math.round(plane.fl / 100)}, cleared for the approach`
+      `Leaving now flight level ${leavingLevel}, cleared for the approach`
     )
+    app.lastDescentReportLevel = leavingLevel
+  }
   app.descending = delta < -0.001
   if (delta === 0) {
     plane.actor.send({ type: 'Level' })
