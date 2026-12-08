@@ -234,6 +234,7 @@ export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
     name: a.name,
     icao: a.icao,
     coordinate: coordinate(a.coordinate),
+    minimumSectorAltitudeFeet: a.minimumSectorAltitudeFeet,
   })),
   runways: s.runways.map((r) => ({
     icao: r.icao,

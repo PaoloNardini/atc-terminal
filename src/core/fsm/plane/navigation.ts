@@ -5,6 +5,11 @@ import {
   type LegProgress,
 } from './procedure-leg'
 import type { ApproachState } from './approach'
+import {
+  approachTurnLead,
+  approachFixAltitudeSatisfied,
+  approachFixPassed,
+} from './approach-turn'
 import type { AircraftDraft as Plane } from './draft'
 import { AtsRoute, Step, StepType } from '../../entities/AtsRoute'
 import { Waypoint } from '../../entities/Waypoint'
@@ -17,6 +22,7 @@ export interface NavigationState {
   legProgress?: LegProgress
   approach?: ApproachState
   turnDirection?: string
+  flyBy?: { course: number; direction: string }
   mode: 'vector' | 'direct' | 'procedure' | 'radial' | 'hold' | 'orbit'
   orbit?: {
     previousMode: Exclude<NavigationState['mode'], 'orbit'>
@@ -245,6 +251,16 @@ export const planeAdvance2NextStep = (plane: Plane) => {
               ? Math.max(Math.min(a, b), Math.min(Math.max(a, b), plane.fl))
               : a
         if (missed) altitude = Math.max(plane.fl, altitude)
+        const handoff = plane.state.operations.handoff
+        if (
+          !plane.state.isDeparting &&
+          plane.state.operations.control !== 'local' &&
+          !nav.approach &&
+          handoff &&
+          !handoff.accepted &&
+          handoff.altitude !== undefined
+        )
+          altitude = handoff.altitude
         plane.setTargetAltitudeFeet(altitude)
       }
     }
@@ -506,7 +522,80 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
   const nav = plane.navigation
   if (nav.orbit) return
   if (nav.issue || nav.completed) return
+  if (
+    plane.pilotRadio.descentRecovery?.resumeIndex !== undefined &&
+    nav.approach &&
+    !nav.orbit
+  ) {
+    plane.turnToHeading(plane.heading)
+    return
+  }
   if (nav.mode === 'procedure' && guideExtendedLeg(plane, previous)) return
+  if (nav.flyBy) {
+    if (Math.abs(headingDifference(plane.heading, nav.flyBy.course)) > 2) {
+      plane.turnToHeading(nav.flyBy.course, nav.flyBy.direction)
+      return
+    }
+    nav.flyBy = undefined
+    nav.turnDirection = undefined
+  }
+  const current = nav.steps[Math.max(0, nav.index)],
+    next = nav.steps[Math.max(0, nav.index) + 1]
+  if (
+    nav.approach &&
+    nav.approach.phase !== 'missed' &&
+    !nav.reached &&
+    approachFixPassed(plane, current, next)
+  ) {
+    nav.reached = true
+    nav.turnDirection = undefined
+    return
+  }
+  const lead = approachTurnLead(plane)
+  if (
+    lead &&
+    !nav.reached &&
+    lead.distance <= lead.lead &&
+    Math.abs(
+      headingDifference(plane.heading, plane.getLatLon().bearingTo(lead.fix))
+    ) < 15 &&
+    approachFixAltitudeSatisfied(plane, nav.steps[Math.max(0, nav.index)])
+  ) {
+    nav.reached = true
+    nav.flyBy = { course: lead.course, direction: lead.direction }
+    plane.turnToHeading(lead.course, lead.direction)
+    return
+  }
+  if (
+    nav.approach &&
+    nav.approach.phase !== 'missed' &&
+    nav.approach.phase !== 'final' &&
+    !nav.approach.verticalCaptured &&
+    plane.motion.PHASE !== 'Final' &&
+    nav.index <= nav.approach.fafIndex &&
+    current?.coordinate &&
+    !nav.reached &&
+    approachFixAltitudeSatisfied(plane, current)
+  ) {
+    const fix = new LatLon(
+      current.coordinate.getLatitude(),
+      current.coordinate.getLongitude()
+    )
+    const distance = plane.getLatLon().distanceTo(fix)
+    const radius = (plane.speed * 1852) / 3600 / ((3 * Math.PI) / 180)
+    if (
+      distance > CAPTURE_METERS &&
+      distance < radius * 2 &&
+      Math.abs(
+        headingDifference(plane.heading, plane.getLatLon().bearingTo(fix))
+      ) > 100
+    ) {
+      nav.issue = `Unable to intercept ${nav.approach.procedure}, request vectors for final`
+      plane.turnToHeading(plane.heading)
+      plane.setTargetAltitudeFeet(plane.fl)
+      return
+    }
+  }
   if (nav.holding.holding) {
     const holding = nav.holding,
       step = nav.steps[nav.index]

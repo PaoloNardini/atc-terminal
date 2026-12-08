@@ -362,6 +362,7 @@ export const ScenarioSnapshot = t.intersection([
         name: t.string,
         icao: t.string,
         coordinate: CoordinateSnapshot,
+        minimumSectorAltitudeFeet: finite,
       })
     ),
     runways: t.array(RunwaySnapshot),

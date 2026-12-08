@@ -426,3 +426,51 @@ it('preserves source navaid scope and airway flight levels in browser snapshots'
     await gateway.close!()
   }
 })
+
+it('imports the highest airport MSA sector and serializes feet without altering the source database', async () => {
+  const db = new sqlite3.Database(file)
+  const run = (sql: string) =>
+    new Promise<void>((resolve, reject) =>
+      db.run(sql, (e) => (e ? reject(e) : resolve()))
+    )
+  await run(
+    'CREATE TABLE tbl_airport_msa (airport_identifier,sector_altitude_1,sector_altitude_2,sector_altitude_3,sector_altitude_4,sector_altitude_5)'
+  )
+  await run(
+    "INSERT INTO tbl_airport_msa VALUES ('TEST',49,88,78,NULL,NULL),('TEST',5800,NULL,NULL,NULL,NULL),('REM1',350,NULL,NULL,NULL,NULL)"
+  )
+  await new Promise<void>((resolve, reject) =>
+    db.close((e) => (e ? reject(e) : resolve()))
+  )
+  const gateway = makeScenarioGateway(file)
+  try {
+    const scenario = await gateway.loadScenarioByAirportCode('TEST')
+    expect(scenario.airports[0].minimumSectorAltitudeFeet).toBe(8800)
+    expect(
+      scenarioSnapshot(scenario).airports[0].minimumSectorAltitudeFeet
+    ).toBe(8800)
+    expect(ScenarioSnapshot.is(scenarioSnapshot(scenario))).toBe(true)
+    expect(
+      scenario.diagnostics.some((d) => d.includes('MSA unavailable'))
+    ).toBe(false)
+    const missing = await gateway.loadScenarioByAirportCode('ZERO')
+    expect(missing.airports[0].minimumSectorAltitudeFeet).toBeUndefined()
+    expect(missing.diagnostics).toContain(
+      'ZERO: MSA unavailable; arrival releases use published STAR limits'
+    )
+  } finally {
+    await gateway.close!()
+  }
+})
+it('keeps airports usable when the optional MSA table is absent', async () => {
+  const gateway = makeScenarioGateway(file)
+  try {
+    const scenario = await gateway.loadScenarioByAirportCode('TEST')
+    expect(scenario.airports[0].minimumSectorAltitudeFeet).toBeUndefined()
+    expect(scenario.diagnostics).toContain(
+      'TEST: MSA unavailable; arrival releases use published STAR limits'
+    )
+  } finally {
+    await gateway.close!()
+  }
+})

@@ -28,6 +28,14 @@
 
 [x] Add a second option to read aloud also the ATC commands, with a different voice.
 
+- The Start/Reset simulation don't reset selected airport and runway assignments, must clear only the flights schedules and re-generate traffic scenario without changing airport selection and runways / metar conditions. 
+
+- Change the simulation timer in the header, replace with a clock HH:MM:SS (UTC), don't show the simulation elapsed time.  
+
+- Read the radio callsign for the selected airport (table tbl_airport_communication) and use it in radio communications. Use the callsign followed by the type of the radio facilities: TWR -> Tower, APP -> Approach, RDR -> Radar, GND -> Ground.  e.g. LIRQ must use "Florence Approach" or "Florence Radar". Use APP for arrivals and RDR for departures. If the radio frequency is the same, use both depending on the flight direction. 
+
+- Read the published Transition Level / Transition Altitude, show them in the METAR panel, and consider them in radio communications. All altitudes at or below the transitions must be specified and read in feet and not as FL (e.g. FL 3000 instead of FL 30). Radio communications specify the unit (e.g FL 3000 -> "Descent to Three-thousands feet"). The radar plot will show always as abbreviated (3000 feets -> 30).
+
 ## Implemented behavior
 
 - Left-button hold previews the route; release/cancellation/focus loss hides it and restores

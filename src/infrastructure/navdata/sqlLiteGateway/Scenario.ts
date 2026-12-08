@@ -57,6 +57,7 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
   let db: sqlite3.Database | undefined,
     opening: Promise<void> | undefined,
     closed = false
+  let hasAirportMsa = false
   let catalogue: AirportChoice[] = [],
     header: Row = {}
   let work: Promise<unknown> = Promise.resolve()
@@ -88,6 +89,12 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
         })
         try {
           await all('PRAGMA query_only=ON')
+          hasAirportMsa =
+            (
+              await all(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='tbl_airport_msa'"
+              )
+            ).length > 0
           const headers = await all('SELECT * FROM tbl_header')
           if (
             headers.length !== 1 ||
@@ -215,6 +222,31 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
       runways: [],
     })
     scenario.airports = [a]
+    const msaRows = hasAirportMsa
+      ? await all('SELECT * FROM tbl_airport_msa WHERE airport_identifier=?', [
+          airport.icao,
+        ])
+      : []
+    const msaAltitudes = msaRows.flatMap((row) =>
+      [1, 2, 3, 4, 5].flatMap((sector) => {
+        const altitude = number(row[`sector_altitude_${sector}`])
+        if (
+          altitude === undefined ||
+          !Number.isFinite(altitude) ||
+          altitude <= 0
+        )
+          return []
+        // DFD v1.15 retains the three-digit ARINC 5.147 encoding (88 = 8800 ft).
+        // Accept already-expanded feet as well, as described by the DFD documentation.
+        return [altitude < 1000 ? altitude * 100 : altitude]
+      })
+    )
+    if (msaAltitudes.length)
+      a.minimumSectorAltitudeFeet = Math.max(...msaAltitudes)
+    else
+      scenario.diagnostics.push(
+        `${airport.icao}: MSA unavailable; arrival releases use published STAR limits`
+      )
     const rawRunways = await all(
       'SELECT * FROM tbl_runways WHERE airport_identifier=? ORDER BY runway_identifier',
       [airport.icao]

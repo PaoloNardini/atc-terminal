@@ -1,4 +1,5 @@
 import { runwayOccupied } from './runway-occupancy'
+import { arrivalReleaseAltitude } from './arrival-release'
 import {
   AIRCRAFT_TYPES,
   aircraftProfile,
@@ -9,6 +10,7 @@ import { resolveFlightPlan } from './flight-plan'
 import { pilotRadioMessages, reserveRadioConversation } from './pilot-radio'
 import {
   flightOptions,
+  selectFlightOption,
   makeFlight,
   routeKey,
   SLOT_INTERVALS,
@@ -340,7 +342,7 @@ export class Simulation {
     const options = flightOptions(scenario)
     if (!options.length)
       throw Error(
-        'No executable SID/STAR with compatible runway, continuous IFR plan and published fallback hold; load another scenario'
+        'No executable SID/STAR with compatible runway; arrivals require a continuous IFR plan and published fallback hold'
       )
     this.reset()
     this.context.scenario = scenario
@@ -381,13 +383,11 @@ export class Simulation {
     )
     if (this.options.length && this.nextSlot < now) this.nextSlot = now
     while (this.options.length && this.nextSlot <= now + 3600) {
-      const option =
-        this.options[
-          Math.min(
-            this.options.length - 1,
-            Math.floor(this.random() * this.options.length)
-          )
-        ]
+      const option = selectFlightOption(
+        this.options,
+        this.flightSequence,
+        this.random
+      )
       traffic.flights.push(
         makeFlight(
           option,
@@ -404,6 +404,8 @@ export class Simulation {
       const actor = this.context.planes.find((p) => p.id === flight.planeId)
       if (
         actor &&
+        actor.motion.PHASE !== 'Completed' &&
+        !actor.motion.isDeparting &&
         actor.operations.responsibility === 'transferred' &&
         actor.operations.plan?.complete &&
         (actor.navigation.completed ||
@@ -484,6 +486,9 @@ export class Simulation {
           ? this.context.scenario.publishedHolds.find(
               (h) =>
                 h.fix === limit.identifier &&
+                (flight.direction !== 'departure' ||
+                  h.maximumAltitude === undefined ||
+                  Math.max(initialAltitude, h.altitude) <= h.maximumAltitude) &&
                 new LatLon(
                   h.coordinate.getLatitude(),
                   h.coordinate.getLongitude()
@@ -495,9 +500,19 @@ export class Simulation {
                 ) < 185.2
             )
           : undefined
-        const altitude = hold
-          ? Math.max(initialAltitude, hold.altitude)
-          : initialAltitude
+        const release =
+          flight.direction === 'arrival'
+            ? arrivalReleaseAltitude(
+                this.context.scenario.airports.find(
+                  (airport) => airport.icao === flight.airport
+                ),
+                route.legs.find((step) => step.coordinate),
+                runway.elevationFeet
+              )
+            : undefined
+        const altitude =
+          release?.altitude ??
+          (hold ? Math.max(initialAltitude, hold.altitude) : initialAltitude)
         plane.execute({
           type: 'flight',
           flight: {
@@ -526,13 +541,32 @@ export class Simulation {
               ],
               this.context.scenario.airwayNetwork
             ),
+            handoffMinimumAltitude: release?.minimum,
+            handoffMaximumAltitude: Number.isFinite(release?.maximum)
+              ? release?.maximum
+              : undefined,
             handoffFix:
               flight.direction === 'arrival'
                 ? route.legs.find((s) => s.coordinate)?.identifier
                 : undefined,
             fallback: hold
-              ? { ...hold, altitude: Math.max(altitude, hold.altitude) }
-              : undefined,
+              ? {
+                  ...hold,
+                  altitude:
+                    flight.direction === 'arrival'
+                      ? hold.altitude
+                      : Math.max(altitude, hold.altitude),
+                }
+              : flight.direction === 'departure' && limit?.coordinate
+                ? {
+                    fix: limit.identifier,
+                    coordinate: limit.coordinate,
+                    inbound: heading,
+                    direction: 'R',
+                    altitude,
+                    legMinutes: 1,
+                  }
+                : undefined,
           },
         })
         flight.planeId = plane.id

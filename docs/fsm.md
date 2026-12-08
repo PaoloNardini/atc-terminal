@@ -500,7 +500,7 @@ The parallel regions are Vertical, Horizontal, Speed, FlightPhase, FlightProcess
 - Ground contact is explicit. Zero MSL is a valid airborne altitude; elevated/below-sea-level runway contact uses runway elevation. Actor creation, ground movement, readiness, line-up and takeoff authority are separate events. The seeded gate-to-holding duration is sampled once per flight, between 60 and 180 simulation seconds. This is a simulation timing choice, not a taxiway or aircraft-performance model.
 - Departures become visible as background actors before handoff, pass through AtGate/GroundTransit and wait at Hold. Readiness offers transfer; it never grants line-up/takeoff. `REL` accepts an offered transfer. `LINEUP` and `TAKEOFF` require local responsibility and available runway authority. Ground altitude/speed assignments are retained without initiating motion.
 - Incoming aircraft execute their background clearance before transfer. The coordination editor issues an atomic `COORDINATE` packet with simulation generation, actor identity and expected revision. Accepted procedure/runway/fix/level/speed/fallback changes affect the actual background flight immediately. Stale or incompatible packets leave operational state unchanged. Coordination does not transfer frequency/responsibility.
-- The database loader reads published holdings and a direction-aware worldwide airway graph, retaining altitude bounds. It loads SID/STAR dependencies for a bounded remote-airport pool. Route resolution requires published terminal/airway connections with matching identifiers and coordinates; it does not invent direct connections. Database schedule candidates require a resolved terminal-to-terminal IFR plan and a published fallback at the local clearance limit. Unsupported/manual-discontinuity candidates are excluded. Fewer flights are preferable to an invented clearance; no candidates produces an explicit error. The airport catalogue and local published procedure inventory remain worldwide.
+- The database loader reads published holdings and a direction-aware worldwide airway graph, retaining altitude bounds. It loads SID/STAR dependencies for a bounded remote-airport pool. Route resolution requires published terminal/airway connections with matching identifiers and coordinates; it does not invent direct connections. Database arrival candidates require a resolved terminal-to-terminal IFR plan and a published fallback at the local clearance limit. Departure candidates require an executable SID and compatible aircraft/runway, without a published SID-end hold or complete remote plan; airport-adjacent SID endpoints remain eligible. The local controller guides the departure to a release fix and issues `CH ATC`. A transferred departure completes its local lifecycle at the cleared fix instead of synthesizing an external flight. If onward instructions are missing while still locally controlled, the existing internal holding fallback remains available; this is never announced as an unissued holding clearance. Unsupported/manual-discontinuity candidates are excluded. Fewer flights are preferable to an invented clearance; no candidates produces an explicit error. The airport catalogue and local published procedure inventory remain worldwide.
 - A finite clearance stores its holding authority. At the limit the actor flies the issued HM leg, time/distance, turn direction and altitude. It continues moving while awaiting onward clearance. Coordination changing the route limit requires a compatible replacement fallback. A handoff fix is tracked separately and does not shorten the active route limit. Direct/procedure radio clearances retain an internal holding fallback at the last cleared fix without adding holding instructions to radio readbacks. The pilot requests onward instructions before reaching the fix. Heading instructions supersede the finite route. Published missed procedures retain precedence over unrelated fallback holding.
 - After an accepted outbound transfer, a revision-fenced background continuation can authorize the next resolved segment only when its fallback is available. If dependency/holding data is missing, the actor retains its existing valid hold and displays the reason.
 - Physical runway occupancy checks include reciprocal and intersecting pavement. They reject conflicting line-up/takeoff/landing commands and prevent touchdown on unavailable pavement. This is not a wake-turbulence or separation-minima implementation.
@@ -624,3 +624,35 @@ Add aircraft has a persisted type selector with Auto as default. Auto selects co
 Acceptance with the configured read-only source database: LIRQ runway 05 is 5,118 ft by 148 ft. Auto admits A319; B738 and B787 are rejected. An A319 cleared for I05-Z and LAND completed touchdown, rollout and runway vacation at elevation 123 ft. Browser verification covers LIRQ disabled incompatible types, Auto A319 creation, rejected B787 creation, explicit B787 selection at LIRF, saved selection across reload and no page errors.
 
 Validation: all 40 suites / 285 tests pass, including category initialization and holding speeds, runway admission and atomic clearance rejection, landings for all three types, A319 takeoff distance and compatible scheduling. Server/client typechecks, server/assets builds, formatting and diff checks pass. The isolated browser acceptance test and real LIRQ I05-Z A319 landing both pass.
+
+### Arrival release levels
+
+Arrival handoff levels use the actual published STAR release fix, rather than the first
+altitude found anywhere in the procedure or the holding altitude at its end. The training
+profile targets about 300 ft per NM from the airport (FL150 at 50 NM), rounded to thousands
+of feet with a nominal FL050–FL300 range. The release fix's exact, minimum, maximum and
+window constraints take priority over that heuristic. If a whole flight level cannot satisfy
+both the fix constraint and the airport MSA floor, that arrival candidate is excluded.
+
+The SQLite loader imports airport MSA records. For handoff planning, the highest published
+sector altitude is used as a conservative airport-wide floor. DFD v1.15 three-digit
+[ARINC 424 field 5.147](https://s8f1feefd4f70cc50.jimcontent.com/download/version/1347002609/module/6126893315/name/ARINC%20424-17.pdf#page=120)
+values are hundreds of feet (`88` becomes 8,800 ft); already-expanded feet are also supported.
+The published MSA's radius is not expanded: this planning floor does not certify obstacle
+clearance outside the source sector coverage. Published STAR constraints remain required.
+When MSA data is absent, arrivals still use STAR constraints and the Schedule panel shows
+**MSA unavailable**, as confirmed by the user.
+
+Incoming aircraft maintain the assigned handoff level until release is accepted. The
+ordinary 500-ft handoff matching tolerance never permits actual altitude below the published
+minimum/MSA floor or above a published maximum. Coordinated arrival level changes undergo
+the same source-limit validation. STAR-end holding altitude remains separate from the
+entry handoff level; a lower published holding level does not force low arrival releases.
+
+### Scheduled arrival/departure balance
+
+Scheduling rotates among eligible airport/direction groups, then randomly selects a route
+and remote airport within that group. A direction with many SID variants or remote choices
+cannot crowd out arrivals with fewer eligible STAR combinations. Slot intervals, complexity,
+weather/runway eligibility, and source constraints remain unchanged. A direction with no
+eligible candidates is still reported as unavailable; balancing never invents procedures.

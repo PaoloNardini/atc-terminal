@@ -42,6 +42,15 @@ export const renderOperations = (
     )
     for (const issue of state.traffic.issues)
       fragment.append(node('p', 'operations-warning', issue))
+    for (const airport of state.scenario?.airports ?? [])
+      if (airport.minimumSectorAltitudeFeet === undefined)
+        fragment.append(
+          node(
+            'p',
+            'operations-warning',
+            `${airport.icao ?? 'Airport'}: MSA unavailable; arrival releases use published STAR limits`
+          )
+        )
     const columns = node('div', 'schedule-columns')
     for (const direction of ['departure', 'arrival'] as const) {
       const section = node('section', 'schedule-column')

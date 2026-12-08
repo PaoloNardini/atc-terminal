@@ -2,12 +2,16 @@ import { Simulation } from '../Simulation'
 import { seededRandom } from '../SimulationClock'
 import { makeScenarioGateway } from '../../infrastructure/navdata/plainTextGateway/Scenario'
 import { approachAvailability, goAround } from './approach'
-import { RouteType } from '../entities/AtsRoute'
+import { RouteType, Step, StepType, AtsRoute } from '../entities/AtsRoute'
 import { Coordinate } from '../valueObjects/Coordinate'
 import { parseRadio } from '../commands'
-import type { Scenario } from '../entities/Scenario'
+import { Scenario } from '../entities/Scenario'
+import { Airport } from '../entities/Airport'
+import { Runway } from '../entities/Runway'
+import { Waypoint } from '../entities/Waypoint'
 import { LatLon } from '../../helpers/latlon'
 import { AIRCRAFT_TYPES, aircraftProfile } from '../aircraft-types'
+import { headingDifference } from '../motion'
 let scenery: Scenario
 beforeAll(async () => {
   scenery = await makeScenarioGateway().loadScenarioByName('ROME')
@@ -759,3 +763,360 @@ it.each(AIRCRAFT_TYPES)(
     }
   }
 )
+
+it.each([
+  [-90, 180],
+  [90, 180],
+  [-90, 250],
+  [90, 250],
+])(
+  'anticipates the final turn from side %s at %s kt without crossing the course or circling',
+  (side, speed) => {
+    const { sim, plane, route } = setup('I16RY')
+    try {
+      const entry = new LatLon(
+        route.legs[0].coordinate!.getLatitude(),
+        route.legs[0].coordinate!.getLongitude()
+      )
+      const next = new LatLon(
+        route.legs[1].coordinate!.getLatitude(),
+        route.legs[1].coordinate!.getLongitude()
+      )
+      const course = entry.bearingTo(next)
+      const origin = entry.destinationPoint(
+        8 * 1852,
+        (course + side + 360) % 360
+      )
+      plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+      plane.setCurrentHeadingDegrees(origin.bearingTo(entry))
+      plane.setCurrentAltitudeFeet(route.legs[0].altitude_1!)
+      plane.setCurrentSpeedKts(speed)
+      plane.setSpeedKts(speed)
+      sim.applyCommand({
+        planeId: plane.id,
+        action: {
+          type: 'approach',
+          runway: route.runwayName!,
+          procedure: route.name,
+        },
+      })
+      const sign = Math.sign(origin.crossTrackDistanceTo(entry, next))
+      let last = plane.heading,
+        rotation = 0,
+        anticipated = false,
+        captured = false,
+        overshoot = 0
+      for (let seconds = 0; seconds < 400; seconds += 2) {
+        sim.tick(2)
+        rotation += Math.abs(headingDifference(last, plane.heading))
+        last = plane.heading
+        const here = new LatLon(plane.latitude, plane.longitude)
+        anticipated ||=
+          !!plane.navigation.flyBy && here.distanceTo(entry) > 0.1 * 1852
+        overshoot = Math.max(
+          overshoot,
+          -sign * here.crossTrackDistanceTo(entry, next)
+        )
+        expect(plane.navigation.orbit).toBeUndefined()
+        expect(plane.pilotRadio.descentRecovery).toBeUndefined()
+        if (plane.navigation.approach?.lateralCaptured) {
+          captured = true
+          break
+        }
+      }
+      expect(anticipated).toBe(true)
+      expect(captured).toBe(true)
+      expect(rotation).toBeLessThan(180)
+      expect(overshoot).toBeLessThan(0.15 * 1852)
+      expect(plane.navigation.issue).toBeUndefined()
+    } finally {
+      sim.dispose()
+    }
+  }
+)
+
+it('sequences an initial fly-by fix already behind an aircraft aligned on final without commanding a reversal', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    const entry = new LatLon(
+      route.legs[0].coordinate!.getLatitude(),
+      route.legs[0].coordinate!.getLongitude()
+    )
+    const next = new LatLon(
+      route.legs[1].coordinate!.getLatitude(),
+      route.legs[1].coordinate!.getLongitude()
+    )
+    const course = entry.bearingTo(next),
+      origin = entry.destinationPoint(0.2 * 1852, course)
+    plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+    plane.setCurrentHeadingDegrees(course)
+    plane.setCurrentAltitudeFeet(route.legs[0].altitude_1!)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: {
+        type: 'approach',
+        runway: route.runwayName!,
+        procedure: route.name,
+      },
+    })
+    expect(plane.pilotRadio.turnQuestion).toBeUndefined()
+    sim.tick(2)
+    expect(plane.navigation.index).toBeGreaterThan(0)
+    expect(Math.abs(headingDifference(plane.heading, course))).toBeLessThan(10)
+    expect(plane.navigation.orbit).toBeUndefined()
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('requests vectors for an unjoinable lateral intercept without requesting or initiating 360 turns', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    const entry = new LatLon(
+      route.legs[0].coordinate!.getLatitude(),
+      route.legs[0].coordinate!.getLongitude()
+    )
+    const next = new LatLon(
+      route.legs[1].coordinate!.getLatitude(),
+      route.legs[1].coordinate!.getLongitude()
+    )
+    const course = entry.bearingTo(next)
+    const origin = entry
+      .destinationPoint(0.4 * 1852, course)
+      .destinationPoint(0.4 * 1852, course + 90)
+    plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+    plane.setCurrentHeadingDegrees(course)
+    plane.setCurrentAltitudeFeet(route.legs[0].altitude_1!)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: {
+        type: 'approach',
+        runway: route.runwayName!,
+        procedure: route.name,
+      },
+    })
+    sim.applyCommand({ planeId: plane.id, action: { type: 'confirm' } })
+    const messages = []
+    for (let seconds = 0; seconds < 40; seconds += 2)
+      messages.push(...sim.tick(2).communications)
+    expect(plane.navigation.issue).toContain('request vectors for final')
+    expect(
+      messages.some(
+        (m) =>
+          m.kind === 'request' && m.text.includes('request vectors for final')
+      )
+    ).toBe(true)
+    expect(messages.some((m) => m.text.includes('360'))).toBe(false)
+    expect(plane.navigation.orbit).toBeUndefined()
+    expect(plane.pilotRadio.descentRecovery).toBeUndefined()
+    expect(Math.abs(headingDifference(plane.heading, course))).toBeLessThan(5)
+  } finally {
+    sim.dispose()
+  }
+})
+
+it('retains a published fly-over requirement instead of turning early at that fix', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    plane.actor.send({
+      type: 'Initialize navigation',
+      navigation: {
+        ...plane.navigation,
+        steps: plane.navigation.steps.map((step, index) =>
+          Object.assign(new Step(), step, {
+            flyOver: index === 0 || step.flyOver,
+          })
+        ),
+      },
+    })
+    const entry = new LatLon(
+      route.legs[0].coordinate!.getLatitude(),
+      route.legs[0].coordinate!.getLongitude()
+    )
+    const next = new LatLon(
+      route.legs[1].coordinate!.getLatitude(),
+      route.legs[1].coordinate!.getLongitude()
+    )
+    const origin = entry.destinationPoint(4 * 1852, entry.bearingTo(next) + 90)
+    plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+    plane.setCurrentHeadingDegrees(origin.bearingTo(entry))
+    let close = false
+    for (let seconds = 0; seconds < 200; seconds += 2) {
+      sim.tick(2)
+      expect(plane.navigation.flyBy).toBeUndefined()
+      if (
+        new LatLon(plane.latitude, plane.longitude).distanceTo(entry) <
+        0.2 * 1852
+      ) {
+        expect(plane.navigation.index).toBe(0)
+        close = true
+        break
+      }
+    }
+    expect(close).toBe(true)
+  } finally {
+    sim.dispose()
+  }
+})
+
+it.each([-90, 90])(
+  'joins the short LIRQ I05-Z entry-to-FAF segment from side %s without a full-circle correction',
+  (side) => {
+    // Retain the source lateral geometry; a simple missed-climb stub keeps this fixture self-contained.
+    const scenario = new Scenario()
+    scenario.name = 'LIRQ-entry-regression'
+    scenario.minCoordinates = new Coordinate(43, 10)
+    scenario.maxCoordinates = new Coordinate(44, 12)
+    scenario.latitudeCenter = 43.8
+    scenario.longitudeCenter = 11.2
+    const airport = Object.assign(new Airport(), {
+      icao: 'LIRQ',
+      coordinate: new Coordinate(43.80861111, 11.20277778),
+    })
+    scenario.airports = [airport]
+    const runway = Object.assign(new Runway(), {
+      icao: 'LIRQ',
+      name: '05',
+      heading: { degrees: 48.111 },
+      strip_length: 5118,
+      strip_width: 148,
+      coordinate1: new Coordinate(43.80596944, 11.19879167),
+      elevationFeet: 122,
+      thresholdCrossingFeet: 50,
+      glideAngle: 3,
+      landing: true,
+      takeoff: true,
+    })
+    scenario.runways = [runway]
+    airport.runways = [runway]
+    const steps = [
+      ['CF05', StepType.IF, 43.68361944, 11.01035833, 3000],
+      ['NIBTO', StepType.CF, 43.707, 11.04691667, 3000],
+      ['RW05', StepType.CF, 43.80596944, 11.19879167, 172],
+    ].map(([identifier, type, lat, lon, altitude]) => {
+      scenario.waypoints[identifier as string] = Object.assign(new Waypoint(), {
+        name: identifier,
+        label: identifier,
+        latitude: lat,
+        longitude: lon,
+      })
+      return Object.assign(new Step(), {
+        identifier,
+        type,
+        coordinate: new Coordinate(lat as number, lon as number),
+        altitude_constraint:
+          type === StepType.CF && identifier === 'RW05' ? 1 : 2,
+        altitude_1: altitude,
+        heading: type === StepType.CF ? 48.111 : undefined,
+      })
+    })
+    const route = Object.assign(new AtsRoute(), {
+      name: 'I05-Z',
+      icao: 'LIRQ',
+      type: RouteType.FINAL,
+      runwayName: '05',
+      approachKind: 'ILS',
+      source: { table: 'tbl_iaps', routeTypes: ['I'], transitions: [] },
+      fafIndex: 1,
+      mapFixPos: 3,
+      legs: [
+        ...steps,
+        Object.assign(new Step(), {
+          type: StepType.CA,
+          heading: 48.111,
+          altitude_1: 550,
+          altitude_constraint: 2,
+        }),
+      ],
+    })
+    scenario.atsRoutes = [route]
+    const sim = new Simulation({ random: seededRandom(42) })
+    try {
+      sim.installScenario(scenario)
+      runway.landing = true
+      runway.takeoff = true
+      const plane = sim.createPlane('A319')
+      const entry = new LatLon(43.68361944, 11.01035833),
+        next = new LatLon(43.707, 11.04691667)
+      const origin = entry.destinationPoint(
+        8 * 1852,
+        entry.bearingTo(next) + side
+      )
+      plane.airp_dest = 'LIRQ'
+      plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+      plane.setCurrentHeadingDegrees(origin.bearingTo(entry))
+      plane.setCurrentAltitudeFeet(3000)
+      plane.setCurrentSpeedKts(220)
+      plane.setSpeedKts(220)
+      sim.applyCommand({
+        planeId: plane.id,
+        action: { type: 'approach', runway: '05', procedure: 'I05-Z' },
+      })
+      let last = plane.heading,
+        rotation = 0,
+        early = false,
+        captured = false
+      for (let seconds = 0; seconds < 400; seconds += 2) {
+        sim.tick(2)
+        rotation += Math.abs(headingDifference(last, plane.heading))
+        last = plane.heading
+        early ||= !!plane.navigation.flyBy
+        if (plane.navigation.approach?.lateralCaptured) {
+          captured = true
+          break
+        }
+      }
+      expect(early).toBe(true)
+      expect(captured).toBe(true)
+      expect(rotation).toBeLessThan(180)
+      expect(plane.navigation.orbit).toBeUndefined()
+      expect(plane.pilotRadio.descentRecovery).toBeUndefined()
+    } finally {
+      sim.dispose()
+    }
+  }
+)
+
+it('anticipates the turn while maintaining an already-cleared below-profile entry level', () => {
+  const { sim, plane, route } = setup('I16RY')
+  try {
+    const entry = new LatLon(
+      route.legs[0].coordinate!.getLatitude(),
+      route.legs[0].coordinate!.getLongitude()
+    )
+    const next = new LatLon(
+      route.legs[1].coordinate!.getLatitude(),
+      route.legs[1].coordinate!.getLongitude()
+    )
+    const origin = entry.destinationPoint(8 * 1852, entry.bearingTo(next) + 90)
+    const altitude = route.legs[0].altitude_1! - 500
+    plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+    plane.setCurrentHeadingDegrees(origin.bearingTo(entry))
+    plane.setCurrentAltitudeFeet(altitude)
+    sim.applyCommand({
+      planeId: plane.id,
+      action: {
+        type: 'approach',
+        runway: route.runwayName!,
+        procedure: route.name,
+      },
+    })
+    let early = false,
+      captured = false
+    for (let seconds = 0; seconds < 400; seconds += 2) {
+      sim.tick(2)
+      early ||= !!plane.navigation.flyBy
+      expect(plane.fl).toBeLessThanOrEqual(altitude)
+      expect(plane.navigation.orbit).toBeUndefined()
+      if (plane.navigation.approach?.lateralCaptured) {
+        captured = true
+        break
+      }
+    }
+    expect(early).toBe(true)
+    expect(captured).toBe(true)
+    expect(plane.pilotRadio.descentRecovery).toBeUndefined()
+  } finally {
+    sim.dispose()
+  }
+})

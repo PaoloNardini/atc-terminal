@@ -2,10 +2,21 @@ import { Simulation } from './Simulation'
 import { seededRandom } from './SimulationClock'
 import { makeScenarioGateway } from '../infrastructure/navdata/plainTextGateway/Scenario'
 import { generateWeather, selectRunways } from './weather'
-import { flightOptions, makeFlight, SLOT_INTERVALS } from './traffic'
+import {
+  flightOptions,
+  makeFlight,
+  SLOT_INTERVALS,
+  selectFlightOption,
+  type FlightOption,
+} from './traffic'
 import { DisplayState } from '../shared/display-state'
 import { SimulationSnapshot, TimeMessage } from '../shared/protocol'
 import { stateHeader, trafficSnapshot } from './snapshots'
+import { AtsRoute, RouteType, Step, StepType } from './entities/AtsRoute'
+import { Coordinate } from './valueObjects/Coordinate'
+import { Waypoint } from './entities/Waypoint'
+import { LatLon } from '../helpers/latlon'
+import { makeAirwayNetwork } from './flight-plan'
 
 jest.setTimeout(20000)
 const advance = (simulation: Simulation, seconds: number) => {
@@ -224,3 +235,220 @@ it('uses five decreasing slot intervals with increasing signed timing variation'
     simulation.dispose()
   }
 })
+
+it('schedules a departure with an airport-adjacent SID endpoint without a published hold or remote IFR plan', async () => {
+  const simulation = new Simulation({ random: seededRandom(42) })
+  try {
+    const scenario = await makeScenarioGateway().loadScenarioByName('ROME')
+    const runway = scenario.runways.find(
+      (r) => r.icao === 'LIRF' && r.name === '16R'
+    )!
+    const airport = scenario.airports.find((a) => a.icao === 'LIRF')!
+    const position = airport.coordinate!
+    scenario.atsRoutes = [
+      Object.assign(new AtsRoute(), {
+        name: 'LOCAL1',
+        type: RouteType.SID,
+        icao: 'LIRF',
+        runwayName: runway.name,
+        legs: [
+          Object.assign(new Step(), {
+            identifier: 'NEAR',
+            type: StepType.TF,
+            coordinate: new Coordinate(
+              position.getLatitude(),
+              position.getLongitude() + 0.001
+            ),
+            altitude_1: 5000,
+          }),
+        ],
+      }),
+    ]
+    scenario.waypoints.NEAR = Object.assign(new Waypoint(), {
+      name: 'NEAR',
+      label: 'NEAR',
+      latitude: position.getLatitude(),
+      longitude: position.getLongitude() + 0.001,
+    })
+    scenario.publishedHolds = []
+    scenario.remoteTerminals = {}
+    scenario.airwayNetwork = makeAirwayNetwork()
+    simulation.installScenario(scenario)
+    for (const r of scenario.runways) {
+      r.takeoff = r === runway
+      r.landing = false
+    }
+    const options = flightOptions(scenario)
+    expect(options.length).toBeGreaterThan(0)
+    expect(
+      options.every((o) => o.direction === 'departure' && o.runway === '16R')
+    ).toBe(true)
+    expect(options.every((o) => !o.plan?.complete && !o.fallback)).toBe(true)
+    simulation.startTraffic(5)
+    expect(
+      simulation.context.traffic.flights.some(
+        (f) => f.direction === 'departure'
+      )
+    ).toBe(true)
+    advance(simulation, 600)
+    const departure = simulation.context.planes.find(
+      (p) => p.motion.PHASE === 'Hold'
+    )!
+    expect(departure).toBeDefined()
+    expect(departure.operations.clearance.fallback).toMatchObject({
+      fix: 'NEAR',
+      legMinutes: 1,
+    })
+    expect(departure.operations.plan?.complete).toBe(false)
+    expect(
+      simulation.context.traffic.flights.some((f) => f.status === 'blocked')
+    ).toBe(false)
+  } finally {
+    simulation.dispose()
+  }
+})
+
+it('retains the published fallback and continuous route requirements for database arrivals', async () => {
+  const scenario = await makeScenarioGateway().loadScenarioByName('ROME')
+  scenario.airwayNetwork = makeAirwayNetwork()
+  scenario.remoteTerminals = {}
+  scenario.publishedHolds = []
+  for (const runway of scenario.runways) {
+    runway.takeoff = false
+    runway.landing = true
+  }
+  expect(flightOptions(scenario)).toEqual([])
+})
+
+it('spawns an arrival near FL150 at 50 NM and holds its release level until ATC accepts, independently of the STAR-end hold level', async () => {
+  const sim = new Simulation({ random: seededRandom(42) })
+  try {
+    const scenario = await makeScenarioGateway().loadScenarioByName('ROME')
+    const airport = scenario.airports.find((a) => a.icao === 'LIRF')!
+    const runway = scenario.runways.find(
+      (r) => r.icao === 'LIRF' && r.name === '16R'
+    )!
+    airport.minimumSectorAltitudeFeet = 8800
+    const origin = new LatLon(
+      airport.coordinate!.getLatitude(),
+      airport.coordinate!.getLongitude()
+    )
+    const coordinates = [50, 30].map((nm) =>
+      origin.destinationPoint(nm * 1852, 0)
+    )
+    const steps = coordinates.map((point, index) => {
+      const identifier = index ? 'HOLDEND' : 'ENTRY50'
+      scenario.waypoints[identifier] = Object.assign(new Waypoint(), {
+        name: identifier,
+        label: identifier,
+        latitude: point.lat,
+        longitude: point.lon,
+      })
+      return Object.assign(new Step(), {
+        identifier,
+        type: index ? StepType.TF : StepType.IF,
+        coordinate: new Coordinate(point.lat, point.lon),
+        altitude_constraint: 2,
+        altitude_1: index ? 5000 : 12000,
+        speed_1: 180,
+      })
+    })
+    scenario.atsRoutes = [
+      Object.assign(new AtsRoute(), {
+        name: 'TESTSTAR',
+        icao: 'LIRF',
+        type: RouteType.STAR,
+        runwayName: runway.name,
+        legs: steps,
+      }),
+    ]
+    const remote = origin.destinationPoint(100 * 1852, 0)
+    scenario.remoteAirports = [
+      { icao: 'REMOTE', latitude: remote.lat, longitude: remote.lon },
+    ]
+    scenario.airwayNetwork = undefined
+    scenario.publishedHolds = [
+      {
+        fix: 'HOLDEND',
+        coordinate: steps[1].coordinate!,
+        inbound: 180,
+        direction: 'R',
+        altitude: 5000,
+        maximumAltitude: 7000,
+        legMinutes: 1,
+      },
+    ]
+    sim.installScenario(scenario)
+    for (const r of scenario.runways) {
+      r.takeoff = false
+      r.landing = r === runway
+    }
+    sim.startTraffic(5)
+    const arrival = sim.context.planes[0]
+    expect(arrival).toBeDefined()
+    expect(arrival.fl).toBe(15000)
+    expect(arrival.operations.handoff).toMatchObject({
+      altitude: 15000,
+      minimumAltitude: 12000,
+      fix: 'ENTRY50',
+    })
+    expect(arrival.operations.clearance.fallback?.altitude).toBe(5000)
+    for (
+      let seconds = 0;
+      seconds < 180 && !arrival.operations.handoff?.offered;
+      seconds += 2
+    ) {
+      sim.tick(2)
+      expect(arrival.fl).toBe(15000)
+    }
+    expect(arrival.operations.handoff?.offered).toBe(true)
+    sim.applyCommand({ planeId: arrival.id, action: { type: 'release' } })
+    expect(arrival.control).toBe('local')
+    advance(sim, 120)
+    expect(arrival.fl).toBeLessThan(15000)
+    expect(
+      sim.context.traffic.flights.some((f) => f.status === 'blocked')
+    ).toBe(false)
+  } finally {
+    sim.dispose()
+  }
+})
+
+it.each([0, 0.99])(
+  'keeps arrivals present when departures have far more route choices (random %s)',
+  (sample) => {
+    const base: FlightOption = {
+      airport: 'LIRQ',
+      remote: 'REMOTE',
+      direction: 'departure',
+      runway: '23',
+      route: new AtsRoute(),
+      aircraftTypes: ['A319'],
+    }
+    const options = [
+      ...Array.from({ length: 128 }, (_, i) => ({
+        ...base,
+        remote: `DEP${i}`,
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...base,
+        direction: 'arrival' as const,
+        runway: '05',
+        remote: `ARR${i}`,
+      })),
+    ]
+    const slots = Array.from({ length: 60 }, (_, i) =>
+      selectFlightOption(options, i, () => sample)
+    )
+    expect(slots[0].direction).toBe('arrival')
+    expect(slots.filter((o) => o.direction === 'arrival')).toHaveLength(30)
+    expect(slots.filter((o) => o.direction === 'departure')).toHaveLength(30)
+    expect(
+      selectFlightOption(
+        options.filter((o) => o.direction === 'departure'),
+        0,
+        () => sample
+      ).direction
+    ).toBe('departure')
+  }
+)

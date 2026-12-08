@@ -67,6 +67,12 @@ export const evaluatePilotRequest = (
       reason: 'descent',
     }
   if (nav.orbit) return
+  if (nav.approach && nav.issue?.startsWith('Unable to intercept'))
+    return {
+      key: `final-vectors:${nav.approach.procedure}`,
+      text: nav.issue,
+      reason: 'onward',
+    }
   if (nav.approach) return
   const clearance = plane.state.operations.clearance
   if (nav.mode === 'hold' && nav.holding.holding) {

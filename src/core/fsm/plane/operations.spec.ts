@@ -1,4 +1,5 @@
 import { Plane, planeMove } from '../../entities/Plane'
+import { Airport } from '../../entities/Airport'
 import { Scenario } from '../../entities/Scenario'
 import { Runway } from '../../entities/Runway'
 import { AtsRoute, RouteType, Step, StepType } from '../../entities/AtsRoute'
@@ -345,6 +346,166 @@ it('retargets numeric regions through actor clearance events without teleporting
     planeMove(plane, 2)
     expect(plane.fl).toBeGreaterThan(2000)
     expect(plane.speed).toBeGreaterThan(150)
+  } finally {
+    plane.dispose()
+  }
+})
+
+it.each(['direct', 'hold'] as const)(
+  'hands a departure to enroute ATC without a full remote plan and completes local flight only at the %s release fix',
+  (mode) => {
+    const { plane, scenario, route, runway } = fixture()
+    try {
+      plane.execute({
+        type: 'flight',
+        flight: {
+          direction: 'departure',
+          origin: 'TEST',
+          destination: 'REMOTE',
+          route: Object.assign(new AtsRoute(), route, { type: RouteType.SID }),
+          runway,
+          now: 0,
+          groundDuration: 0,
+          altitude: 5000,
+          speed: 180,
+          position: new Coordinate(0, -0.05),
+          heading: 90,
+        },
+      })
+      plane.setGroundContact(false)
+      plane.setCurrentSpeedKts(180)
+      plane.setSpeedKts(180)
+      plane.setCurrentAltitudeFeet(5000)
+      plane.setTargetAltitudeFeet(5000)
+      plane.control = 'local'
+      plane.execute({
+        type: 'command',
+        action:
+          mode === 'hold'
+            ? { type: 'hold', waypoint: 'LIMIT', radial: 90 }
+            : { type: 'direct', waypoint: 'LIMIT' },
+        scenario,
+        now: 0,
+      })
+      expect(plane.operations.plan?.complete).toBe(false)
+      planeMove(plane, 2)
+      expect(plane.motion.PHASE).not.toBe('Completed')
+      plane.execute({
+        type: 'command',
+        action: { type: 'handoff', station: 'ATC' },
+        scenario,
+        now: 2,
+      })
+      expect(plane.operations.responsibility).toBe('transferred')
+      expect(plane.control).toBe('enroute')
+      planeMove(plane, 2)
+      expect(plane.motion.PHASE).not.toBe('Completed')
+      for (let seconds = 0; seconds < 80; seconds += 2) planeMove(plane, 2)
+      expect(plane.motion.PHASE).toBe('Completed')
+      expect(plane.operations.issue).toBeUndefined()
+    } finally {
+      plane.dispose()
+    }
+  }
+)
+
+it('still rejects transfer of an unresolved arrival plan', () => {
+  const { plane, scenario } = fixture()
+  try {
+    plane.control = 'local'
+    expect(() =>
+      plane.execute({
+        type: 'command',
+        action: { type: 'handoff', station: 'ATC' },
+        scenario,
+        now: 0,
+      })
+    ).toThrow('unresolved IFR plan')
+  } finally {
+    plane.dispose()
+  }
+})
+
+it('rejects an incoming release level below the STAR minimum or airport MSA atomically', () => {
+  const { plane, scenario, route } = fixture()
+  try {
+    scenario.airports = [
+      Object.assign(new Airport(), {
+        icao: 'TEST',
+        minimumSectorAltitudeFeet: 8800,
+      }),
+    ]
+    const constrained = Object.assign(new AtsRoute(), route, {
+      legs: route.legs.map((step) =>
+        Object.assign(new Step(), step, {
+          altitude_constraint: 2,
+          altitude_1: 9000,
+        })
+      ),
+    })
+    const before = plane.operations
+    for (const altitude of [8500, 8800, 8999])
+      expect(() =>
+        plane.execute({
+          type: 'coordinate',
+          amendment: {
+            expectedRevision: 1,
+            altitude,
+            fix: 'LIMIT',
+            route: constrained,
+          },
+          scenario,
+          now: 0,
+        })
+      ).toThrow('STAR fix limits or airport MSA')
+    expect(plane.operations).toEqual(before)
+  } finally {
+    plane.dispose()
+  }
+})
+
+it('offers arrival release only at or above the published floor even inside the normal 500-foot handoff tolerance', () => {
+  const { plane, scenario, route, runway } = fixture()
+  try {
+    plane.execute({
+      type: 'flight',
+      flight: {
+        direction: 'arrival',
+        origin: 'REMOTE',
+        destination: 'TEST',
+        route,
+        runway,
+        now: 0,
+        groundDuration: 0,
+        altitude: 9000,
+        speed: 180,
+        handoffFix: 'LIMIT',
+        handoffMinimumAltitude: 9000,
+        position: new Coordinate(0, -0.005),
+        heading: 90,
+      },
+    })
+    plane.setCurrentAltitudeFeet(8999)
+    planeMove(plane, 0.01)
+    expect(plane.operations.handoff?.offered).toBe(false)
+    expect(() =>
+      plane.execute({
+        type: 'command',
+        action: { type: 'release' },
+        scenario,
+        now: 0,
+      })
+    ).toThrow('handoff conditions')
+    plane.setCurrentAltitudeFeet(9000)
+    planeMove(plane, 0.01)
+    expect(plane.operations.handoff?.offered).toBe(true)
+    plane.execute({
+      type: 'command',
+      action: { type: 'release' },
+      scenario,
+      now: 0,
+    })
+    expect(plane.control).toBe('local')
   } finally {
     plane.dispose()
   }

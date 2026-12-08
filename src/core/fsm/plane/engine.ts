@@ -34,6 +34,7 @@ const clone = (c: AirplaneContext): AirplaneContext => ({
   ...c,
   navigation: {
     ...c.navigation,
+    flyBy: c.navigation.flyBy ? { ...c.navigation.flyBy } : undefined,
     orbit: c.navigation.orbit ? { ...c.navigation.orbit } : undefined,
     target: c.navigation.target ? { ...c.navigation.target } : undefined,
     intercept: { ...c.navigation.intercept },
@@ -169,7 +170,11 @@ export const reduceAircraft = (
               c.landingProfile
             )
             prepareProcedure(f.route)
-            if (f.fallback) validateFallback(f.fallback, f.altitude)
+            if (f.fallback)
+              validateFallback(
+                f.fallback,
+                f.direction === 'arrival' ? undefined : f.altitude
+              )
             c.runway = f.runway
             c.groundElevation = f.runway.elevationFeet ?? 0
             c.destination = f.destination
@@ -211,6 +216,8 @@ export const reduceAircraft = (
             c.operations.handoff = {
               revision: 1,
               fix: f.handoffFix,
+              minimumAltitude: f.handoffMinimumAltitude,
+              maximumAltitude: f.handoffMaximumAltitude,
               altitude: f.direction === 'arrival' ? f.altitude : undefined,
               speed: f.direction === 'arrival' ? f.speed : undefined,
               offered: false,

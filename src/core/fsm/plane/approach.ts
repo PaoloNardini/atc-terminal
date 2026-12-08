@@ -5,6 +5,7 @@ import type { Runway } from '../../entities/Runway'
 import { LatLon } from '../../../helpers/latlon'
 import { headingDifference } from '../../motion'
 import { assignProcedure, prepareProcedure } from './navigation'
+import { approachTurnLead, approachFixPassed } from './approach-turn'
 import { assertRunwaySuitable } from '../../aircraft-types'
 
 export interface ApproachState {
@@ -192,7 +193,12 @@ export const nextApproachDescent = (
     const target = step.glideAltitude ?? step.altitude_1
     if (target === undefined) continue
     const loss = Math.max(0, altitude - target)
-    const minutes = (distance / 1852 / Math.max(plane.speed, 1)) * 60
+    const lead =
+      step === steps[index]
+        ? (approachTurnLead(plane, steps, index)?.lead ?? 0)
+        : 0
+    const minutes =
+      (Math.max(0, distance - lead) / 1852 / Math.max(plane.speed, 1)) * 60
     return {
       fix: step.identifier,
       altitude: target,
@@ -293,6 +299,7 @@ export const clearApproach = (
   )
   if (
     !confirmed &&
+    !approachFixPassed(plane, steps[0], steps[1]) &&
     plane.getLatLon().distanceTo(entry) > 92.6 &&
     Math.abs(turn) > 90
   ) {
@@ -419,6 +426,11 @@ export const updateApproach = (plane: Plane) => {
   }
   if (nav.issue) {
     app.reason = nav.issue
+    if (
+      nav.issue.startsWith('Unable to intercept') &&
+      nav.index <= app.fafIndex
+    )
+      return
     if (nav.index >= app.fafIndex) goAround(plane, nav.issue)
     return
   }
@@ -488,6 +500,7 @@ export const approachAltitude = (
   const app = plane.navigation.approach
   if (
     !app ||
+    plane.navigation.issue ||
     plane.navigation.orbit ||
     app.phase === 'missed' ||
     app.verticalOverride
@@ -507,8 +520,9 @@ export const approachAltitude = (
       step?.coordinate &&
       step.altitude_1 !== undefined
     ) {
+      const lead = approachTurnLead(plane)?.lead ?? 0
       const secondsToFix =
-        (plane.getLatLon().distanceTo(point(step)) /
+        (Math.max(0, plane.getLatLon().distanceTo(point(step)) - lead) /
           1852 /
           Math.max(plane.speed, 1)) *
         3600

@@ -1,4 +1,8 @@
 import { advanceLanding, validateLandingProfile } from './landing'
+import {
+  arrivalReleaseBounds,
+  assertArrivalReleaseAltitude,
+} from '../../arrival-release'
 import { resolveFlightPlan } from '../../flight-plan'
 import type { AircraftDraft } from './draft'
 import type { AircraftAction } from '../../commands'
@@ -140,7 +144,11 @@ export const executeClearance = (
         throw Error(
           'Cannot transfer runway responsibility while aircraft is on the ground'
         )
-      if (ops.plan && !ops.plan.complete)
+      if (
+        ops.plan &&
+        !ops.plan.complete &&
+        !(c.isDeparting && action.station === 'ATC')
+      )
         throw Error('Receiving controller cannot accept an unresolved IFR plan')
       ops.control = action.station === 'TWR' ? 'tower' : 'enroute'
       ops.responsibility = 'transferred'
@@ -541,6 +549,17 @@ export const coordinateClearance = (
     numeric(speed, 999)
     if (speed === 0) throw Error('Airborne clearance requires positive speed')
   }
+  const releaseBounds = !c.isDeparting
+    ? arrivalReleaseBounds(
+        scenario.airports.find((airport) => airport.icao === runway.icao),
+        handoffFix
+          ? route.legs.find((step) => step.identifier === handoffFix)
+          : route.legs.find((step) => step.coordinate),
+        runway.elevationFeet
+      )
+    : undefined
+  if (releaseBounds && altitude !== undefined)
+    assertArrivalReleaseAltitude(altitude, releaseBounds)
   const fallback = amendment.fallback ?? clearance.fallback
   if (!fallback)
     throw Error('A finite clearance requires an explicit holding fallback')
@@ -636,6 +655,10 @@ export const coordinateClearance = (
   ops.handoff = {
     revision: clearance.revision,
     fix: handoffFix,
+    minimumAltitude: releaseBounds?.minimum,
+    maximumAltitude: Number.isFinite(releaseBounds?.maximum)
+      ? releaseBounds?.maximum
+      : undefined,
     altitude,
     speed,
     offered: false,
@@ -682,6 +705,19 @@ export const advanceLifecycle = (
     clearance.permissions.landing = false
   }
   if (wasVacated && seconds > 0) c.PHASE = 'Completed'
+  // The receiving ATC owns a released departure beyond its last local cleared fix.
+  // Its onward route is outside this simulation; do not require a published hold or
+  // synthesize a route to the remote destination before allowing the transfer.
+  if (
+    c.isDeparting &&
+    ops.control === 'enroute' &&
+    ops.responsibility === 'transferred' &&
+    (nav.completed || (clearance.status === 'holding' && nav.holding.entered))
+  ) {
+    c.PHASE = 'Completed'
+    ops.issue = undefined
+    return
+  }
   if (nav.completed && !app && !nav.orbit) {
     if (clearance.fallback && clearance.status !== 'holding') {
       const h = clearance.fallback
@@ -716,6 +752,8 @@ export const advanceLifecycle = (
     h.offered = c.isDeparting
       ? c.PHASE === 'Hold'
       : (h.altitude === undefined || Math.abs(c.FL - h.altitude) <= 500) &&
+        (h.minimumAltitude === undefined || c.FL >= h.minimumAltitude) &&
+        (h.maximumAltitude === undefined || c.FL <= h.maximumAltitude) &&
         (h.speed === undefined || Math.abs(c.KTS - h.speed) <= 10) &&
         (!h.fix ||
           (!!fix &&

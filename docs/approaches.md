@@ -137,3 +137,18 @@ can extend the circling descent. Landing still requires a separate `LAND` cleara
 The radar command suggestions offer the full 360 instruction using the next fix's published
 altitude rounded down to a whole flight level. Recovery and circling state are included in
 snapshots for reconnecting clients.
+
+## Final intercept turn anticipation
+
+For ordinary fly-by fixes, approach guidance starts a standard-rate turn before the fix,
+using current speed, the outgoing course, and any outgoing speed restriction. The lead
+must fit the available leg geometry; published fly-over fixes and special procedure legs
+retain their existing semantics. Descent planning accounts for the lead distance so the
+initial-fix altitude is reached before the early turn. A fix already behind an aircraft
+aligned on the published outbound segment is sequenced without turning back to chase it.
+
+When a lateral intercept cannot be joined, the pilot requests **vectors for final** and
+maintains heading/level until new instructions. Lateral alignment never requests or starts
+360 turns. The existing high-on-profile request remains specific to excessive descent;
+360 descent recovery requires the explicit ATC clearance documented above. Published missed
+approach behavior remains separate from this entry-turn logic.

@@ -1,4 +1,5 @@
 import type { Scenario } from './entities/Scenario'
+import { arrivalReleaseAltitude } from './arrival-release'
 import { resolveFlightPlan } from './flight-plan'
 import type { FlightPlan, HoldAuthority } from './fsm/plane/contracts'
 import { Plane } from './entities/Plane'
@@ -80,8 +81,16 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
             const legs =
               direction === 'departure' ? [...route.legs].reverse() : route.legs
             const point = legs.find((s) => s.coordinate)?.coordinate
+            if (!point) return []
+            // SID endpoints may be airport-adjacent; ATC issues the onward release fix.
             if (
-              !point ||
+              direction === 'departure' &&
+              origin.distanceTo(
+                new LatLon(point.getLatitude(), point.getLongitude())
+              ) < 1852
+            )
+              return [{ route, error: 90 }]
+            if (
               origin.distanceTo(
                 new LatLon(point.getLatitude(), point.getLongitude())
               ) < 1852
@@ -102,6 +111,17 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
           )
         for (const candidate of candidates) {
           const route = candidate.route
+          if (direction === 'arrival') {
+            try {
+              arrivalReleaseAltitude(
+                airport,
+                route.legs.find((step) => step.coordinate),
+                runway.elevationFeet
+              )
+            } catch {
+              continue
+            }
+          }
           const last = [...route.legs].reverse().find((s) => s.coordinate)
           const fallback = last
             ? scenario.publishedHolds.find(
@@ -126,6 +146,7 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
             scenario.airwayNetwork
           )
           if (
+            direction === 'arrival' &&
             scenario.airwayNetwork &&
             (!plan.complete ||
               !fallback ||
@@ -150,6 +171,25 @@ export const flightOptions = (scenario: Scenario): FlightOption[] => {
   }
   return options
 }
+/** Balance airport/direction slots independently of how many route/remote choices each has. */
+export const selectFlightOption = (
+  options: FlightOption[],
+  sequence: number,
+  random: () => number
+) => {
+  const groups = new Map<string, FlightOption[]>()
+  for (const option of options) {
+    const key = `${option.airport}/${option.direction}`
+    const group = groups.get(key)
+    if (group) group.push(option)
+    else groups.set(key, [option])
+  }
+  const ordered = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+  if (!ordered.length) throw Error('No eligible traffic options')
+  const group = ordered[sequence % ordered.length][1]
+  return group[Math.min(group.length - 1, Math.floor(random() * group.length))]
+}
+
 export const makeFlight = (
   option: FlightOption,
   sequence: number,

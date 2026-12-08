@@ -58,6 +58,8 @@ export type FlightOperations = {
     fix?: string
     altitude?: number
     speed?: number
+    minimumAltitude?: number
+    maximumAltitude?: number
     offered: boolean
     accepted: boolean
   }
@@ -104,6 +106,8 @@ export type FlightInitialization = {
   speed: number
   fallback?: HoldAuthority
   handoffFix?: string
+  handoffMinimumAltitude?: number
+  handoffMaximumAltitude?: number
   position: Coordinate
   heading: number
   plan?: FlightPlan
