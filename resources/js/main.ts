@@ -1,6 +1,7 @@
 import '../scss/main.scss'
 import { SocketFactory } from './socket'
 import { Workspace } from './workspace/workspace'
+import { utcClock } from '../../src/shared/utc-clock'
 const status = document.getElementById('connection-status')
 const bootstrap = () => {
   if (
@@ -32,7 +33,7 @@ const bootstrap = () => {
   const unsubscribe = connection.subscribe(() => {
     if (time) {
       const t = connection.state.time
-      time.textContent = `${t.elapsedSeconds.toFixed(1)} s · ${t.paused ? 'paused' : `×${t.rate}`} · discarded ${t.discardedSeconds.toFixed(1)} s`
+      time.textContent = `${utcClock(t.utcTime)} · ${t.paused ? 'paused' : `×${t.rate}`}`
     }
   })
   const dispose = () => {

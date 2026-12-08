@@ -1,6 +1,8 @@
 import { atcRadioMessage, radioSpeech, timeGreeting } from './core/phraseology'
 import { stationName, awaitPilotAnswer } from './core/pilot-radio'
 import { pilotReadback } from './core/readback'
+import { radioAirport } from './core/airport-radio'
+import { formatRadioAltitudeUnits } from './shared/altitude-units'
 import { initializeUseCases } from './core'
 import { createNewHttpServer } from './gateways/http'
 import * as config from './config'
@@ -111,11 +113,23 @@ export const createApplication = (
           approach: plane.navigation.approach?.procedure,
           turnQuestion: plane.pilotRadio.turnQuestion,
           descentRecovery: plane.pilotRadio.descentRecovery?.request.procedure,
-          station: stationName(context),
+          station: stationName(context, plane),
+          towerStation: radioAirport(context, plane)?.communications?.some(
+            (record) => record.type === 'TWR'
+          )
+            ? stationName(context, plane, 'TWR')
+            : undefined,
+          transitionAltitudeFeet: radioAirport(context, plane)
+            ?.transitionAltitudeFeet,
           greeting: timeGreeting(simulation.utcNow),
         }
       : undefined
-    const radioText = aircraft ? atcRadioMessage(aircraft, actions, result) : ''
+    const radioText = aircraft
+      ? formatRadioAltitudeUnits(
+          atcRadioMessage(aircraft, actions, result),
+          aircraft
+        )
+      : ''
     const entry = {
       id: randomUUID(),
       generation: context.generation,
@@ -143,7 +157,10 @@ export const createApplication = (
       const checkIn = actions.length === 1 && actions[0].type === 'release'
       const replyText = checkIn
         ? `${aircraft.callsign}, ${aircraft.station}, with you, good ${aircraft.greeting}.`
-        : pilotReadback(aircraft, actions, result)
+        : formatRadioAltitudeUnits(
+            pilotReadback(aircraft, actions, result),
+            aircraft
+          )
       if (!replyText) return result
       const altitude = [...actions]
         .reverse()

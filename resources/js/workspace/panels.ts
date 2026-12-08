@@ -1,4 +1,5 @@
 import { waypointControls } from './waypoint-controls'
+import { utcClock } from '../../../src/shared/utc-clock'
 import { mountCoordinationEditor } from './coordination-editor'
 import {
   AIRCRAFT_TYPES,
@@ -959,7 +960,7 @@ export class PanelRenderer implements IContentRenderer {
       if (follow) this.body!.scrollTop = this.body!.scrollHeight
     } else if (this.panel.type === 'controls') {
       this.body!.querySelector('.control-clock')!.textContent =
-        `${state.time.elapsedSeconds.toFixed(1)} s · ${state.time.paused ? 'paused' : `×${state.time.rate}`}`
+        `${utcClock(state.time.utcTime)} · ${state.time.paused ? 'paused' : `×${state.time.rate}`}`
       this.body!.querySelector('.scenario-label')!.textContent =
         `Airport: ${state.scenario?.name || 'select an airport to begin'}${state.scenario?.source ? ` · AIRAC ${state.scenario.source.cycle}` : ''} · ${state.planes.size} aircraft`
       const signature = `${state.simulationId}/${state.generation}`

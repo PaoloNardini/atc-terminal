@@ -1,3 +1,8 @@
+import {
+  altitudeCommand,
+  altitudeDigitsToFeet,
+  radioAltitude,
+} from '../../../src/shared/altitude-units'
 import { parseRadio } from '../../../src/core/commands'
 import type {
   PlaneSnapshot,
@@ -29,6 +34,15 @@ export const commandSuggestions = (
     return []
   const plane = matches[0],
     result: Suggestion[] = []
+  const airport =
+    scenario?.airports.find(
+      (a) =>
+        a.icao ===
+        (plane.schedule?.airport ??
+          (plane.schedule?.direction === 'departure'
+            ? plane.departure
+            : plane.destination))
+    ) ?? scenario?.airports[0]
   let prefix = `${callsign} `,
     partial = words.join(' ')
   const parsed = parseRadio(normalized)
@@ -135,8 +149,8 @@ export const commandSuggestions = (
     if (recovery) {
       const level = Math.max(0, Math.floor(recovery.altitude / 100))
       add(
-        `CLEARED TO 360 UNTIL REACHING FL ${String(level).padStart(3, '0')}`,
-        `360 turns to FL ${level}`,
+        `CLEARED TO 360 UNTIL REACHING FL ${airport?.transitionAltitudeFeet !== undefined && recovery.altitude <= airport.transitionAltitudeFeet ? String(Math.round(recovery.altitude)).padStart(4, '0') : String(level).padStart(3, '0')}`,
+        `360 turns to ${radioAltitude(recovery.altitude, airport, true)}`,
         `High on profile for ${recovery.procedure}; finish the circle, then resume toward ${recovery.fix}.`,
         115
       )
@@ -234,8 +248,8 @@ export const commandSuggestions = (
     const altitude = plane.fl_target / 100
     if (Number.isInteger(altitude) && altitude > 0 && altitude <= 999)
       add(
-        `F${altitude}`,
-        `${plane.fl_target < plane.fl - 50 ? 'Descend to' : plane.fl_target > plane.fl + 50 ? 'Climb to' : 'Maintain'} FL ${String(altitude).padStart(3, '0')}`,
+        altitudeCommand(plane.fl_target, airport),
+        `${plane.fl_target < plane.fl - 50 ? 'Descend to' : plane.fl_target > plane.fl + 50 ? 'Climb to' : 'Maintain'} ${airport?.transitionAltitudeFeet !== undefined ? radioAltitude(plane.fl_target, airport, true) : `FL ${String(altitude).padStart(3, '0')}`}`,
         `Uses the current ${plane.phase ?? 'aircraft'} altitude target.`,
         Math.abs(plane.fl_target - plane.fl) > 50 ? 85 : 65
       )
@@ -264,7 +278,7 @@ export const commandSuggestions = (
     !arrival &&
     (['SID', 'Take-Off', 'Take-Off-Run'].includes(plane.phase ?? '') ||
       plane.schedule?.direction === 'departure')
-  if (!ground && /^F\s*\d*$/.test(partial)) {
+  if (!ground && /^F(?:L)?\s*\d*$/.test(partial)) {
     const current = plane.fl / 100,
       target = plane.fl_target / 100
     const levels = new Map<number, { reason: string; rank: number }>()
@@ -305,21 +319,29 @@ export const commandSuggestions = (
       level(base + 20, 'Higher flight level; review route and traffic.', 70)
     } else level(Math.round(current), 'Current flight level.', 90)
     for (const [value, details] of levels)
-      if (!result.some((item) => item.text === prefix + `F${value}`))
+      if (
+        !result.some(
+          (item) => item.text === prefix + altitudeCommand(value * 100, airport)
+        )
+      )
         add(
-          `F${value}`,
-          `FL ${String(value).padStart(3, '0')}`,
+          altitudeCommand(value * 100, airport),
+          airport?.transitionAltitudeFeet !== undefined
+            ? radioAltitude(value * 100, airport, true)
+            : `FL ${String(value).padStart(3, '0')}`,
           details.reason,
           details.rank
         )
     if (arrival || departure)
       for (let index = result.length - 1; index >= 0; index--) {
         const action = result[index].text.slice(prefix.length)
+        const match = action.match(/^(FL|F)(\d+)$/)
+        const flightLevel = match
+          ? altitudeDigitsToFeet(match[1], match[2]) / 100
+          : NaN
         if (
           action.startsWith('F') &&
-          (arrival
-            ? Number(action.slice(1)) >= current
-            : Number(action.slice(1)) <= current)
+          (arrival ? flightLevel >= current : flightLevel <= current)
         )
           result.splice(index, 1)
       }
@@ -329,7 +351,7 @@ export const commandSuggestions = (
     for (const option of result) {
       const action = option.text.slice(prefix.length),
         kind = action.split(' ')[0]
-      const stub = /^F\d/.test(kind)
+      const stub = /^F(?:L)?\d/.test(kind)
         ? 'F'
         : /^S\d/.test(kind)
           ? 'S'
@@ -343,9 +365,13 @@ export const commandSuggestions = (
       const label =
         stub === 'F'
           ? arrival
-            ? 'Descend to FL'
+            ? airport?.transitionAltitudeFeet !== undefined
+              ? 'Descend to altitude'
+              : 'Descend to FL'
             : departure
-              ? 'Climb to FL'
+              ? airport?.transitionAltitudeFeet !== undefined
+                ? 'Climb to altitude'
+                : 'Climb to FL'
               : 'Set flight level'
           : stub === 'S'
             ? 'Set speed'

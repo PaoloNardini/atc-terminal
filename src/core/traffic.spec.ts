@@ -180,7 +180,20 @@ it('starts a rolling deterministic schedule, releases each handoff once, pauses,
     expect(display.traffic).toEqual(trafficSnapshot(simulation.context))
     const weather = simulation.context.scenario.weather
     const oldId = departure.id
+    const scenario = simulation.context.scenario
+    const runways = JSON.stringify(scenario.runways)
+    const utc = simulation.utcNow
+    simulation.setPaused(true)
+    simulation.setRate(2)
     simulation.startTraffic(1)
+    expect(simulation.context.scenario).toBe(scenario)
+    expect(JSON.stringify(scenario.runways)).toBe(runways)
+    expect(simulation.utcNow).toBe(utc)
+    expect(stateHeader(simulation.context).time.utcTime).toBe(
+      new Date(utc).toISOString()
+    )
+    expect(simulation.context.paused).toBe(true)
+    expect(simulation.context.rate).toBe(2)
     expect(simulation.context.scenario.weather).toEqual(weather)
     expect(simulation.context.planes.some((p) => p.id === oldId)).toBe(false)
     expect(simulation.context.elapsedSeconds).toBe(0)

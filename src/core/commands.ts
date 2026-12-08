@@ -1,3 +1,4 @@
+import { altitudeDigitsToFeet } from '../shared/altitude-units'
 export type AircraftAction =
   | { type: 'confirm' }
   | { type: 'correction' }
@@ -61,8 +62,9 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
     try {
       const match =
         remaining.match(
-          /^(CLEARED TO 360 UNTIL REACHING FL)\s+(\d{1,3})(?=\s|$)/
+          /^(CLEARED TO 360 UNTIL REACHING FL)\s+(\d{1,5})(?=\s|$)/
         ) ||
+        remaining.match(/^(FL)\s*(\d{4,5})(?=\s|$)/) ||
         remaining.match(
           /^(HDG|SPD|LEFT|RIGHT|H|S|FL|F|L|R)\s*(\d{1,3})(?=\s|$)/
         ) ||
@@ -92,7 +94,10 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
       let action: AircraftAction
       switch (alias) {
         case 'CLEARED TO 360 UNTIL REACHING FL':
-          action = { type: 'descentTurns', feet: number(a, 999) * 100 }
+          action = {
+            type: 'descentTurns',
+            feet: number(String(altitudeDigitsToFeet('FL', a)), 99900),
+          }
           break
         case 'CONFIRM':
           action = { type: 'confirm' }
@@ -168,7 +173,10 @@ export const parseRadio = (text: string, prefix = '!'): ParsedRadio => {
           break
         case 'F':
         case 'FL':
-          action = { type: 'altitude', feet: number(a, 999) * 100 }
+          action = {
+            type: 'altitude',
+            feet: number(String(altitudeDigitsToFeet(alias, a)), 99900),
+          }
           break
         case 'TO':
           action = { type: 'direct', waypoint: a }

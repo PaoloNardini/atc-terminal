@@ -9,6 +9,7 @@ import { Waypoint } from './Waypoint'
 
 export class Context {
   readonly simulationId: string
+  utcStartMillis = 0
   elapsedSeconds = 0
   discardedSeconds = 0
   paused = false

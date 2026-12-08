@@ -1,4 +1,5 @@
 import type { AircraftAction } from './commands'
+import { radioAltitude } from '../shared/altitude-units'
 import { descentRecoveryRequest } from './fsm/plane/radio'
 import type { CommandResult } from '../shared/protocol'
 const heading = (degrees: number) =>
@@ -9,6 +10,8 @@ export const instructionPhrases = (
     callsign: string
     runway?: string
     altitude: number
+    transitionAltitudeFeet?: number
+    towerStation?: string
     grounded?: boolean
     approach?: string
     turnQuestion?: string
@@ -31,7 +34,7 @@ export const instructionPhrases = (
           ? `${plane.station}, with you, good ${plane.greeting ?? 'morning'}`
           : 'on your frequency, ready for instructions'
       case 'handoff':
-        return `contact ${action.station === 'TWR' ? 'tower' : 'ATC'}`
+        return `contact ${action.station === 'TWR' ? (plane.towerStation ?? 'tower') : 'ATC'}`
       case 'squawk':
         return `squawk ${action.code}`
       case 'identify':
@@ -45,7 +48,7 @@ export const instructionPhrases = (
       case 'approach':
         return `cleared approach runway ${action.runway}${(plane.approach ?? action.procedure) ? `, via ${plane.approach ?? action.procedure}` : ''}${action.transition ? ` transition ${action.transition}` : ''}`
       case 'descentTurns':
-        return `cleared to make right-hand 360 turns until reaching flight level ${Math.round(action.feet / 100)}, then resume the original route after completing the circle`
+        return `cleared to make right-hand 360 turns until reaching ${radioAltitude(action.feet, plane)}, then resume the original route after completing the circle`
       case 'goaround':
         return 'going around, published missed approach'
       case 'heading':
@@ -53,7 +56,7 @@ export const instructionPhrases = (
       case 'speed':
         return `maintain ${Math.round(action.knots)} knots`
       case 'altitude':
-        return `${action.feet > plane.altitude ? 'climb to' : action.feet < plane.altitude ? 'descend to' : 'maintain'} flight level ${Math.round(action.feet / 100)}`
+        return `${action.feet > plane.altitude ? 'climb to' : action.feet < plane.altitude ? 'descend to' : 'maintain'} ${radioAltitude(action.feet, plane)}`
       case 'direct':
         return `direct ${action.waypoint}`
       case 'procedure':
@@ -97,7 +100,7 @@ export const pilotReadback = (
     (phrase, index) => {
       const action = readbackActions[index]
       if (action.type === 'descentTurns')
-        return `${phrase}, leaving now flight level ${Math.round(plane.altitude / 100)}`
+        return `${phrase}, leaving now ${radioAltitude(plane.altitude, plane)}`
       if (
         plane.descentRecovery &&
         ['approach', 'procedure', 'confirm'].includes(action.type)
@@ -114,7 +117,7 @@ export const pilotReadback = (
         action.feet === plane.altitude
       )
         return phrase
-      return `${action.feet > plane.altitude ? 'Climbing' : 'Descending'} to FL ${Math.round(action.feet / 100)}, leaving now ${Math.round(plane.altitude / 100)}`
+      return `${action.feet > plane.altitude ? 'Climbing' : 'Descending'} to ${radioAltitude(action.feet, plane, true)}, leaving now ${plane.transitionAltitudeFeet !== undefined ? radioAltitude(plane.altitude, plane, true) : Math.round(plane.altitude / 100)}`
     }
   )
   return phrases.length ? `${phrases.join('; ')}, ${plane.callsign}.` : ''

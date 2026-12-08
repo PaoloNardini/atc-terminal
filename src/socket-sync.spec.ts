@@ -268,8 +268,11 @@ it('synchronizes new/reconnected clients without resetting and broadcasts an exp
       (await request(a, 'GEN', { type: 'RESET', requestId: 'reset' })).status
     ).toBe('success')
     for (const snapshot of await Promise.all([resetA, resetB])) {
-      expect(snapshot.planes).toEqual([])
-      expect(snapshot.scenario?.runways).toEqual([])
+      expect(snapshot.planes.some((p) => p.id === plane.id)).toBe(false)
+      expect(snapshot.scenario?.runways).toEqual(state.scenario?.runways)
+      expect(snapshot.scenario?.weather).toEqual(state.scenario?.weather)
+      expect(snapshot.traffic?.running).toBe(true)
+      expect(snapshot.traffic?.flights.length).toBeGreaterThan(0)
     }
     expect(stop).toHaveBeenCalledTimes(1)
     expect(app.context.parameters.lastTimer).toBe(0)

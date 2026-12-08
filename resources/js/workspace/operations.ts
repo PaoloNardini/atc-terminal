@@ -124,6 +124,18 @@ export const renderOperations = (
         ),
         node('p', 'metar-raw', weather.metar)
       )
+      const airport = state.scenario?.airports.find(
+        (airport) => airport.icao === weather.icao
+      )
+      report.append(
+        node(
+          'p',
+          'transition-levels',
+          airport?.transitionAltitudeFeet !== undefined
+            ? `TA ${Math.round(airport.transitionAltitudeFeet)} ft · TL FL ${Math.round(airport.transitionAltitudeFeet / 100)}`
+            : 'TA unavailable · TL unavailable'
+        )
+      )
       const runways = state.scenario!.runways.filter(
         (r) => r.icao === weather.icao && r.active
       )

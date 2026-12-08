@@ -44,7 +44,6 @@ export interface TickResult {
 export class Simulation {
   readonly context: Context
   readonly clock = new SimulationClock()
-  private readonly utcStart: number
   private readonly random: () => number
   private disposed = false
   private voiceSequence = 0
@@ -62,10 +61,10 @@ export class Simulation {
   ) {
     this.context = new Context(options.simulationId)
     this.random = options.random ?? Math.random
-    this.utcStart = options.utcStart ?? 0
+    this.context.utcStartMillis = options.utcStart ?? 0
   }
   get utcNow() {
-    return this.utcStart + this.context.elapsedSeconds * 1000
+    return this.context.utcStartMillis + this.context.elapsedSeconds * 1000
   }
   private assertActive() {
     if (this.disposed) throw new Error('Simulation is disposed')
@@ -282,6 +281,7 @@ export class Simulation {
   }
   reset() {
     this.assertActive()
+    const utcNow = this.utcNow
     for (const plane of this.context.planes) plane.dispose()
     this.context.planes = []
     this.context.communications = []
@@ -301,6 +301,7 @@ export class Simulation {
     this.context.scenario = new Scenario()
     this.context.parameters = new Parameters()
     this.context.mainTimer = this.context.lastTimer = 0
+    this.context.utcStartMillis = utcNow
     this.context.elapsedSeconds = this.context.discardedSeconds = 0
     this.context.paused = false
     this.context.rate = 1
@@ -344,8 +345,15 @@ export class Simulation {
       throw Error(
         'No executable SID/STAR with compatible runway; arrivals require a continuous IFR plan and published fallback hold'
       )
+    const parameters = this.context.parameters,
+      paused = this.context.paused,
+      rate = this.context.rate
     this.reset()
     this.context.scenario = scenario
+    this.context.parameters = parameters
+    this.context.paused = paused
+    this.context.rate = rate
+    this.context.parameters.mainTimer = this.context.parameters.lastTimer = 0
     Object.assign(this.context.parameters, {
       minCoordinates: scenario.minCoordinates,
       maxCoordinates: scenario.maxCoordinates,

@@ -474,3 +474,41 @@ it('keeps airports usable when the optional MSA table is absent', async () => {
     await gateway.close!()
   }
 })
+
+it('uses TA as TL even with a different published TL and retains facilities sharing a frequency', async () => {
+  const db = new sqlite3.Database(file)
+  const run = (sql: string) =>
+    new Promise<void>((resolve, reject) =>
+      db.run(sql, (e) => (e ? reject(e) : resolve()))
+    )
+  await run('ALTER TABLE tbl_airports ADD COLUMN transition_altitude NUMERIC')
+  await run('ALTER TABLE tbl_airports ADD COLUMN transition_level NUMERIC')
+  await run(
+    "UPDATE tbl_airports SET transition_altitude=6000,transition_level=8000 WHERE airport_identifier='TEST'"
+  )
+  await run(
+    'CREATE TABLE tbl_airport_communication (airport_identifier,communication_type,communication_frequency,callsign)'
+  )
+  await run(
+    "INSERT INTO tbl_airport_communication VALUES ('TEST','APP',125.82,'FLORENCE'),('TEST','RDR',125.82,'FLORENCE'),('TEST','TWR',118.3,'FLORENCE')"
+  )
+  await new Promise<void>((resolve, reject) =>
+    db.close((e) => (e ? reject(e) : resolve()))
+  )
+  const gateway = makeScenarioGateway(file)
+  try {
+    const scenario = await gateway.loadScenarioByAirportCode('TEST')
+    const airport = scenarioSnapshot(scenario).airports[0]
+    expect(airport.transitionAltitudeFeet).toBe(6000)
+    expect(airport.transitionLevelFeet).toBe(6000)
+    expect(airport.communications).toHaveLength(3)
+    expect(
+      airport.communications
+        ?.filter((c) => c.frequency === 125.82)
+        .map((c) => c.type)
+    ).toEqual(['APP', 'RDR'])
+    expect(ScenarioSnapshot.is(scenarioSnapshot(scenario))).toBe(true)
+  } finally {
+    await gateway.close!()
+  }
+})

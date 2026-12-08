@@ -128,3 +128,25 @@ it('reads back the authorized level and full-circle completion before resuming t
     )
   ).toContain('right-hand 360 turns until reaching flight level 50')
 })
+
+it('uses feet for target and leaving reports at or below TA in both directions', () => {
+  const result = {
+    status: 'success' as const,
+    message: 'Applied',
+    appliedActions: ['altitude'],
+  }
+  expect(
+    pilotReadback(
+      { callsign: 'TST1', altitude: 6000, transitionAltitudeFeet: 6000 },
+      [{ type: 'altitude', feet: 3000 }],
+      result
+    )
+  ).toBe('Descending to 3000 feet, leaving now 6000 feet, TST1.')
+  expect(
+    pilotReadback(
+      { callsign: 'TST1', altitude: 3000, transitionAltitudeFeet: 6000 },
+      [{ type: 'altitude', feet: 7000 }],
+      result
+    )
+  ).toBe('Climbing to FL 70, leaving now 3000 feet, TST1.')
+})

@@ -196,3 +196,24 @@ it('offers the full 360 descent clearance at the published fix level for a high 
     })
   )
 })
+
+it('offers feet commands below the same transition cutoff and filters them against current altitude', () => {
+  const p = plane(),
+    s = scenario()
+  s.airports = [
+    { icao: 'TEST', transitionAltitudeFeet: 6000, transitionLevelFeet: 6000 },
+  ]
+  p.fl = 6000
+  p.fl_target = 3000
+  const planes = new Map([[p.id, p]])
+  expect(commandSuggestions('TST1 ', planes, s)[0].label).toBe(
+    'Descend to altitude'
+  )
+  const choices = commandSuggestions('TST1 F', planes, s)
+  expect(
+    choices.some(
+      (c) => c.text === 'TST1 FL3000' && c.label.includes('3000 feet')
+    )
+  ).toBe(true)
+  expect(choices.some((c) => c.text === 'TST1 FL6000')).toBe(false)
+})

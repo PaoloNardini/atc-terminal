@@ -26,7 +26,9 @@ export const createUseCase =
   async (input: Input): Promise<Output> => {
     const { context, useCases, msgType, msgPayload } = input
     const reset = async () => {
-      simulation.reset()
+      if (context.scenario.name)
+        simulation.startTraffic(context.traffic.complexity)
+      else simulation.reset()
       await useCases.dispatch({
         context,
         msgType: SocketMsgType.MSG_GENERAL,

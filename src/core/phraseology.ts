@@ -67,12 +67,49 @@ export const digitSpeech = (value: string) =>
       /\d/.test(character) ? digits[Number(character)] : character
     )
     .join(' ')
+const feetSpeech = (value: number): string => {
+  const small = [
+    ...digits,
+    'ten',
+    'eleven',
+    'twelve',
+    'thirteen',
+    'fourteen',
+    'fifteen',
+    'sixteen',
+    'seventeen',
+    'eighteen',
+    'nineteen',
+  ]
+  if (value < 20) return small[value]
+  if (value < 100)
+    return (
+      [
+        '',
+        '',
+        'twenty',
+        'thirty',
+        'forty',
+        'fifty',
+        'sixty',
+        'seventy',
+        'eighty',
+        'ninety',
+      ][Math.floor(value / 10)] + (value % 10 ? ` ${small[value % 10]}` : '')
+    )
+  const divisor = value < 1000 ? 100 : 1000
+  return `${feetSpeech(Math.floor(value / divisor))} ${divisor === 100 ? 'hundred' : 'thousand'}${value % divisor ? ` ${feetSpeech(value % divisor)}` : ''}`
+}
 /** Plain provider-independent speech text. Display keeps compact, recognizable identifiers. */
 export const radioSpeech = (
   text: string,
   callsign?: string,
   waypoints?: Readonly<Record<string, { isNavaid?: boolean }>>
 ) => {
+  text = text.replace(
+    /\b(\d{1,5})\s+feet\b/gi,
+    (_all, value: string) => `${feetSpeech(Number(value))} feet`
+  )
   let speech = text.replace(/\bFL(?=\s+\d)/g, 'flight level')
   speech = speech.replace(
     /\brunway (\d{2})([LCR])?\b/gi,

@@ -363,6 +363,14 @@ export const ScenarioSnapshot = t.intersection([
         icao: t.string,
         coordinate: CoordinateSnapshot,
         minimumSectorAltitudeFeet: finite,
+        transitionAltitudeFeet: finite,
+        transitionLevelFeet: finite,
+        communications: t.array(
+          t.intersection([
+            t.type({ type: t.string, callsign: t.string }),
+            t.partial({ frequency: finite }),
+          ])
+        ),
       })
     ),
     runways: t.array(RunwaySnapshot),
@@ -382,12 +390,15 @@ export const StateHeader = t.type({
   simulationId: t.string,
   generation: finite,
   revision: finite,
-  time: t.type({
-    elapsedSeconds: finite,
-    rate: t.union([t.literal(1), t.literal(2), t.literal(3), t.literal(5)]),
-    paused: t.boolean,
-    discardedSeconds: finite,
-  }),
+  time: t.intersection([
+    t.type({
+      elapsedSeconds: finite,
+      rate: t.union([t.literal(1), t.literal(2), t.literal(3), t.literal(5)]),
+      paused: t.boolean,
+      discardedSeconds: finite,
+    }),
+    t.partial({ utcTime: t.string }),
+  ]),
 })
 export const Communication = t.intersection([
   t.type({

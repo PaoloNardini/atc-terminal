@@ -235,6 +235,9 @@ export const scenarioSnapshot = (s: Scenario): ScenarioSnapshot => ({
     icao: a.icao,
     coordinate: coordinate(a.coordinate),
     minimumSectorAltitudeFeet: a.minimumSectorAltitudeFeet,
+    transitionAltitudeFeet: a.transitionAltitudeFeet,
+    transitionLevelFeet: a.transitionLevelFeet,
+    communications: a.communications?.map((record) => ({ ...record })),
   })),
   runways: s.runways.map((r) => ({
     icao: r.icao,
@@ -286,6 +289,9 @@ export const stateHeader = (context: Context) => ({
   revision: context.revision,
   time: {
     elapsedSeconds: context.elapsedSeconds,
+    utcTime: new Date(
+      context.utcStartMillis + context.elapsedSeconds * 1000
+    ).toISOString(),
     rate: context.rate,
     paused: context.paused,
     discardedSeconds: context.discardedSeconds,

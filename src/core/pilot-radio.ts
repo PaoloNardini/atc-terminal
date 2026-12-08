@@ -2,6 +2,9 @@ import type { Context } from './entities/Context'
 import type { Plane } from './entities/Plane'
 import type { Communication } from '../shared/protocol'
 import { radioSpeech, timeGreeting } from './phraseology'
+import { stationName, radioAirport } from './airport-radio'
+import { formatRadioAltitudeUnits } from '../shared/altitude-units'
+export { stationName } from './airport-radio'
 export const RADIO_REPLY_WAIT_SECONDS = 10
 export const PILOT_UNANSWERED_REPEAT_SECONDS = 30
 /** Keep unsolicited calls clear while an ATC exchange is active; each valid command renews it. */
@@ -29,8 +32,6 @@ export const awaitPilotAnswer = (
 export const PILOT_REQUEST_REPEAT_SECONDS = 120
 export const PILOT_RADIO_GAP_SECONDS = 30
 export { newPilotRadio } from './fsm/plane/radio'
-export const stationName = (context: Context) =>
-  context.scenario.name ? `${context.scenario.name} control` : 'Control'
 /** Generates requests only; never changes an aircraft clearance or motion targets. */
 export const pilotRadioMessages = (
   context: Context,
@@ -77,7 +78,7 @@ export const pilotRadioMessages = (
       )
         continue
       state.awaitingCheckIn = false
-      text = `${plane.callsign}, ${stationName(context)}, with you, good ${timeGreeting(utcMillis)}.`
+      text = `${plane.callsign}, ${stationName(context, plane)}, with you, good ${timeGreeting(utcMillis)}.`
       kind = 'check-in'
       key = 'check-in'
     } else {
@@ -122,6 +123,7 @@ export const pilotRadioMessages = (
     plane.updateRadio(state)
     if (key !== 'descent-report' && kind !== 'report')
       awaitPilotAnswer(context, plane, { kind, key })
+    text = formatRadioAltitudeUnits(text, radioAirport(context, plane))
     const message: Communication = {
       id: `pilot:${context.simulationId}:${context.generation}:${plane.id}:${state.sequence + 1}`,
       generation: context.generation,

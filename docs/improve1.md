@@ -28,13 +28,13 @@
 
 [x] Add a second option to read aloud also the ATC commands, with a different voice.
 
-- The Start/Reset simulation don't reset selected airport and runway assignments, must clear only the flights schedules and re-generate traffic scenario without changing airport selection and runways / metar conditions. 
+[x] The Start/Reset simulation don't reset selected airport and runway assignments, must clear only the flights schedules and re-generate traffic scenario without changing airport selection and runways / metar conditions.
 
-- Change the simulation timer in the header, replace with a clock HH:MM:SS (UTC), don't show the simulation elapsed time.  
+[x] Change the simulation timer in the header, replace with a clock HH:MM:SS (UTC), don't show the simulation elapsed time.
 
-- Read the radio callsign for the selected airport (table tbl_airport_communication) and use it in radio communications. Use the callsign followed by the type of the radio facilities: TWR -> Tower, APP -> Approach, RDR -> Radar, GND -> Ground.  e.g. LIRQ must use "Florence Approach" or "Florence Radar". Use APP for arrivals and RDR for departures. If the radio frequency is the same, use both depending on the flight direction. 
+[x] Read the radio callsign for the selected airport (table tbl_airport_communication) and use it in radio communications. Use the callsign followed by the type of the radio facilities: TWR -> Tower, APP -> Approach, RDR -> Radar, GND -> Ground.  e.g. LIRQ must use "Florence Approach" or "Florence Radar". Use APP for arrivals and RDR for departures. If the radio frequency is the same, use both depending on the flight direction.
 
-- Read the published Transition Level / Transition Altitude, show them in the METAR panel, and consider them in radio communications. All altitudes at or below the transitions must be specified and read in feet and not as FL (e.g. FL 3000 instead of FL 30). Radio communications specify the unit (e.g FL 3000 -> "Descent to Three-thousands feet"). The radar plot will show always as abbreviated (3000 feets -> 30).
+[x] Read the published Transition Level / Transition Altitude, show them in the METAR panel, and consider them in radio communications. All altitudes at or below the transitions must be specified and read in feet and not as FL (e.g. FL 3000 instead of FL 30). Radio communications specify the unit (e.g FL 3000 -> "Descent to Three-thousands feet"). The radar plot will show always as abbreviated (3000 feets -> 30).
 
 ## Implemented behavior
 
@@ -110,3 +110,20 @@ playback ownership and pre-handoff tracks. Actual audible OS voice output is not
   available, pitch/rate distinguish ATC from pilots. Both roles remain off by default.
 - Pre-handoff radar tracks are arrivals only. Their heading line extends forward from the
   aircraft symbol; no aircraft label or command target is created before handoff.
+
+## Airport conditions, clock and radio units
+
+- Start/Reset regenerates flights and schedules while preserving the selected airport,
+  runway assignments, METAR/weather, pause state and simulation rate.
+- The header and simulation controls show the shared simulation UTC clock. Restarting
+  traffic preserves UTC; pause and speed controls govern its progression.
+- Published airport communications supply facility-specific names: APP for arrivals,
+  RDR for departures, and TWR for tower handoff. Facilities sharing a frequency remain
+  distinct. Airports without these records retain the scenario control name.
+- **The published transition altitude is also used as the transition level**, even if
+  the database contains a different TL. METAR displays both effective values. Altitudes
+  at or below this cutoff use feet in radio text and speech; higher altitudes use flight
+  levels. Missing TA is shown as unavailable and retains flight-level wording.
+- Both `FL3000` and legacy `FL30` mean 3,000 feet. Command suggestions use the airport's
+  cutoff, including altitude-loss circles. Feet are spoken as whole altitudes, such as
+  “three thousand feet”; radar altitude plots retain abbreviated hundreds.

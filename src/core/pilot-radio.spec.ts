@@ -1,7 +1,7 @@
 import { Simulation } from './Simulation'
 import { AtsRoute, RouteType, Step, StepType } from './entities/AtsRoute'
 import { Coordinate } from './valueObjects/Coordinate'
-import { pilotRadioMessages } from './pilot-radio'
+import { pilotRadioMessages, stationName } from './pilot-radio'
 import { seededRandom } from './SimulationClock'
 import { planeMove } from './entities/Plane'
 import { Runway } from './entities/Runway'
@@ -306,3 +306,24 @@ it('defers an unanswered repeat while ATC continues an exchange with another air
     sim.dispose()
   }
 })
+
+it.each(['arrival', 'departure'] as const)(
+  'uses the direction-specific published facility for %s on a shared frequency',
+  (direction) => {
+    const { sim, plane } = setup(direction)
+    try {
+      sim.context.scenario.airports[0].communications = [
+        { type: 'APP', callsign: 'FLORENCE', frequency: 125.82 },
+        { type: 'RDR', callsign: 'FLORENCE', frequency: 125.82 },
+        { type: 'TWR', callsign: 'FLORENCE', frequency: 118.3 },
+      ]
+      plane.schedule = { ...plane.schedule!, direction, airport: 'TEST' }
+      expect(stationName(sim.context, plane)).toBe(
+        `Florence ${direction === 'arrival' ? 'Approach' : 'Radar'}`
+      )
+      expect(stationName(sim.context, plane, 'TWR')).toBe('Florence Tower')
+    } finally {
+      sim.dispose()
+    }
+  }
+)

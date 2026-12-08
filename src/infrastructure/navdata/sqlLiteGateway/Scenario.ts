@@ -58,6 +58,7 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
     opening: Promise<void> | undefined,
     closed = false
   let hasAirportMsa = false
+  let hasAirportCommunication = false
   let catalogue: AirportChoice[] = [],
     header: Row = {}
   let work: Promise<unknown> = Promise.resolve()
@@ -93,6 +94,12 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
             (
               await all(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='tbl_airport_msa'"
+              )
+            ).length > 0
+          hasAirportCommunication =
+            (
+              await all(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='tbl_airport_communication'"
               )
             ).length > 0
           const headers = await all('SELECT * FROM tbl_header')
@@ -221,6 +228,38 @@ export const makeScenarioGateway = (databasePath: string): ScenarioGateway => {
       coordinate: new Coordinate(airport.latitude, airport.longitude),
       runways: [],
     })
+    const [details] = await all(
+      'SELECT * FROM tbl_airports WHERE airport_identifier=?',
+      [airport.icao]
+    )
+    const transition = number(details?.transition_altitude)
+    if (
+      transition !== undefined &&
+      Number.isFinite(transition) &&
+      transition > 0
+    ) {
+      a.transitionAltitudeFeet = transition
+      a.transitionLevelFeet = transition // User-selected training rule: TL follows TA.
+    }
+    if (hasAirportCommunication) {
+      const records = await all(
+        'SELECT * FROM tbl_airport_communication WHERE airport_identifier=? ORDER BY communication_type,communication_frequency,callsign',
+        [airport.icao]
+      )
+      a.communications = records.flatMap((record) => {
+        const type = text(record.communication_type),
+          callsign = text(record.callsign)
+        if (!['APP', 'RDR', 'TWR', 'GND'].includes(type) || !callsign) return []
+        const frequency = number(record.communication_frequency)
+        return [
+          {
+            type,
+            callsign,
+            frequency: Number.isFinite(frequency) ? frequency : undefined,
+          },
+        ]
+      })
+    }
     scenario.airports = [a]
     const msaRows = hasAirportMsa
       ? await all('SELECT * FROM tbl_airport_msa WHERE airport_identifier=?', [

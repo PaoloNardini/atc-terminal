@@ -36,7 +36,6 @@ it.each([
   'RELAX',
   'ID123',
   'CLEARED TO 360 UNTIL REACHING FL',
-  'CLEARED TO 360 UNTIL REACHING FL 1000',
   'CLEARED TO 360 UNTIL REACHING FL -10',
 ])('rejects malformed %s', (instruction) => {
   expect(parseRadio(`TST1 ${instruction}`)).toMatchObject({
@@ -58,4 +57,22 @@ it('parses multiple legacy and modern instructions in order', () => {
     'continue',
     'handoff',
   ])
+})
+
+it.each(['FL3000', 'FL30', 'F30'])(
+  'accepts altitude form %s',
+  (instruction) => {
+    expect(parseRadio(`TST1 ${instruction}`)).toMatchObject({
+      type: 'aircraft',
+      actions: [{ action: { type: 'altitude', feet: 3000 } }],
+    })
+  }
+)
+it('accepts circling to a feet altitude', () => {
+  expect(
+    parseRadio('TST1 CLEARED TO 360 UNTIL REACHING FL 3000')
+  ).toMatchObject({
+    type: 'aircraft',
+    actions: [{ action: { type: 'descentTurns', feet: 3000 } }],
+  })
 })
