@@ -98,6 +98,9 @@ export const planeSnapshot = (p: Plane): PlaneSnapshot => ({
     fallback: p.operations.clearance.fallback?.fix,
     issue: p.operations.issue ?? p.operations.plan?.issue,
     handoffOffered: p.operations.handoff?.offered ?? false,
+    handoffOfferedAt: p.operations.handoff?.offeredAt,
+    releaseRequested: p.operations.handoff?.readyRequested,
+    releaseReadyAt: p.operations.handoff?.readyAt,
   },
   ground: p.motion.GROUND,
   navigation: {

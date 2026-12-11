@@ -9,6 +9,12 @@ import { approachTurnLead, approachFixPassed } from './approach-turn'
 import { assertRunwaySuitable } from '../../aircraft-types'
 
 export interface ApproachState {
+  reversal?: {
+    stage: 'slow' | 'outbound-turn' | 'outbound' | 'inbound-turn'
+    direction: string
+    course: number
+    outbound: number
+  }
   airport: string
   runway: string
   procedure: string
@@ -392,7 +398,7 @@ export const goAround = (plane: Plane, reason = 'ATC go-around') => {
 export const updateApproach = (plane: Plane) => {
   const nav = plane.navigation,
     app = nav.approach
-  if (!app || nav.orbit) return
+  if (!app || nav.orbit || app.reversal) return
   if (app.phase === 'missed') {
     if (nav.completed)
       app.reason =
@@ -503,6 +509,7 @@ export const approachAltitude = (
     !app ||
     plane.navigation.issue ||
     plane.navigation.orbit ||
+    app.reversal ||
     app.phase === 'missed' ||
     app.verticalOverride
   )

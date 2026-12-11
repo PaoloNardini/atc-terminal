@@ -218,6 +218,35 @@ export const createUseCase =
     }
     const callsign = parsed.callsign
     if (
+      !input.planeId &&
+      !parsed.error &&
+      parsed.actions.length === 1 &&
+      parsed.actions[0].action.type === 'release'
+    ) {
+      const flights = context.traffic.flights.filter(
+        (f) => !f.planeId && f.status === 'scheduled' && f.callsign === callsign
+      )
+      if (
+        flights.length === 1 &&
+        !context.planes.some((p) => p.callsign === callsign)
+      ) {
+        flights[0].releaseRequested = true
+        flights[0].releaseRequestedAt ??= context.elapsedSeconds
+        await useCases.dispatch({
+          context,
+          msgType: SocketMsgType.MSG_GENERAL,
+          payload: { type: 'SNAPSHOT' },
+        })
+        return {
+          context,
+          result: success(
+            'Ready for handoff; awaiting the releasing controller',
+            ['REL']
+          ),
+        }
+      }
+    }
+    if (
       input.planeId &&
       !context.planes.some(
         (p) => p.id === input.planeId && p.callsign === callsign

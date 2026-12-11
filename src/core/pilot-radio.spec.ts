@@ -158,7 +158,7 @@ it('requests onward instructions approaching the terminal fix, checks in once, a
     plane.updateRadio({ awaitingCheckIn: true })
     const check = pilotRadioMessages(sim.context, sim.utcNow)
     expect(check[0].text).toBe(
-      'BAW1250, ROME control, with you, good afternoon.'
+      'ROME control, BAW1250, with you, good afternoon, 1 mile north of LAST inbound to LAST, maintaining flight level 120.'
     )
     expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
     sim.applyCommand({ planeId: plane.id, action: { type: 'continue' } })

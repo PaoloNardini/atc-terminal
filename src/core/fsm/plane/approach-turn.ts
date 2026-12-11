@@ -1,6 +1,6 @@
 import { StepType, type Step } from '../../entities/AtsRoute'
 import { LatLon } from '../../../helpers/latlon'
-import { headingDifference } from '../../motion'
+import { headingDifference, normalizeHeading } from '../../motion'
 import type { AircraftDraft } from './draft'
 
 /** Fly-by tangent lead for the simulator's standard-rate turn, with a two-second integration margin. */
@@ -164,4 +164,95 @@ export const approachFixPassed = (
     Math.abs(headingDifference(plane.heading, from.bearingTo(to))) <
       (step.type === StepType.CF ? 5 : 15)
   )
+}
+
+/** Reposition outside the entry fix before a directed final-course reversal.
+ * A 150-degree outbound offset gives a 210-degree inbound turn, within the
+ * 300-degree maneuver limit. At standard rate its lateral displacement is
+ * (1 + cos(30 degrees)) radii; extend beyond that before turning inbound.
+ */
+export const guideFinalReversal = (plane: AircraftDraft) => {
+  const nav = plane.navigation,
+    app = nav.approach
+  if (
+    !app ||
+    app.phase === 'missed' ||
+    app.verticalCaptured ||
+    app.kind === 'CONVENTIONAL'
+  )
+    return false
+  let maneuver = app.reversal
+  const entry = nav.steps[0]?.coordinate
+  if (!entry) return false
+  const start = new LatLon(app.finalStart.latitude, app.finalStart.longitude)
+  const end = new LatLon(app.threshold.latitude, app.threshold.longitude)
+  const course = start.bearingTo(end)
+  const fix = new LatLon(entry.getLatitude(), entry.getLongitude())
+  if (!maneuver) {
+    if (
+      nav.index > app.fafIndex ||
+      ![StepType.IF, StepType.TF, StepType.DF, StepType.CF].includes(
+        nav.steps[Math.max(0, nav.index)]?.type!
+      ) ||
+      app.lateralCaptured ||
+      Math.abs(headingDifference(plane.heading, course)) <= 135 ||
+      plane.getLatLon().distanceTo(fix) > 2 * 1852
+    )
+      return false
+    const direction = headingDifference(plane.heading, course) < 0 ? 'L' : 'R'
+    maneuver = app.reversal = {
+      stage: 'slow',
+      direction,
+      course,
+      outbound: normalizeHeading(course + (direction === 'R' ? 150 : -150)),
+    }
+    plane.setTargetAltitudeFeet(plane.fl)
+  }
+  plane.setSpeedKts(plane.profile.approachSpeedKnots)
+  nav.target = undefined
+  const report = (heading: number) =>
+    plane.pilotRadio.interceptReports.push(
+      `turning ${maneuver!.direction === 'R' ? 'right' : 'left'} to ${String(Math.round(heading) % 360).padStart(3, '0')} to intercept`
+    )
+  if (maneuver.stage === 'slow') {
+    plane.turnToHeading(plane.heading)
+    if (
+      plane.speed < plane.profile.approachSpeedKnots ||
+      plane.speed > plane.profile.approachSpeedKnots + 2
+    )
+      return true
+    maneuver.stage = 'outbound-turn'
+    // The short outbound turn uses its own direction, then the reversal uses the opposite side.
+    const turn = headingDifference(plane.heading, maneuver.outbound)
+    plane.pilotRadio.interceptReports.push(
+      `turning ${turn < 0 ? 'left' : 'right'} to ${String(Math.round(maneuver.outbound) % 360).padStart(3, '0')} to intercept`
+    )
+  }
+  if (maneuver.stage === 'outbound-turn') {
+    plane.turnToHeading(maneuver.outbound)
+    if (Math.abs(headingDifference(plane.heading, maneuver.outbound)) < 2)
+      maneuver.stage = 'outbound'
+    return true
+  }
+  if (maneuver.stage === 'outbound') {
+    plane.turnToHeading(maneuver.outbound)
+    const radius = (plane.speed * 1852) / 3600 / ((3 * Math.PI) / 180)
+    const cross = Math.abs(plane.getLatLon().crossTrackDistanceTo(start, end))
+    const along = plane.getLatLon().alongTrackDistanceTo(fix, end)
+    if (cross >= 1.8661 * radius && along < -3 * radius) {
+      maneuver.stage = 'inbound-turn'
+      report(maneuver.course)
+    }
+    return true
+  }
+  plane.turnToHeading(maneuver.course, maneuver.direction)
+  if (Math.abs(headingDifference(plane.heading, maneuver.course)) < 2) {
+    app.reversal = undefined
+    nav.issue = undefined
+    nav.flyBy = undefined
+    nav.index = -1
+    nav.reached = false
+    nav.intercept.intercepting = false
+  }
+  return true
 }

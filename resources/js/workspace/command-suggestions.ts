@@ -65,10 +65,9 @@ export const commandSuggestions = (
       step: 'ready',
     })
   if (plane.control && plane.control !== 'local') {
-    if (plane.operations && !plane.operations.handoffOffered) return []
     add(
       'REL',
-      'Accept release',
+      plane.operations?.handoffOffered ? 'Accept release' : 'Ready for handoff',
       'Aircraft is on another frequency. Accept its return before issuing instructions.',
       120
     )

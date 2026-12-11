@@ -185,7 +185,10 @@ export class Canvas implements RadarDisplay {
       .includes(this.filters.filter.toUpperCase())
     g.symbol.visible = visible
     g.trail.visible = visible && this.filters.trails
-    g.annotation.visible = visible && this.filters.labels
+    g.annotation.visible =
+      visible &&
+      this.filters.labels &&
+      (!g.plane.control || g.plane.control === 'local')
   }
   async init() {
     const canvas =
@@ -788,7 +791,7 @@ export class Canvas implements RadarDisplay {
       const p = project(track.latitude, track.longitude, this.parameters)
       this.pendingTracks
         .rect(p.x, p.y, 6, 6)
-        .stroke({ color: 0x80a090, width: 1, alpha: 0.7 })
+        .stroke({ color: 0x80a090, width: 1, alpha: 0.3 })
       const nose = new LatLon(track.latitude, track.longitude).destinationPoint(
         (Math.max(track.speed, 20) / 60) * 1852,
         track.heading
@@ -797,7 +800,7 @@ export class Canvas implements RadarDisplay {
       this.pendingTracks
         .moveTo(p.x + 3, p.y + 3)
         .lineTo(q.x, q.y)
-        .stroke({ color: 0x80a090, width: 1, alpha: 0.7 })
+        .stroke({ color: 0x80a090, width: 1, alpha: 0.3 })
     }
     this.pendingTracks.eventMode = 'none'
     this.invalidate()

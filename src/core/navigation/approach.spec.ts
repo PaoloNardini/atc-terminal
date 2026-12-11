@@ -961,9 +961,13 @@ it('retains a published fly-over requirement instead of turning early at that fi
   }
 })
 
-it.each([-90, 90])(
-  'joins the short LIRQ I05-Z entry-to-FAF segment from side %s without a full-circle correction',
-  (side) => {
+it.each(
+  [-90, 90, 0, -20, 20].flatMap((side) =>
+    ['I05-Y', 'I05-Z'].map((procedure) => ({ side, procedure }))
+  )
+)(
+  'joins LIRQ $procedure from side $side without a full-circle correction',
+  ({ side, procedure }) => {
     // Retain the source lateral geometry; a simple missed-climb stub keeps this fixture self-contained.
     const scenario = new Scenario()
     scenario.name = 'LIRQ-entry-regression'
@@ -1013,7 +1017,7 @@ it.each([-90, 90])(
       })
     })
     const route = Object.assign(new AtsRoute(), {
-      name: 'I05-Z',
+      name: procedure,
       icao: 'LIRQ',
       type: RouteType.FINAL,
       runwayName: '05',
@@ -1048,18 +1052,27 @@ it.each([-90, 90])(
       plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
       plane.setCurrentHeadingDegrees(origin.bearingTo(entry))
       plane.setCurrentAltitudeFeet(3000)
-      plane.setCurrentSpeedKts(220)
-      plane.setSpeedKts(220)
+      plane.setCurrentSpeedKts(Math.abs(side) < 30 ? 260 : 220)
+      plane.setSpeedKts(Math.abs(side) < 30 ? 260 : 220)
       sim.applyCommand({
         planeId: plane.id,
-        action: { type: 'approach', runway: '05', procedure: 'I05-Z' },
+        action: { type: 'approach', runway: '05', procedure },
       })
+      const reports: string[] = []
       let last = plane.heading,
         rotation = 0,
         early = false,
         captured = false
       for (let seconds = 0; seconds < 400; seconds += 2) {
-        sim.tick(2)
+        const tick = sim.tick(2)
+        reports.push(...tick.communications.map((m) => m.text))
+        if (
+          plane.navigation.approach?.reversal &&
+          plane.navigation.approach.reversal.stage !== 'slow'
+        ) {
+          expect(plane.speed).toBeGreaterThanOrEqual(220)
+          expect(plane.speed).toBeLessThanOrEqual(220 + 2)
+        }
         rotation += Math.abs(headingDifference(last, plane.heading))
         last = plane.heading
         early ||= !!plane.navigation.flyBy
@@ -1068,9 +1081,25 @@ it.each([-90, 90])(
           break
         }
       }
-      expect(early).toBe(true)
+      expect(early || Math.abs(side) < 30).toBe(true)
       expect(captured).toBe(true)
-      expect(rotation).toBeLessThan(180)
+      expect(rotation).toBeLessThan(Math.abs(side) < 30 ? 300 : 180)
+      if (Math.abs(side) < 30) {
+        expect(
+          reports.filter((text) =>
+            /turning (left|right) to \d{3} to intercept/.test(text)
+          ).length
+        ).toBe(2)
+        expect(() =>
+          sim.applyCommand({ planeId: plane.id, action: { type: 'roger' } })
+        ).not.toThrow()
+        sim.applyCommand({
+          planeId: plane.id,
+          action: { type: 'heading', heading: 270 },
+        })
+        expect(plane.navigation.approach).toBeUndefined()
+        expect(plane.navigation.mode).toBe('vector')
+      }
       expect(plane.navigation.orbit).toBeUndefined()
       expect(plane.pilotRadio.descentRecovery).toBeUndefined()
     } finally {
@@ -1158,3 +1187,65 @@ it('reports a departure level once despite repeated level/descent corrections du
     sim.dispose()
   }
 })
+
+it.each(['roger', 'heading'] as const)(
+  'accepts ATC %s during a final reversal',
+  (reply) => {
+    const { sim, plane, route } = setup('I16RY')
+    try {
+      const entry = new LatLon(
+        route.legs[0].coordinate!.getLatitude(),
+        route.legs[0].coordinate!.getLongitude()
+      )
+      const next = new LatLon(
+        route.legs[1].coordinate!.getLatitude(),
+        route.legs[1].coordinate!.getLongitude()
+      )
+      const course = entry.bearingTo(next)
+      const origin = entry.destinationPoint(1852, course)
+      plane.setCoordinate(new Coordinate(origin.lat, origin.lon))
+      plane.setCurrentHeadingDegrees((course + 180) % 360)
+      plane.setCurrentSpeedKts(250)
+      sim.applyCommand({
+        planeId: plane.id,
+        action: {
+          type: 'approach',
+          runway: route.runwayName!,
+          procedure: route.name,
+        },
+      })
+      if (plane.pilotRadio.pendingApproach)
+        sim.applyCommand({ planeId: plane.id, action: { type: 'confirm' } })
+      const messages: string[] = []
+      for (
+        let t = 0;
+        t < 90 && !messages.some((text) => text.includes('to intercept'));
+        t += 2
+      )
+        messages.push(...sim.tick(2).communications.map((m) => m.text))
+      expect(plane.navigation.approach?.reversal).toBeDefined()
+      expect(
+        messages.some((text) =>
+          /turning (left|right) to \d{3} to intercept/.test(text)
+        )
+      ).toBe(true)
+      sim.applyCommand({
+        planeId: plane.id,
+        action:
+          reply === 'roger'
+            ? { type: 'roger' }
+            : { type: 'heading', heading: 270 },
+      })
+      sim.tick(2)
+      if (reply === 'roger')
+        expect(plane.navigation.approach?.reversal).toBeDefined()
+      else {
+        expect(plane.navigation.approach).toBeUndefined()
+        expect(plane.navigation.mode).toBe('vector')
+        expect(plane.heading_target).toBe(270)
+      }
+    } finally {
+      sim.dispose()
+    }
+  }
+)

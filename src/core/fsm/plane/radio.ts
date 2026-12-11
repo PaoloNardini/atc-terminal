@@ -27,6 +27,7 @@ export const newPilotRadio = () => ({
     | undefined,
   turnQuestion: undefined as string | undefined,
   descentReports: [] as string[],
+  interceptReports: [] as string[],
   proposal: undefined as PilotProposal | undefined,
   holding: undefined as
     | {

@@ -1,3 +1,4 @@
+import { checkInMessage } from './core/check-in'
 import { atcRadioMessage, radioSpeech, timeGreeting } from './core/phraseology'
 import { stationName, awaitPilotAnswer } from './core/pilot-radio'
 import { pilotReadback } from './core/readback'
@@ -155,8 +156,9 @@ export const createApplication = (
     })
     if (aircraft && plane && result.status !== 'error' && actions.length) {
       const checkIn = actions.length === 1 && actions[0].type === 'release'
+      if (checkIn && plane.control !== 'local') return result
       const replyText = checkIn
-        ? `${aircraft.callsign}, ${aircraft.station}, with you, good ${aircraft.greeting}.`
+        ? checkInMessage(context, plane, simulation.utcNow)
         : formatRadioAltitudeUnits(
             pilotReadback(aircraft, actions, result),
             aircraft
@@ -171,6 +173,7 @@ export const createApplication = (
         altitude.feet !== aircraft.altitude
       )
         plane.actor.send({ type: 'Altitude read back', target: altitude.feet })
+      if (checkIn) plane.updateRadio({ awaitingCheckIn: false })
       if (checkIn)
         awaitPilotAnswer(context, plane, { kind: 'check-in', key: 'check-in' })
       const recoveryRequest =

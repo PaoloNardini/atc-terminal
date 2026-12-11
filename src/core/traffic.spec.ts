@@ -465,3 +465,46 @@ it.each([0, 0.99])(
     ).toBe('departure')
   }
 )
+
+it('brings a planned arrival handoff forward after two minutes of early REL coordination', async () => {
+  const simulation = new Simulation({ random: seededRandom(42) })
+  try {
+    simulation.installScenario(
+      await makeScenarioGateway().loadScenarioByName('ROME')
+    )
+    simulation.startTraffic(1)
+    const flight = simulation.context.traffic.flights.find(
+      (f) => f.direction === 'arrival' && f.handoffSeconds > 400
+    )!
+    expect(flight).toBeDefined()
+    flight.releaseRequested = true
+    flight.releaseRequestedAt = simulation.context.elapsedSeconds
+    simulation.tick(1)
+    const plane = simulation.context.planes.find(
+      (p) => p.scheduleId === flight.id
+    )!
+    expect(plane).toBeDefined()
+    expect(plane.control).toBe('enroute')
+    const fix = plane.operations.clearance.route!.legs.find(
+      (leg) => leg.identifier === plane.operations.handoff!.fix
+    )!.coordinate!
+    const distance = () =>
+      plane
+        .getLatLon()
+        .distanceTo(new LatLon(fix.getLatitude(), fix.getLongitude())) / 1852
+    expect(distance()).toBeGreaterThan(1)
+    advance(simulation, 118)
+    expect(plane.control).toBe('enroute')
+    simulation.tick(1)
+    expect(plane.control).toBe('local')
+    expect(distance()).toBeGreaterThan(1)
+    expect(simulation.context.elapsedSeconds).toBeLessThan(
+      flight.handoffSeconds
+    )
+    plane.control = 'enroute'
+    simulation.tick(2)
+    expect(plane.control).toBe('enroute')
+  } finally {
+    simulation.dispose()
+  }
+})

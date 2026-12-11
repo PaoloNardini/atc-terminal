@@ -1,8 +1,9 @@
+import { checkInMessage } from './check-in'
 import type { Context } from './entities/Context'
 import type { Plane } from './entities/Plane'
 import type { Communication } from '../shared/protocol'
-import { radioSpeech, timeGreeting } from './phraseology'
-import { stationName, radioAirport } from './airport-radio'
+import { radioSpeech } from './phraseology'
+import { radioAirport } from './airport-radio'
 import { formatRadioAltitudeUnits } from '../shared/altitude-units'
 export { stationName } from './airport-radio'
 export const RADIO_REPLY_WAIT_SECONDS = 10
@@ -39,7 +40,11 @@ export const pilotRadioMessages = (
 ): Communication[] => {
   const now = context.elapsedSeconds
   if (
-    !context.planes.some((p) => p.pilotRadio.descentReports.length) &&
+    !context.planes.some(
+      (p) =>
+        p.pilotRadio.descentReports.length ||
+        p.pilotRadio.interceptReports.length
+    ) &&
     context.radioChannel.waitingFor &&
     now < context.radioChannel.until
   )
@@ -59,12 +64,17 @@ export const pilotRadioMessages = (
         ? { ...plane.pilotRadio.holding }
         : undefined,
       descentReports: [...plane.pilotRadio.descentReports],
+      interceptReports: [...plane.pilotRadio.interceptReports],
     }
     let text: string,
       kind: 'check-in' | 'request' | 'report',
       key: string,
       reason: 'descent' | 'higher' | 'onward' | undefined
-    if (state.descentReports.length) {
+    if (state.interceptReports.length) {
+      text = `${plane.callsign}, ${state.interceptReports.shift()}.`
+      kind = 'report'
+      key = 'intercept-report'
+    } else if (state.descentReports.length) {
       text = `${plane.callsign}, ${state.descentReports.shift()}.`
       kind = 'report'
       key = 'descent-report'
@@ -78,7 +88,7 @@ export const pilotRadioMessages = (
       )
         continue
       state.awaitingCheckIn = false
-      text = `${plane.callsign}, ${stationName(context, plane)}, with you, good ${timeGreeting(utcMillis)}.`
+      text = checkInMessage(context, plane, utcMillis)
       kind = 'check-in'
       key = 'check-in'
     } else {

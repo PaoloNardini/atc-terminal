@@ -42,7 +42,14 @@ const clone = (c: AirplaneContext): AirplaneContext => ({
       ...c.navigation.holding,
       holding_points: [...c.navigation.holding.holding_points],
     },
-    approach: c.navigation.approach ? { ...c.navigation.approach } : undefined,
+    approach: c.navigation.approach
+      ? {
+          ...c.navigation.approach,
+          reversal: c.navigation.approach.reversal
+            ? { ...c.navigation.approach.reversal }
+            : undefined,
+        }
+      : undefined,
     legProgress: c.navigation.legProgress
       ? { ...c.navigation.legProgress }
       : undefined,
@@ -51,6 +58,7 @@ const clone = (c: AirplaneContext): AirplaneContext => ({
     ...c.pilotRadio,
     holding: c.pilotRadio.holding ? { ...c.pilotRadio.holding } : undefined,
     descentReports: [...c.pilotRadio.descentReports],
+    interceptReports: [...c.pilotRadio.interceptReports],
   },
   operations: {
     ...c.operations,

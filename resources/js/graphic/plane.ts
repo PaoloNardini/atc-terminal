@@ -63,6 +63,9 @@ export class PlaneGraphic {
     const q = project(tail.lat, tail.lon, view)
     this.direction = { x: p.x - q.x, y: p.y - q.y }
     this.directionZoom = undefined
+    const local = !plane.control || plane.control === 'local'
+    this.symbol.alpha = this.trail.alpha = local ? 1 : 0.35
+    this.annotation.visible = local
     this.drawSymbol()
     const altitude = Math.floor(plane.fl / 100),
       target = Math.floor(plane.fl_cleared / 100)

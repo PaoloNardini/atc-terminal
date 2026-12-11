@@ -442,7 +442,12 @@ export class Simulation {
       if (
         flight.status !== 'scheduled' ||
         flight.planeId ||
-        flight.handoffSeconds - (flight.groundDurationSeconds ?? 180) > now
+        Math.min(
+          flight.handoffSeconds - (flight.groundDurationSeconds ?? 180),
+          flight.direction === 'arrival' && flight.releaseRequested
+            ? (flight.releaseRequestedAt ?? now)
+            : Infinity
+        ) > now
       )
         continue
       const runway = this.context.scenario.runways.find(
@@ -486,7 +491,8 @@ export class Simulation {
           flight.direction === 'departure'
             ? runway.coordinate1
             : routePoint.destinationPoint(
-                ((speed * (flight.groundDurationSeconds ?? 180)) / 3600) * 1852,
+                ((speed * Math.max(0, flight.handoffSeconds - now)) / 3600) *
+                  1852,
                 (heading + 180) % 360
               )
         const limit = [...route.legs].reverse().find((s) => s.coordinate)
@@ -577,6 +583,13 @@ export class Simulation {
                 : undefined,
           },
         })
+        if (flight.releaseRequested)
+          plane.execute({
+            type: 'command',
+            action: { type: 'release' },
+            scenario: this.context.scenario,
+            now: flight.releaseRequestedAt ?? now,
+          })
         flight.planeId = plane.id
         this.context.planes.push(plane)
       } catch (error) {

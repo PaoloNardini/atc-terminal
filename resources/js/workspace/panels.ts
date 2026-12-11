@@ -887,11 +887,19 @@ export class PanelRenderer implements IContentRenderer {
       list.replaceChildren(arrivals, departures, other)
       for (const plane of planes) {
         const row = stripRow(stripKey(plane))
-        row.className = 'flight-strip'
+        const local = !plane.control || plane.control === 'local'
+        const offered = plane.operations?.handoffOffered
+        row.className = `flight-strip ${local ? 'on-frequency' : offered ? 'handoff-ready' : 'awaiting-handoff'}`
+        const elapsed = Math.max(
+          0,
+          state.time.elapsedSeconds -
+            (plane.operations?.handoffOfferedAt ?? state.time.elapsedSeconds)
+        )
+        row.style.animationDelay = `-${elapsed}s`
         row.dataset.planeId = plane.id
         if (plane.scheduleId) row.dataset.flightId = plane.scheduleId
         row.textContent = `${plane.callsign}  ${plane.aircraft}${plane.category ? ` · ${plane.category}` : ''}  ${plane.phase ?? ''}\nFL ${Math.floor(plane.fl / 100)} → ${Math.floor(plane.fl_target / 100)}  ·  ${Math.floor(plane.speed)} → ${Math.floor(plane.speed_target)} kt  ·  HDG ${Math.floor(plane.heading)} → ${Math.floor(plane.heading_target)}\n${plane.departure ?? '—'} → ${plane.destination ?? '—'}  ·  ${plane.procedure ?? plane.navigation?.mode ?? 'Vector'}`
-        row.textContent += `\n${plane.control === 'tower' ? 'TWR frequency' : plane.control === 'enroute' ? 'ATC frequency' : 'On frequency'}${plane.squack ? ` · SQ ${plane.squack}` : ''}${plane.identifying ? ' · IDENT' : ''}`
+        row.textContent += `\n${plane.control === 'tower' ? 'TWR frequency' : plane.control === 'enroute' ? 'ATC frequency' : 'On frequency'}${plane.operations?.releaseRequested && plane.control !== 'local' ? ` · REL coordinating${plane.operations?.releaseReadyAt !== undefined ? ` · ${Math.max(0, Math.ceil(plane.operations.releaseReadyAt - state.time.elapsedSeconds))}s` : ''}` : ''}${plane.squack ? ` · SQ ${plane.squack}` : ''}${plane.identifying ? ' · IDENT' : ''}`
         row.setAttribute(
           'aria-pressed',
           String(plane.id === this.settings.selectedPlaneId)
@@ -920,7 +928,7 @@ export class PanelRenderer implements IContentRenderer {
         row.className = 'flight-strip inactive-strip'
         row.dataset.flightId = flight.id
         delete row.dataset.planeId
-        row.textContent = `${flight.callsign}  ${flight.aircraft}${flight.category ? ` · ${flight.category}` : ''} · ${flight.status === 'blocked' ? 'Blocked' : 'Planned'}\n${flight.departure} → ${flight.destination} · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)}${flight.issue ? ` · ${flight.issue}` : ''}`
+        row.textContent = `${flight.callsign}  ${flight.aircraft}${flight.category ? ` · ${flight.category}` : ''} · ${flight.status === 'blocked' ? 'Blocked' : 'Planned'}\n${flight.departure} → ${flight.destination} · ${flight.procedure} / RWY ${flight.runway}\n${flightTiming(flight, state.time.elapsedSeconds)}${flight.releaseRequested ? ' · REL ready, awaiting handoff' : ''}${flight.issue ? ` · ${flight.issue}` : ''}`
         ;(flight.direction === 'arrival' ? arrivals : departures).append(row)
       }
       for (const group of [arrivals, departures, other])

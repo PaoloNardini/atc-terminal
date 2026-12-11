@@ -60,6 +60,9 @@ export type FlightOperations = {
     speed?: number
     minimumAltitude?: number
     maximumAltitude?: number
+    readyRequested?: boolean
+    readyAt?: number
+    offeredAt?: number
     offered: boolean
     accepted: boolean
   }

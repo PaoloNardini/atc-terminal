@@ -152,3 +152,18 @@ maintains heading/level until new instructions. Lateral alignment never requests
 360 turns. The existing high-on-profile request remains specific to excessive descent;
 360 descent recovery requires the explicit ATC clearance documented above. Published missed
 approach behavior remains separate from this entry-turn logic.
+
+### Final-course reversals
+
+An ILS/RNAV aircraft approaching the entry fix from the reciprocal direction can
+reposition with a teardrop instead of abandoning the approach. It maintains level
+and slows (or accelerates) to its aircraft profile's approach speed before turning.
+The teardrop flies an offset outbound course, extends outside the entry fix with
+space for the turn radius, then makes a directed 210-degree turn inbound. This
+allows a turn beyond 180 degrees while keeping each planned turn within 300 degrees.
+Ordinary fly-by tangent anticipation retains its geometric limits.
+
+The pilot reports each maneuver heading, for example “turning left to 048 to
+intercept”. These are reports: ATC may answer `ROGER` while the maneuver continues,
+or issue a heading to cancel the maneuver and take over with vectors. Published
+missed approaches and conventional procedure turns retain their own leg guidance.

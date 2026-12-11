@@ -7,6 +7,7 @@ import {
 import type { ApproachState } from './approach'
 import {
   approachTurnLead,
+  guideFinalReversal,
   approachFixAltitudeSatisfied,
   approachFixPassed,
 } from './approach-turn'
@@ -531,6 +532,7 @@ export const updateGuidance = (plane: Plane, previous?: LatLon) => {
     return
   }
   if (nav.mode === 'procedure' && guideExtendedLeg(plane, previous)) return
+  if (guideFinalReversal(plane)) return
   if (nav.flyBy) {
     if (Math.abs(headingDifference(plane.heading, nav.flyBy.course)) > 2) {
       plane.turnToHeading(nav.flyBy.course, nav.flyBy.direction)

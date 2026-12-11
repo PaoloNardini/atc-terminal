@@ -190,14 +190,8 @@ it('requires transfer readiness and independent runway authority after a ground 
         fallback,
       },
     })
-    expect(() =>
-      plane.execute({
-        type: 'command',
-        action: { type: 'release' },
-        scenario,
-        now: 0,
-      })
-    ).toThrow('conditions')
+    expect(plane.control).toBe('tower')
+    expect(plane.operations.handoff?.offered).toBe(false)
     planeMove(plane, 10)
     expect(plane.motion.PHASE).toBe('Hold')
     expect(plane.operations.handoff?.offered).toBe(true)
@@ -488,24 +482,88 @@ it('offers arrival release only at or above the published floor even inside the 
     plane.setCurrentAltitudeFeet(8999)
     planeMove(plane, 0.01)
     expect(plane.operations.handoff?.offered).toBe(false)
-    expect(() =>
-      plane.execute({
-        type: 'command',
-        action: { type: 'release' },
-        scenario,
-        now: 0,
-      })
-    ).toThrow('handoff conditions')
-    plane.setCurrentAltitudeFeet(9000)
-    planeMove(plane, 0.01)
-    expect(plane.operations.handoff?.offered).toBe(true)
     plane.execute({
       type: 'command',
       action: { type: 'release' },
       scenario,
       now: 0,
     })
+    expect(plane.operations.handoff?.readyRequested).toBe(true)
+    expect(plane.control).toBe('enroute')
+    expect(plane.pilotRadio.awaitingCheckIn).toBe(false)
+    plane.setCurrentAltitudeFeet(9000)
+    planeMove(plane, 0.01)
+    expect(plane.operations.handoff?.offered).toBe(true)
+    expect(plane.operations.handoff?.accepted).toBe(false)
+    expect(plane.control).toBe('enroute')
+    // The coordinated minimum still gates an early transfer after its delay.
+    plane.setCurrentAltitudeFeet(8999)
+    planeMove(plane, 120)
+    expect(plane.control).toBe('enroute')
+    plane.setCurrentAltitudeFeet(9000)
+    planeMove(plane, 0.01)
+    expect(plane.pilotRadio.awaitingCheckIn).toBe(true)
     expect(plane.control).toBe('local')
+  } finally {
+    plane.dispose()
+  }
+})
+
+it('pre-accepts a tower departure without granting runway authority or radio contact before Hold', () => {
+  const { plane, scenario, route, runway, fallback } = fixture()
+  try {
+    plane.execute({
+      type: 'flight',
+      flight: {
+        direction: 'departure',
+        origin: 'TEST',
+        destination: 'REMOTE',
+        route: Object.assign(new AtsRoute(), route, { type: RouteType.SID }),
+        runway,
+        now: 0,
+        groundDuration: 10,
+        altitude: 3000,
+        speed: 180,
+        position: new Coordinate(0, 0),
+        heading: 90,
+        fallback,
+      },
+    })
+    plane.execute({
+      type: 'command',
+      action: { type: 'release' },
+      scenario,
+      now: 0,
+    })
+    expect(plane.control).toBe('tower')
+    expect(plane.operations.handoff?.readyRequested).toBe(true)
+    expect(plane.operations.handoff?.accepted).toBe(false)
+    expect(() =>
+      plane.execute({
+        type: 'command',
+        action: { type: 'heading', heading: 180 },
+        scenario,
+        now: 0,
+      })
+    ).toThrow('another frequency')
+    planeMove(plane, 9)
+    expect(plane.control).toBe('tower')
+    planeMove(plane, 1)
+    expect(plane.control).toBe('tower')
+    for (let t = 10; t < 119; t++) planeMove(plane, 1)
+    expect(plane.control).toBe('tower')
+    planeMove(plane, 1)
+    expect(plane.control).toBe('local')
+    expect(plane.operations.handoff).toMatchObject({
+      offered: true,
+      accepted: true,
+      offeredAt: 10,
+      readyAt: 120,
+      readyRequested: false,
+    })
+    expect(plane.pilotRadio.awaitingCheckIn).toBe(true)
+    expect(plane.operations.clearance.permissions.takeoff).toBe(false)
+    expect(plane.speed).toBe(0)
   } finally {
     plane.dispose()
   }

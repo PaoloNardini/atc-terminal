@@ -36,6 +36,18 @@
 
 [x] Read the published Transition Level / Transition Altitude, show them in the METAR panel, and consider them in radio communications. All altitudes at or below the transitions must be specified and read in feet and not as FL (e.g. FL 3000 instead of FL 30). Radio communications specify the unit (e.g FL 3000 -> "Descent to Three-thousands feet"). The radar plot will show always as abbreviated (3000 feets -> 30).
 
+[x] Change the intercept procedures to allow turns up to 300° to intercept the final coarse, also a drop turn could be performed to reverse the direction. Be sure to perform such manouvers at low speed (near but not below the approach speed). Plane must communicate to ATC the turns with new heading (e.g. "turning right to 270 to intercept") and the ATC could correct heding or just answer "roger".
+
+[x] For planes not yet released by other ATC (Enroute ATC or TWR) you should:
+  - Show the strip grayed
+  - Show the plane icon low intensity without any label
+  - When the plane is ready to be released by other ATC (hand-off) let the strip flash 5 times and become light yellow coloured.
+  - When the ATC send "<plane> REL" command to accept release, the strip must become white and the plane icon start showing full labels.
+  - The ATC could send REL command even before the other ATC hand-off, to signal that it's ready for immediate hand-off to get radio contact to better coordinate the traffic.
+  - Early REL anticipates hand-off after approximately 1–3 minutes of ATC coordination and frequency switching (implemented as two simulated minutes).
+  - Automatic hand-off for arrivals planes must occurs at or before the initial approach fix.
+  - Hand-off planes must announce their release with the phrase "<callsign> <plane-id> with you good-<morning|afternoon|evening>, <present position> inbound to <next fix>, [crossing|descending to|maintaining] level <current-level>".
+
 ## Implemented behavior
 
 - Left-button hold previews the route; release/cancellation/focus loss hides it and restores
@@ -127,3 +139,26 @@ playback ownership and pre-handoff tracks. Actual audible OS voice output is not
 - Both `FL3000` and legacy `FL30` mean 3,000 feet. Command suggestions use the airport's
   cutoff, including altitude-loss circles. Feet are spoken as whole altitudes, such as
   “three thousand feet”; radar altitude plots retain abbreviated hundreds.
+
+
+## Handoff presentation and coordination
+
+- Unreleased flights have gray strips and dim, unlabelled radar symbols. An offered
+  handoff flashes the strip five times, then leaves it light yellow. Accepted flights
+  have white strips and normal radar labels. The server supplies the offer time so
+  normal updates do not restart the flash sequence.
+- `REL` accepts an existing offer immediately. Before an offer, it requests an earlier
+  transfer with a two-minute simulated coordination/frequency-change delay. It also
+  works for a planned flight before its aircraft is instantiated. Repeating `REL`
+  preserves the original deadline. Arrivals can transfer before the normal handoff
+  fix, subject to coordinated altitude/speed bounds; departures still require the
+  runway holding point. `REL` grants no runway movement or takeoff authority.
+- Without early `REL`, arrival handoff is offered within one nautical mile before the
+  STAR entry, upstream of the approach. Offers remain visible after passing the fix.
+- Pilot check-ins use the receiving station, aircraft callsign, UTC greeting, position
+  relative to a route fix, next fix, and current level with climb/descent information.
+  Ground departures report their runway holding point. Early coordination generates
+  no pilot check-in until the aircraft switches frequency.
+
+Validation: 42 Jest suites / 370 tests, server and client typechecks, both production
+builds, and a private Chrome check of gray, five-flash yellow, and white strip states.

@@ -25,6 +25,37 @@ import {
   MAX_APPROACH_DESCENT_FPM,
 } from './approach'
 import { routeLimit, type Coordination } from './contracts'
+const acceptHandoff = (plane: AircraftDraft) => {
+  const c = plane.state,
+    ops = c.operations
+  const resumeProfile = !!ops.handoff && !ops.handoff.accepted
+  ops.control = 'local'
+  ops.responsibility = 'local'
+  if (ops.handoff) {
+    ops.handoff.accepted = true
+    ops.handoff.readyRequested = false
+  }
+  c.pilotRadio.awaitingCheckIn = true
+  // A leg may have sequenced while the previous controller held the release level.
+  const step = c.navigation.steps[Math.max(0, c.navigation.index)]
+  if (
+    resumeProfile &&
+    !c.GROUND &&
+    !c.navigation.approach &&
+    step?.altitude_1 !== undefined &&
+    step.altitude_constraint
+  ) {
+    const a = step.altitude_1,
+      b = step.altitude_2 ?? a
+    plane.setTargetAltitudeFeet(
+      step.altitude_constraint === 3
+        ? Math.min(c.FL, a)
+        : step.altitude_constraint === 4
+          ? Math.max(Math.min(a, b), Math.min(Math.max(a, b), c.FL))
+          : a
+    )
+  }
+}
 const numeric = (n: number, max: number) => {
   if (!Number.isFinite(n) || n < 0 || n > max)
     throw Error(`Value must be between 0 and ${max}`)
@@ -129,15 +160,15 @@ export const executeClearance = (
       c.pilotRadio.descentRecovery = undefined
       break
     case 'release':
-      if (ops.handoff && !ops.handoff.offered)
-        throw Error('Aircraft has not reached the offered handoff conditions')
-      ops.control = 'local'
-      ops.responsibility = 'local'
-      if (ops.handoff) {
-        if (ops.handoff.revision !== clearance.revision)
-          throw Error('Handoff offer is stale')
-        ops.handoff.accepted = true
+      if (ops.handoff && !ops.handoff.offered) {
+        ops.handoff.readyRequested = true
+        ops.handoff.readyAt ??= now + 120
+        c.pilotRadio.lastCommand = now
+        return
       }
+      if (ops.handoff && ops.handoff.revision !== clearance.revision)
+        throw Error('Handoff offer is stale')
+      acceptHandoff(plane)
       break
     case 'handoff':
       if (c.GROUND)
@@ -289,6 +320,7 @@ export const executeClearance = (
       clearance.permissions.landing = false
       break
     case 'heading':
+      c.pilotRadio.interceptReports = []
       c.PHASE = 'Cruise'
       clearance.route = undefined
       clearance.limit = undefined
@@ -470,7 +502,8 @@ export const executeClearance = (
   ops.issue = undefined
   c.pilotRadio.awaitingReply = undefined
   c.pilotRadio.lastCommand = now
-  c.pilotRadio.awaitingCheckIn = false
+  c.pilotRadio.awaitingCheckIn =
+    action.type === 'release' && ops.control === 'local'
 }
 export const coordinateClearance = (
   plane: AircraftDraft,
@@ -661,6 +694,8 @@ export const coordinateClearance = (
       : undefined,
     altitude,
     speed,
+    readyRequested: ops.handoff?.readyRequested,
+    readyAt: ops.handoff?.readyAt,
     offered: false,
     accepted: false,
   }
@@ -749,18 +784,36 @@ export const advanceLifecycle = (
         : undefined
     // Departure transfer happens at the holding point, before airborne targets
     // can be flown. Incoming airborne flights must meet their coordinated terms.
-    h.offered = c.isDeparting
-      ? c.PHASE === 'Hold'
-      : (h.altitude === undefined || Math.abs(c.FL - h.altitude) <= 500) &&
-        (h.minimumAltitude === undefined || c.FL >= h.minimumAltitude) &&
-        (h.maximumAltitude === undefined || c.FL <= h.maximumAltitude) &&
-        (h.speed === undefined || Math.abs(c.KTS - h.speed) <= 10) &&
-        (!h.fix ||
-          (!!fix &&
-            plane
-              .getLatLon()
-              .distanceTo(new LatLon(fix.getLatitude(), fix.getLongitude())) <=
-              1852))
+    h.offered =
+      h.offered ||
+      (c.isDeparting
+        ? c.PHASE === 'Hold'
+        : (h.altitude === undefined || Math.abs(c.FL - h.altitude) <= 500) &&
+          (h.minimumAltitude === undefined || c.FL >= h.minimumAltitude) &&
+          (h.maximumAltitude === undefined || c.FL <= h.maximumAltitude) &&
+          (h.speed === undefined || Math.abs(c.KTS - h.speed) <= 10) &&
+          (!h.fix ||
+            (!!fix &&
+              plane
+                .getLatLon()
+                .distanceTo(
+                  new LatLon(fix.getLatitude(), fix.getLongitude())
+                ) <= 1852)))
+    if (h.offered) h.offeredAt ??= now
+    const coordinated =
+      h.readyRequested &&
+      now >= (h.readyAt ?? Infinity) &&
+      (c.isDeparting
+        ? c.PHASE === 'Hold'
+        : (h.altitude === undefined || Math.abs(c.FL - h.altitude) <= 500) &&
+          (h.minimumAltitude === undefined || c.FL >= h.minimumAltitude) &&
+          (h.maximumAltitude === undefined || c.FL <= h.maximumAltitude) &&
+          (h.speed === undefined || Math.abs(c.KTS - h.speed) <= 10))
+    if (coordinated) {
+      h.offered = true
+      h.offeredAt ??= now
+      acceptHandoff(plane)
+    }
   }
   if (c.identifiedUntil !== undefined && now >= c.identifiedUntil)
     c.identifiedUntil = undefined

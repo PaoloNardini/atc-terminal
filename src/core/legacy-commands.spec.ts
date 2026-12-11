@@ -171,3 +171,40 @@ it('reports partial application when a combined command crosses a frequency hand
     await app.close()
   }
 })
+
+it('accepts early REL for a planned strip once and keeps identity fencing', async () => {
+  const { makeScenarioGateway } =
+    await import('../infrastructure/navdata/plainTextGateway/Scenario')
+  const app = createApplication()
+  try {
+    app.simulation.installScenario(
+      await makeScenarioGateway().loadScenarioByName('ROME')
+    )
+    app.simulation.startTraffic(1)
+    const flight = app.context.traffic.flights.find(
+      (f) => !f.planeId && f.direction === 'arrival'
+    )!
+    expect(flight).toBeDefined()
+    const command = (planeId?: string) =>
+      app.useCases.handleCommand({
+        context: app.context,
+        useCases: app.useCases,
+        msgType: SocketMsgType.MSG_TALK,
+        msgPayload: `${flight.callsign} REL`,
+        planeId,
+      })
+    expect((await command('stale-plane')).result.status).toBe('error')
+    expect(flight.releaseRequested).toBeUndefined()
+    expect((await command()).result.status).toBe('success')
+    expect(flight.releaseRequestedAt).toBe(0)
+    app.context.elapsedSeconds = 10
+    expect((await command()).result.status).toBe('success')
+    expect(flight.releaseRequestedAt).toBe(0)
+    app.simulation.tick(1)
+    const plane = app.context.planes.find((p) => p.scheduleId === flight.id)!
+    expect(plane.control).toBe('enroute')
+    expect(plane.operations.handoff?.readyAt).toBe(120)
+  } finally {
+    await app.close()
+  }
+})

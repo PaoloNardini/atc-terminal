@@ -114,6 +114,8 @@ export const ScheduledFlight = t.intersection([
   }),
   t.partial({
     planeId: t.string,
+    releaseRequested: t.boolean,
+    releaseRequestedAt: finite,
     category: t.keyof({ light: null, medium: null, heavy: null }),
     actualHandoffSeconds: finite,
     groundDurationSeconds: finite,
@@ -246,6 +248,9 @@ export const PlaneSnapshot = t.intersection([
         speed: finite,
         nextFix: t.string,
         handoffFix: t.string,
+        handoffOfferedAt: finite,
+        releaseRequested: t.boolean,
+        releaseReadyAt: finite,
         handoffAltitude: finite,
         handoffSpeed: finite,
         holdAuthority: IssuedHold,
