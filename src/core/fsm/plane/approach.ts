@@ -360,7 +360,11 @@ export const clearApproach = (
 export const goAround = (plane: Plane, reason = 'ATC go-around') => {
   const nav = plane.navigation,
     app = nav.approach
-  if (!app || app.phase === 'missed' || nav.index < app.fafIndex)
+  if (
+    !app ||
+    app.phase === 'missed' ||
+    (nav.index < app.fafIndex && reason !== 'traffic on runway')
+  )
     throw Error(
       'Go-around requires an active final approach; use vectors to cancel a transition'
     )
@@ -392,6 +396,17 @@ export const goAround = (plane: Plane, reason = 'ATC go-around') => {
     missedStartIndex: bridge.length,
   }
   plane.setTargetAltitudeFeet(Math.max(plane.fl, firstAltitude))
+  const operations = plane.motion.operations
+  operations.control = 'local'
+  operations.responsibility = 'local'
+  if (operations.handoff) operations.handoff.accepted = true
+  operations.clearance.permissions.landing = false
+  plane.pilotRadio.awaitingCheckIn = false
+  plane.pilotRadio.awaitingReply = undefined
+  plane.pilotRadio.descentReports = []
+  plane.pilotRadio.interceptReports = [
+    `going around, ${reason}, flying missed approach, request instructions`,
+  ]
   plane.actor.send({ type: 'Go Around' })
 }
 

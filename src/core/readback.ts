@@ -1,5 +1,5 @@
 import type { AircraftAction } from './commands'
-import { radioAltitude } from '../shared/altitude-units'
+import { radioAltitude, radioLeavingAltitude } from '../shared/altitude-units'
 import { descentRecoveryRequest } from './fsm/plane/radio'
 import type { CommandResult } from '../shared/protocol'
 const heading = (degrees: number) =>
@@ -100,7 +100,7 @@ export const pilotReadback = (
     (phrase, index) => {
       const action = readbackActions[index]
       if (action.type === 'descentTurns')
-        return `${phrase}, leaving now ${radioAltitude(plane.altitude, plane)}`
+        return `${phrase}, leaving now ${radioLeavingAltitude(plane.altitude, plane)}`
       if (
         plane.descentRecovery &&
         ['approach', 'procedure', 'confirm'].includes(action.type)
@@ -117,7 +117,7 @@ export const pilotReadback = (
         action.feet === plane.altitude
       )
         return phrase
-      return `${action.feet > plane.altitude ? 'Climbing' : 'Descending'} to ${radioAltitude(action.feet, plane, true)}, leaving now ${plane.transitionAltitudeFeet !== undefined ? radioAltitude(plane.altitude, plane, true) : Math.round(plane.altitude / 100)}`
+      return `${action.feet > plane.altitude ? 'Climbing' : 'Descending'} to ${radioAltitude(action.feet, plane, true)}, leaving now ${plane.transitionAltitudeFeet !== undefined ? radioLeavingAltitude(plane.altitude, plane, true) : Math.round(plane.altitude / 100)}`
     }
   )
   return phrases.length ? `${phrases.join('; ')}, ${plane.callsign}.` : ''

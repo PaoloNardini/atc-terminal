@@ -25,6 +25,17 @@ import {
   MAX_APPROACH_DESCENT_FPM,
 } from './approach'
 import { routeLimit, type Coordination } from './contracts'
+const passedHandoffFix = (plane: AircraftDraft) => {
+  const fix = plane.state.operations.handoff?.fix
+  const index = plane.navigation.steps.findIndex(
+    (step) => step.identifier === fix
+  )
+  return (
+    !!fix &&
+    index >= 0 &&
+    (plane.navigation.index > index || plane.navigation.completed)
+  )
+}
 const acceptHandoff = (plane: AircraftDraft) => {
   const c = plane.state,
     ops = c.operations
@@ -35,7 +46,7 @@ const acceptHandoff = (plane: AircraftDraft) => {
     ops.handoff.accepted = true
     ops.handoff.readyRequested = false
   }
-  c.pilotRadio.awaitingCheckIn = true
+  c.pilotRadio.awaitingCheckIn = !c.pilotRadio.checkInSent
   // A leg may have sequenced while the previous controller held the release level.
   const step = c.navigation.steps[Math.max(0, c.navigation.index)]
   if (
@@ -160,7 +171,11 @@ export const executeClearance = (
       c.pilotRadio.descentRecovery = undefined
       break
     case 'release':
-      if (ops.handoff && !ops.handoff.offered) {
+      if (
+        ops.handoff &&
+        !ops.handoff.offered &&
+        !(!c.isDeparting && passedHandoffFix(plane))
+      ) {
         ops.handoff.readyRequested = true
         ops.handoff.readyAt ??= now + 120
         c.pilotRadio.lastCommand = now
@@ -503,7 +518,9 @@ export const executeClearance = (
   c.pilotRadio.awaitingReply = undefined
   c.pilotRadio.lastCommand = now
   c.pilotRadio.awaitingCheckIn =
-    action.type === 'release' && ops.control === 'local'
+    action.type === 'release' &&
+    ops.control === 'local' &&
+    !c.pilotRadio.checkInSent
 }
 export const coordinateClearance = (
   plane: AircraftDraft,
@@ -777,7 +794,7 @@ export const advanceLifecycle = (
       ops.issue = 'Onward clearance and pre-cleared holding authority required'
     }
   }
-  if (ops.handoff && ops.control !== 'local') {
+  if (ops.handoff && !ops.handoff.accepted && ops.control !== 'local') {
     const h = ops.handoff,
       fix = h.fix
         ? clearance.route?.legs.find((s) => s.identifier === h.fix)?.coordinate
@@ -793,13 +810,17 @@ export const advanceLifecycle = (
           (h.maximumAltitude === undefined || c.FL <= h.maximumAltitude) &&
           (h.speed === undefined || Math.abs(c.KTS - h.speed) <= 10) &&
           (!h.fix ||
+            passedHandoffFix(plane) ||
             (!!fix &&
               plane
                 .getLatLon()
                 .distanceTo(
                   new LatLon(fix.getLatitude(), fix.getLongitude())
                 ) <= 1852)))
-    if (h.offered) h.offeredAt ??= now
+    if (h.offered && h.offeredAt === undefined) {
+      h.offeredAt = now
+      if (!c.pilotRadio.checkInSent) c.pilotRadio.awaitingCheckIn = true
+    }
     const coordinated =
       h.readyRequested &&
       now >= (h.readyAt ?? Infinity) &&

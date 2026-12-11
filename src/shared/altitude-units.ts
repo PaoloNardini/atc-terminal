@@ -11,6 +11,17 @@ export const radioAltitude = (
     ? `${Math.round(feet)} feet`
     : `${compact ? 'FL' : 'flight level'} ${Math.round(feet / 100)}`
 
+/** Round measured leaving altitudes while preserving exact clearance targets. */
+export const radioLeavingAltitude = (
+  feet: number,
+  airport?: TransitionData,
+  compact = false
+) =>
+  airport?.transitionAltitudeFeet !== undefined &&
+  feet <= airport.transitionAltitudeFeet
+    ? `${Math.round(feet / 500) * 500} feet`
+    : radioAltitude(feet, airport, compact)
+
 export const altitudeCommand = (feet: number, airport?: TransitionData) =>
   airport?.transitionAltitudeFeet !== undefined &&
   feet <= airport.transitionAltitudeFeet
@@ -27,6 +38,18 @@ export const formatRadioAltitudeUnits = (
 ) => {
   if (airport?.transitionAltitudeFeet === undefined) return text
   return text
+    .replace(
+      /\b(leaving(?: now)? )(\d+) feet\b/gi,
+      (_all, prefix: string, feet: string) =>
+        prefix + `${Math.round(Number(feet) / 500) * 500} feet`
+    )
+    .replace(
+      /\b(leaving(?: now)? )(?:flight level|FL)\s+(\d{1,3})\b/gi,
+      (_all, prefix: string, level: string) => {
+        const feet = Number(level) * 100
+        return prefix + radioLeavingAltitude(feet, airport)
+      }
+    )
     .replace(
       /\b(flight level|FL)\s+(\d{1,3})\b/gi,
       (_all, prefix: string, level: string) =>

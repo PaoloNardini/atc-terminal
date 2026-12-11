@@ -50,7 +50,13 @@ export const pilotRadioMessages = (
   )
     return []
   const candidates = context.planes
-    .filter((plane) => plane.control === 'local' && plane.callsign)
+    .filter(
+      (plane) =>
+        plane.callsign &&
+        (plane.control === 'local' ||
+          (plane.operations.responsibility !== 'transferred' &&
+            plane.operations.handoff?.offered))
+    )
     .sort(
       (a, b) =>
         a.pilotRadio.lastSpoken - b.pilotRadio.lastSpoken ||
@@ -58,6 +64,12 @@ export const pilotRadioMessages = (
         a.id.localeCompare(b.id)
     )
   for (const plane of candidates) {
+    if (
+      plane.control !== 'local' &&
+      !plane.pilotRadio.awaitingCheckIn &&
+      plane.pilotRadio.awaitingReply?.kind !== 'check-in'
+    )
+      continue
     const state = {
       ...plane.pilotRadio,
       holding: plane.pilotRadio.holding
@@ -70,11 +82,11 @@ export const pilotRadioMessages = (
       kind: 'check-in' | 'request' | 'report',
       key: string,
       reason: 'descent' | 'higher' | 'onward' | undefined
-    if (state.interceptReports.length) {
+    if (state.interceptReports.length && !state.awaitingCheckIn) {
       text = `${plane.callsign}, ${state.interceptReports.shift()}.`
       kind = 'report'
       key = 'intercept-report'
-    } else if (state.descentReports.length) {
+    } else if (state.descentReports.length && !state.awaitingCheckIn) {
       text = `${plane.callsign}, ${state.descentReports.shift()}.`
       kind = 'report'
       key = 'descent-report'
@@ -88,10 +100,12 @@ export const pilotRadioMessages = (
       )
         continue
       state.awaitingCheckIn = false
+      state.checkInSent = true
       text = checkInMessage(context, plane, utcMillis)
       kind = 'check-in'
       key = 'check-in'
     } else {
+      if (plane.control !== 'local') continue
       plane.execute({ type: 'radioPoll', scenario: context.scenario })
       const request = plane.pilotRadio.proposal
       if (!request) {
@@ -130,6 +144,16 @@ export const pilotRadioMessages = (
           state.holding.levelReported = plane.fl_target
       }
     }
+    if (kind === 'report') {
+      if (
+        text === state.lastReport &&
+        now - state.lastReportAt < PILOT_RADIO_GAP_SECONDS
+      )
+        continue
+      state.lastReport = text
+      state.lastReportAt = now
+    }
+    state.lastSpoken = now
     plane.updateRadio(state)
     if (key !== 'descent-report' && kind !== 'report')
       awaitPilotAnswer(context, plane, { kind, key })

@@ -1,3 +1,4 @@
+import { planeAdvance2NextStep } from '../../navigation/guidance'
 import { Plane, planeMove } from '../../entities/Plane'
 import { Airport } from '../../entities/Airport'
 import { Scenario } from '../../entities/Scenario'
@@ -564,6 +565,51 @@ it('pre-accepts a tower departure without granting runway authority or radio con
     expect(plane.pilotRadio.awaitingCheckIn).toBe(true)
     expect(plane.operations.clearance.permissions.takeoff).toBe(false)
     expect(plane.speed).toBe(0)
+  } finally {
+    plane.dispose()
+  }
+})
+it('accepts REL immediately after the arrival has passed its handoff fix', () => {
+  const { plane, scenario, runway, route } = fixture()
+  try {
+    const extended = Object.assign(new AtsRoute(), route, {
+      legs: [
+        route.legs[0],
+        Object.assign(new Step(), {
+          identifier: 'NEXT',
+          type: StepType.TF,
+          coordinate: new Coordinate(0, 0.3),
+        }),
+      ],
+    })
+    plane.execute({
+      type: 'flight',
+      flight: {
+        direction: 'arrival',
+        origin: 'REMOTE',
+        destination: 'TEST',
+        route: extended,
+        runway,
+        now: 0,
+        groundDuration: 0,
+        altitude: 10000,
+        speed: 220,
+        position: new Coordinate(0, 0),
+        heading: 90,
+        handoffFix: 'LIMIT',
+      },
+    })
+    planeAdvance2NextStep(plane)
+    planeAdvance2NextStep(plane)
+    plane.setCoordinate(new Coordinate(0, 0.1))
+    plane.execute({
+      type: 'command',
+      action: { type: 'release' },
+      scenario,
+      now: 0,
+    })
+    expect(plane.control).toBe('local')
+    expect(plane.operations.handoff?.readyRequested).toBe(false)
   } finally {
     plane.dispose()
   }

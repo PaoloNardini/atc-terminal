@@ -327,3 +327,82 @@ it.each(['arrival', 'departure'] as const)(
     }
   }
 )
+it('calls before REL when an incoming offer is available, without repeating the initial greeting on acceptance', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    const route = Object.assign(new AtsRoute(), plane.navigation.route, {
+      legs: [...plane.navigation.steps],
+    })
+    plane.execute({
+      type: 'flight',
+      flight: {
+        direction: 'arrival',
+        origin: 'REMOTE',
+        destination: 'TEST',
+        route,
+        runway: sim.context.scenario.runways[0],
+        now: 0,
+        groundDuration: 0,
+        altitude: 12000,
+        speed: 240,
+        position: route.legs[0].coordinate!,
+        heading: 180,
+        handoffFix: 'FIRST',
+      },
+    })
+    sim.tick(1)
+    expect(plane.control).toBe('enroute')
+    expect(sim.context.communications[0]).toMatchObject({ kind: 'check-in' })
+    expect(sim.context.communications[0].text).toContain('good afternoon')
+    expect(plane.pilotRadio.checkInSent).toBe(true)
+    sim.applyCommand({ planeId: plane.id, action: { type: 'release' } })
+    expect(plane.control).toBe('local')
+    expect(plane.pilotRadio.awaitingCheckIn).toBe(false)
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+  } finally {
+    sim.dispose()
+  }
+})
+it('does not repeat queued reports or immediately follow one with a check-in', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    plane.updateRadio({
+      interceptReports: ['turning right to 270 to intercept'],
+    })
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toHaveLength(1)
+    plane.updateRadio({ awaitingCheckIn: true })
+    sim.context.elapsedSeconds = 1
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+  } finally {
+    sim.dispose()
+  }
+})
+it('waits before retransmitting an identical queued report', () => {
+  const { sim, plane } = setup('arrival')
+  try {
+    plane.updateRadio({
+      interceptReports: ['turning right to 270', 'turning right to 270'],
+    })
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toHaveLength(1)
+    sim.context.elapsedSeconds = 1
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toEqual([])
+    sim.context.elapsedSeconds = 30
+    expect(pilotRadioMessages(sim.context, sim.utcNow)).toHaveLength(1)
+  } finally {
+    sim.dispose()
+  }
+})
+it('omits level and inbound fixes from ground departure check-ins', () => {
+  const { sim, plane } = setup('departure')
+  try {
+    plane.setGroundContact(true, 450)
+    plane.updateRadio({ awaitingCheckIn: true })
+    const [message] = pilotRadioMessages(sim.context, sim.utcNow)
+    expect(message.text).toContain('holding point runway')
+    expect(message.text).not.toMatch(
+      /flight level|feet|maintaining|crossing|inbound/
+    )
+  } finally {
+    sim.dispose()
+  }
+})

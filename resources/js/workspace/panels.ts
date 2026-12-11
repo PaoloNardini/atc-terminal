@@ -124,6 +124,8 @@ export class PanelRenderer implements IContentRenderer {
   private radarHost?: HTMLElement
   private routeDetails?: HTMLElement
   private routeDetailsSignature = ''
+  private stripsGeneration = ''
+  private dismissedStrips = new Set<string>()
   private rows = new Map<string, HTMLButtonElement>()
   private coordinationEditor?: ReturnType<typeof mountCoordinationEditor>
   private inventoryGeneration = ''
@@ -838,8 +840,24 @@ export class PanelRenderer implements IContentRenderer {
             control.dataset.stripView === (this.settings.stripView ?? 'all')
           )
         )
+      const generation = `${state.simulationId}/${state.generation}`
+      if (this.stripsGeneration !== generation) {
+        this.stripsGeneration = generation
+        this.dismissedStrips.clear()
+      }
+      // A missed approach restores a previously dismissed aircraft to the strip list.
+      for (const plane of state.planes.values())
+        if (plane.operations?.responsibility !== 'transferred')
+          this.dismissedStrips.delete(plane.id)
       const planes = [...state.planes.values()]
-        .filter((plane) => matches(direction(plane)))
+        .filter(
+          (plane) =>
+            matches(direction(plane)) &&
+            !(
+              plane.operations?.responsibility === 'transferred' &&
+              this.dismissedStrips.has(plane.id)
+            )
+        )
         .sort((a, b) => a.callsign.localeCompare(b.callsign))
       const upcoming = state.traffic.flights.filter(
         (f) => !f.planeId && matches(f.direction)
@@ -889,7 +907,7 @@ export class PanelRenderer implements IContentRenderer {
         const row = stripRow(stripKey(plane))
         const local = !plane.control || plane.control === 'local'
         const offered = plane.operations?.handoffOffered
-        row.className = `flight-strip ${local ? 'on-frequency' : offered ? 'handoff-ready' : 'awaiting-handoff'}`
+        row.className = `flight-strip ${plane.operations?.responsibility === 'transferred' ? 'transferred' : local ? 'on-frequency' : offered ? 'handoff-ready' : 'awaiting-handoff'}`
         const elapsed = Math.max(
           0,
           state.time.elapsedSeconds -
@@ -921,6 +939,26 @@ export class PanelRenderer implements IContentRenderer {
             : direction(plane) === 'departure'
               ? departures
               : other
+        if (plane.operations?.responsibility === 'transferred') {
+          const close = element('span', 'strip-close', '×')
+          close.setAttribute('role', 'button')
+          close.setAttribute('aria-label', `Dismiss ${plane.callsign} strip`)
+          close.tabIndex = 0
+          const dismiss = (event: Event) => {
+            event.stopPropagation()
+            event.preventDefault()
+            this.dismissedStrips.add(plane.id)
+            row.remove()
+          }
+          close.addEventListener('pointerdown', (event) =>
+            event.stopPropagation()
+          )
+          close.addEventListener('click', dismiss)
+          close.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') dismiss(event)
+          })
+          row.append(close)
+        }
         group.append(row)
       }
       for (const flight of upcoming) {

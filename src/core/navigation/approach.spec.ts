@@ -1249,3 +1249,102 @@ it.each(['roger', 'heading'] as const)(
     }
   }
 )
+it.each([4, 5, 6])(
+  'protects landing traffic at %s NM when a holding departure requests takeoff',
+  (miles) => {
+    const { sim, plane: arrival } = setup('I16RY')
+    try {
+      arrival.callsign = 'ARR123'
+      sim.applyCommand({ planeId: arrival.id, action: { type: 'land' } })
+      sim.applyCommand({
+        planeId: arrival.id,
+        action: { type: 'handoff', station: 'TWR' },
+      })
+      const runway = arrival.runway!
+      runway.takeoff = true
+      const threshold = new LatLon(
+        runway.coordinate1!.getLatitude(),
+        runway.coordinate1!.getLongitude()
+      )
+      const position = threshold.destinationPoint(
+        miles * 1852,
+        (runway.heading!.degrees! + 180) % 360
+      )
+      arrival.setCoordinate(new Coordinate(position.lat, position.lon))
+      const departure = sim.createPlane()
+      departure.execute({
+        type: 'flight',
+        flight: {
+          direction: 'departure',
+          origin: runway.icao!,
+          destination: 'REMOTE',
+          route: Object.assign(new AtsRoute(), {
+            name: 'SIDTEST',
+            type: RouteType.SID,
+            legs: [
+              Object.assign(new Step(), {
+                identifier: 'EXIT',
+                type: StepType.TF,
+                coordinate: new Coordinate(position.lat, position.lon),
+                altitude_1: 5000,
+                altitude_constraint: 1,
+              }),
+            ],
+          }),
+          runway,
+          now: 0,
+          groundDuration: 0,
+          altitude: 5000,
+          speed: 180,
+          position: runway.coordinate1!,
+          heading: runway.heading!.degrees!,
+        },
+      })
+      departure.actor.send({
+        type: 'Simulation step',
+        seconds: 1,
+        now: 1,
+        runwayAvailable: true,
+      })
+      sim.applyCommand({ planeId: departure.id, action: { type: 'release' } })
+      sim.applyCommand({
+        planeId: departure.id,
+        action: { type: 'altitude', feet: 5000 },
+      })
+      expect(arrival.control).toBe('tower')
+      // Merely holding off the runway must not invalidate the landing clearance.
+      expect(departure.motion.PHASE).toBe('Hold')
+      if (miles <= 5) {
+        expect(() =>
+          sim.applyCommand({
+            planeId: departure.id,
+            action: { type: 'lineup' },
+          })
+        ).toThrow('5 NM')
+        expect(() =>
+          sim.applyCommand({
+            planeId: departure.id,
+            action: { type: 'takeoff' },
+          })
+        ).toThrow('5 NM')
+        expect(arrival.control).toBe('tower')
+        expect(departure.motion.PHASE).toBe('Hold')
+      } else {
+        sim.applyCommand({ planeId: departure.id, action: { type: 'takeoff' } })
+        expect(arrival.control).toBe('local')
+        expect(arrival.operations.responsibility).toBe('local')
+        expect(arrival.navigation.approach?.phase).toBe('missed')
+        sim.tick(1)
+        expect(
+          sim.context.communications.some(
+            (c) =>
+              c.text.includes('traffic on runway') &&
+              c.text.includes('request instructions')
+          )
+        ).toBe(true)
+      }
+    } finally {
+      sim.dispose()
+    }
+  }
+)

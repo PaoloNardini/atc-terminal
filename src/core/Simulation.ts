@@ -1,4 +1,8 @@
-import { runwayOccupied } from './runway-occupancy'
+import {
+  runwayOccupied,
+  arrivalWithinFiveMiles,
+  runwaysConflict,
+} from './runway-occupancy'
 import { arrivalReleaseAltitude } from './arrival-release'
 import {
   AIRCRAFT_TYPES,
@@ -161,12 +165,30 @@ export class Simulation {
       runwayOccupied(plane, this.context.planes)
     )
       throw Error('Runway is occupied')
+    if (
+      ['lineup', 'takeoff'].includes(action.type) &&
+      arrivalWithinFiveMiles(plane, this.context.planes)
+    )
+      throw Error('Landing traffic within 5 NM; hold at the holding point')
     plane.execute({
       type: 'command',
       action,
       scenario: this.context.scenario,
       now: this.context.elapsedSeconds,
     })
+    if (action.type === 'takeoff') {
+      for (const arrival of this.context.planes) {
+        if (
+          arrival.id !== plane.id &&
+          !arrival.motion.GROUND &&
+          arrival.operations.clearance.permissions.landing &&
+          arrival.navigation.approach &&
+          arrival.navigation.approach.phase !== 'missed' &&
+          runwaysConflict(plane.runway, arrival.runway)
+        )
+          arrival.execute({ type: 'goaround', reason: 'traffic on runway' })
+      }
+    }
     reserveRadioConversation(this.context, plane)
     if (this.context.radioChannel.waitingFor === plane.id)
       this.context.radioChannel = { until: 0 }

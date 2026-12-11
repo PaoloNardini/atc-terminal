@@ -48,6 +48,22 @@
   - Automatic hand-off for arrivals planes must occurs at or before the initial approach fix.
   - Hand-off planes must announce their release with the phrase "<callsign> <plane-id> with you good-<morning|afternoon|evening>, <present position> inbound to <next fix>, [crossing|descending to|maintaining] level <current-level>".
 
+[x] When planes are hand-off from the controller to another ATC (departures) or to TWR (arrivals), the plane icon can be dimmed, but the callsign and FL must be kept. The strip must change background color to light red and present a X close icon to be deleted from strips, because the plane is definetely out of scope.
+
+[x] In case a plane already cleared to land and hand-off to TWR missed the approach or for any reason abort landing, it must immediately return on controller frequency, say its intentions and ask for instructions.
+
+[x] Departing Planes when released from TWR to controller must be considered still at holding point waiting for line-up to runway. They are not in conflict with other landing planes. A holding plane must be cleared for take-off, or cleared to line-up and take-off, only when a landing plane is still at more than 5 NM to runway. In case a plane is cleared for take-off while a plane is already cleared to land, the landing plane will go-around with a missed approach immediately informing via radio (e.g. "<plane> go around for traffic on runway").
+
+[x] Check again the hand-off procedure, because there are cases where planes follow the STAR procedure not being released by enroute ATC and any REL command has no effect. A REL command must be effective immediately in case the arrival plane has already crossed the initial STAR fix.
+
+[x] Avoid repeated radio calls with the same messages without appropriate waiting delay.
+
+[x] When hand-off from ATC, arrival planes must call via radio as first with greetings, then the controller could answer with the "radar contact" or further instructions.
+
+[x] When a departing plane is REL by tower must omit its altitude, because is considered at zero level.
+
+[x] When leaving an altitude in feet (not FL), the planes must round the altitude to 500 ft (e.g. 6480 feet must be transmitted as 6500 ft).
+
 ## Implemented behavior
 
 - Left-button hold previews the route; release/cancellation/focus loss hides it and restores
@@ -162,3 +178,36 @@ playback ownership and pre-handoff tracks. Actual audible OS voice output is not
 
 Validation: 42 Jest suites / 370 tests, server and client typechecks, both production
 builds, and a private Chrome check of gray, five-flash yellow, and white strip states.
+
+
+## Outgoing transfers, runway protection and radio follow-up
+
+- Outgoing transfers have dim radar symbols with callsign and level retained, and light-red
+  strips. The × dismisses the strip in that panel without removing the aircraft from the
+  simulation. A missed approach restores controller responsibility and brings a dismissed
+  strip back. Reset clears dismissals.
+- A missed approach returns immediately from tower to the controller, reports the reason
+  and published missed-approach intentions, and requests instructions. This urgent call
+  takes priority over stale descent/intercept reports.
+- Released departures remain at the holding point until separately cleared onto the runway.
+  Holding points do not occupy runway pavement. Line-up and takeoff are rejected with
+  approaching landing traffic at or within 5 NM, including reciprocal/intersecting pavement.
+  If takeoff is cleared with an already landing-cleared arrival farther out, the arrival
+  immediately goes around and calls the controller about traffic on the runway.
+- Passing a STAR handoff fix no longer loses the release offer. An explicit REL after passing
+  that fix accepts immediately; early coordination retains its existing delay and bounds.
+  Accepted outgoing flights cannot accidentally be offered back by the incoming-handoff logic.
+- Incoming aircraft greet the controller when a transfer is offered, before REL acceptance;
+  acceptance does not duplicate a greeting already sent. Calls respect existing channel and
+  conversation waits. Ground departure greetings report the holding point without an altitude.
+- Every unsolicited report records its transmission time. Identical queued reports wait at
+  least 30 simulated seconds before repeating; check-ins and requests retain their existing
+  response/repeat delays. Measured leaving altitudes expressed in feet round to the nearest
+  500 feet; assigned clearance targets remain exact.
+
+Validation for these additions: `pnpm build` passes server/client typechecks, both
+production builds and all 42 Jest suites / 380 tests. New regressions cover offered
+check-ins before REL, immediate REL after fix passage, repeat delays, ground check-in
+wording, 500-foot leaving reports, and runway protection at 4/5/6 NM. A private headless
+Chrome check verifies light-red transferred strips, dismissal without simulation deletion,
+and restoration of a dismissed strip after a go-around, with no page errors.

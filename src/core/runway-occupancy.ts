@@ -55,3 +55,25 @@ export const runwayOccupied = (plane: Plane, others: readonly Plane[]) =>
       (p.motion.landingStage === 'flare' ||
         ['LinedUp', 'Take-Off-Run', 'Landing'].includes(p.motion.PHASE))
   )
+
+/** Arrival separation before authorizing runway entry. Holding points are off pavement. */
+export const arrivalWithinFiveMiles = (
+  plane: Plane,
+  others: readonly Plane[]
+) =>
+  others.some(
+    (p) =>
+      p.id !== plane.id &&
+      !p.motion.GROUND &&
+      (p.operations.clearance.permissions.landing || !!p.navigation.approach) &&
+      p.navigation.approach?.phase !== 'missed' &&
+      runwaysConflict(plane.runway, p.runway) &&
+      p.runway?.coordinate1 &&
+      new LatLon(p.latitude, p.longitude).distanceTo(
+        new LatLon(
+          p.runway.coordinate1.getLatitude(),
+          p.runway.coordinate1.getLongitude()
+        )
+      ) <=
+        5 * 1852 + 0.01
+  )

@@ -37,9 +37,12 @@ export const newPilotRadio = () => ({
       }
     | undefined,
   awaitingCheckIn: false,
+  checkInSent: false,
   awaitingReply: undefined as AwaitingReply | undefined,
   lastCommand: -Infinity,
   lastSpoken: -Infinity,
+  lastReport: '',
+  lastReportAt: -Infinity,
   lastReason: '',
   lastRequest: -Infinity,
   sequence: 0,

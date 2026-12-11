@@ -56,5 +56,5 @@ export const checkInMessage = (
     Math.abs(plane.fl - plane.fl_cleared) < 100
       ? `maintaining ${radioAltitude(plane.fl, units)}`
       : `crossing ${radioAltitude(plane.fl, units)}, ${plane.fl_cleared < plane.fl ? 'descending' : 'climbing'} to ${radioAltitude(plane.fl_cleared, units)}`
-  return `${stationName(context, plane)}, ${plane.callsign}, with you, good ${timeGreeting(utcMillis)}, ${position}${next ? ` inbound to ${next}` : ''}, ${level}.`
+  return `${stationName(context, plane)}, ${plane.callsign}, with you, good ${timeGreeting(utcMillis)}, ${position}${!plane.motion.GROUND && next ? ` inbound to ${next}` : ''}${plane.motion.GROUND ? '' : `, ${level}`}.`
 }

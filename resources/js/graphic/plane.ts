@@ -65,7 +65,8 @@ export class PlaneGraphic {
     this.directionZoom = undefined
     const local = !plane.control || plane.control === 'local'
     this.symbol.alpha = this.trail.alpha = local ? 1 : 0.35
-    this.annotation.visible = local
+    this.annotation.visible =
+      local || plane.operations?.responsibility === 'transferred'
     this.drawSymbol()
     const altitude = Math.floor(plane.fl / 100),
       target = Math.floor(plane.fl_cleared / 100)
@@ -80,6 +81,8 @@ export class PlaneGraphic {
     ]
       .filter(Boolean)
       .join(' ')}`
+    if (plane.operations?.responsibility === 'transferred')
+      this.label.text = `${plane.completeCallsign}\n${level}`
     // Match the legacy aircraft box/text scale at zoom=1; all map objects scale together.
     this.label.scale.set(1.4)
   }

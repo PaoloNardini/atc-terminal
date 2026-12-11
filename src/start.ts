@@ -156,7 +156,11 @@ export const createApplication = (
     })
     if (aircraft && plane && result.status !== 'error' && actions.length) {
       const checkIn = actions.length === 1 && actions[0].type === 'release'
-      if (checkIn && plane.control !== 'local') return result
+      if (
+        checkIn &&
+        (plane.control !== 'local' || plane.pilotRadio.checkInSent)
+      )
+        return result
       const replyText = checkIn
         ? checkInMessage(context, plane, simulation.utcNow)
         : formatRadioAltitudeUnits(
@@ -173,7 +177,8 @@ export const createApplication = (
         altitude.feet !== aircraft.altitude
       )
         plane.actor.send({ type: 'Altitude read back', target: altitude.feet })
-      if (checkIn) plane.updateRadio({ awaitingCheckIn: false })
+      if (checkIn)
+        plane.updateRadio({ awaitingCheckIn: false, checkInSent: true })
       if (checkIn)
         awaitPilotAnswer(context, plane, { kind: 'check-in', key: 'check-in' })
       const recoveryRequest =

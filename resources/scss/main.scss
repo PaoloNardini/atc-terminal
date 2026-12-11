@@ -555,3 +555,6 @@ body:not(.layout-mode) #workspace-status:empty {
   0%, 49% { background: #fff2b3; }
   50%, 100% { background: #b6a45f; }
 }
+
+.flight-strip.transferred { background: #ffd1d1; color: #142129; position: relative; }
+.strip-close { float: right; padding: 2px 8px; font-size: 20px; cursor: pointer; }
